@@ -10,7 +10,7 @@ Easy Calibrate makes the test patterns, reads your meter, and tells you which TV
 
 You need:
 
-- [Go](https://go.dev/dl/) 1.22 or newer, to build it (prebuilt downloads come later).
+- [Go](https://go.dev/dl/) 1.24 or newer, to build it (prebuilt downloads come later).
 - [ArgyllCMS](https://www.argyllcms.com/) for the meter (`spotread`).
 - [ffmpeg](https://ffmpeg.org/) with libx265, to make the pattern files.
 
