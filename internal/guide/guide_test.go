@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 
+	"github.com/danvanton/easy-calibrate/internal/colorsci"
+
 	"github.com/danvanton/easy-calibrate/internal/meter"
 	"github.com/danvanton/easy-calibrate/internal/patterns"
 	"github.com/danvanton/easy-calibrate/internal/session"
@@ -136,3 +138,62 @@ func TestSuggestionDirection(t *testing.T) {
 		t.Fatalf("sub-click error should not suggest a change: %+v", sg)
 	}
 }
+
+func TestWhiteReadFirstWithoutBeforeSweep(t *testing.T) {
+	s := session.New(session.Setup{Format: patterns.SDR}, "")
+	st := Next(s)
+	if st.Phase != PhaseWhite || st.Kind != "read" || st.Patch.Level != 100 {
+		t.Fatalf("first step = %+v, want a 100%% white reading", st)
+	}
+}
+
+// Two different controls changed before one reading can't be told apart, so
+// neither teaches a sensitivity.
+func TestLearnSkipsMixedChanges(t *testing.T) {
+	s := session.New(session.Setup{Format: patterns.SDR}, "")
+	s.Phase, s.Cycle = PhaseGain, 1
+	s.AddReading(session.Reading{Level: 80, Eval: session.Eval{Balance: colorsciBalance(100, 100, 108)}})
+	s.AddAdjustment("Blue Gain", -4, true)
+	s.AddAdjustment("Red Gain", 2, false)
+	s.AddReading(session.Reading{Level: 80, Eval: session.Eval{Balance: colorsciBalance(101, 100, 100)}})
+	learn(s, PhaseGain, 1)
+	if len(s.Sensitivity) != 0 {
+		t.Fatalf("learned %v from mixed changes", s.Sensitivity)
+	}
+	// The same control entered twice (a corrected typo) is one change.
+	s2 := session.New(session.Setup{Format: patterns.SDR}, "")
+	s2.Phase, s2.Cycle = PhaseGain, 1
+	s2.AddReading(session.Reading{Level: 80, Eval: session.Eval{Balance: colorsciBalance(100, 100, 108)}})
+	s2.AddAdjustment("Blue Gain", -40, true)
+	s2.AddAdjustment("Blue Gain", -4, true)
+	s2.AddReading(session.Reading{Level: 80, Eval: session.Eval{Balance: colorsciBalance(100, 100, 100)}})
+	learn(s2, PhaseGain, 1)
+	if got := s2.Sensitivity["Blue Gain"]; got < 1.4 || got > 1.6 { // 0.5*1.0 + 0.5*(8/4)
+		t.Fatalf("Blue Gain sensitivity %v, want 1.5", got)
+	}
+}
+
+func TestBestSetAfterTradeoff(t *testing.T) {
+	s := session.New(session.Setup{Format: patterns.SDR}, "")
+	s.Phase, s.Cycle = PhaseBest, MaxCycles
+	s.Cycles = []session.CycleSummary{
+		{Cycle: 1, GainDE: 1, OffsetDE: 1, Controls: map[string]float64{"Blue Gain": -3, "Green Offset": -2}},
+		{Cycle: 2, GainDE: 3, OffsetDE: 2, Controls: map[string]float64{"Blue Gain": -5, "Green Offset": 1}},
+	}
+	s.Controls["Blue Gain"], s.Controls["Green Offset"] = -5, 1
+	for i := 0; i < 3; i++ {
+		st := Next(s)
+		if st.Kind != "adjust" {
+			break
+		}
+		s.AddAdjustment(st.Suggestion.Control, st.Suggestion.To, true)
+	}
+	if s.Controls["Blue Gain"] != -3 || s.Controls["Green Offset"] != -2 {
+		t.Fatalf("controls %v, want round 1's", s.Controls)
+	}
+	if st := Next(s); st.Phase != PhaseSweep {
+		t.Fatalf("after the best set: %+v, want the sweep", st)
+	}
+}
+
+func colorsciBalance(r, g, b float64) colorsci.Balance { return colorsci.Balance{R: r, G: g, B: b} }

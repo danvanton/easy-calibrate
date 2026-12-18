@@ -28,7 +28,7 @@ Pattern changes are by remote: the app names the file to play at each step. Auto
 
 ## How errors are measured
 
-- **Error (delta E 2000)** for a gray step is the white balance error: the reading compared with D65 at the reading's own luminance. That is what Gain and Offset fix. The pass threshold is under 3.0 by default (adjustable; 1.0 is the strict option).
+- **Error (delta E 2000)** for a gray step is the white balance error: the reading compared with D65 at the reading's own luminance, in CIELAB relative to the TV's measured peak white (as Calman and HCFR score it, so dark grays read lower for the same tint). Sessions without a before sweep start with one 100 % reading for that white. That is what Gain and Offset fix. The pass threshold is under 3.0 by default (adjustable; 1.0 is the strict option).
 - **Luminance tracking** is shown separately against the format's target: PQ for HDR10 (capped at the TV's measured peak, where it tone maps), BT.1886 or a power gamma for SDR. It is informational in this milestone, since 2-point Gain and Offset are not the controls that fix tracking.
 - **RGB balance** is the reading in linear R, G, B relative to its luminance (Rec.2020 primaries for HDR10, Rec.709 for SDR). A perfect gray is 100 / 100 / 100.
 - 0 % (black) is shown but not scored.

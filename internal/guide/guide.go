@@ -5,11 +5,14 @@
 // The flow for 2-point white balance:
 //
 //	before  (optional) read every gray step, for the before/after report
+//	white   (if there was no before sweep) read 100 % once, for the
+//	        reference white that delta E is scored against
 //	noise   read the Gain patch three times to learn the meter's noise
 //	gain    adjust Gain on a bright patch until the stop rule ends it
 //	offset  adjust Offset on a dark patch until the stop rule ends it
 //	        then back to gain for another round if Gain no longer passes
 //	        (at most MaxCycles rounds, because Gain and Offset interact)
+//	best    if the rounds ran out, set the controls back to the best round
 //	sweep   read every gray step again
 //	done    report
 package guide
@@ -28,9 +31,11 @@ import (
 // Phases.
 const (
 	PhaseBefore = "before"
+	PhaseWhite  = "white"
 	PhaseNoise  = "noise"
 	PhaseGain   = "gain"
 	PhaseOffset = "offset"
+	PhaseBest   = "best" // after a tradeoff stop: dial in the best round's values
 	PhaseSweep  = "sweep"
 	PhaseDone   = "done"
 )
@@ -112,7 +117,7 @@ func Gamut(s *session.Session) colorsci.Gamut {
 func Evaluate(s *session.Session, level float64, c colorsci.XYZ) session.Eval {
 	x, y := c.Chromaticity()
 	e := session.Eval{
-		DE: colorsci.GrayDeltaE2000(c), Balance: colorsci.RGBBalance(c, Gamut(s)),
+		DE: colorsci.GrayDeltaE2000Ref(c, measuredY(s, 100)), Balance: colorsci.RGBBalance(c, Gamut(s)),
 		CCT: colorsci.CCT(c), Y: c.Y, X: x, Yc: y,
 	}
 	if t := TargetY(s, level); t > 0 {
@@ -148,12 +153,12 @@ func TargetY(s *session.Session, level float64) float64 {
 	return colorsci.BT1886(p.Signal, white, black)
 }
 
-// measuredY returns the newest reading's luminance at a level (sweep and
-// before phases), or 0.
+// measuredY returns the newest reading's luminance at a level (sweep, before
+// and white phases), or 0.
 func measuredY(s *session.Session, level float64) float64 {
 	for i := len(s.Readings) - 1; i >= 0; i-- {
 		r := s.Readings[i]
-		if math.Abs(r.Level-level) < 0.01 && (r.Phase == PhaseSweep || r.Phase == PhaseBefore) {
+		if math.Abs(r.Level-level) < 0.01 && (r.Phase == PhaseSweep || r.Phase == PhaseBefore || r.Phase == PhaseWhite) {
 			return r.XYZ.Y
 		}
 	}
@@ -173,7 +178,7 @@ func Begin(s *session.Session) {
 	if s.Setup.BeforeSweep {
 		s.Phase = PhaseBefore
 	} else {
-		s.Phase = PhaseNoise
+		s.Phase = PhaseWhite
 	}
 }
 
@@ -196,10 +201,14 @@ func next(s *session.Session) (Step, bool) {
 		return Step{}, true
 	case PhaseBefore, PhaseSweep:
 		return sweepStep(s)
+	case PhaseWhite:
+		return whiteStep(s)
 	case PhaseNoise:
 		return noiseStep(s)
 	case PhaseGain, PhaseOffset:
 		return loopStep(s)
+	case PhaseBest:
+		return bestStep(s)
 	default:
 		if s.End == nil {
 			s.Finish()
@@ -238,6 +247,18 @@ func sweepStep(s *session.Session) (Step, bool) {
 		s.Phase = PhaseDone
 	}
 	return Step{}, true
+}
+
+func whiteStep(s *session.Session) (Step, bool) {
+	if len(s.PhaseReadings(PhaseWhite, s.Cycle)) > 0 {
+		s.Phase = PhaseNoise
+		return Step{}, true
+	}
+	p := s.Patch(100)
+	return Step{
+		Kind: "read", Phase: PhaseWhite, Cycle: s.Cycle, Patch: &p, Title: "Measure peak white",
+		Message: fmt.Sprintf("Play “%s”, then press Read. Errors are scored against your TV's own white, so the app needs it first.", p.File),
+	}, false
 }
 
 func noiseStep(s *session.Session) (Step, bool) {
@@ -329,7 +350,9 @@ func finishPhase(s *session.Session, de float64) {
 		if s.Cycle >= MaxCycles {
 			s.Stops[fmt.Sprintf("loop/%d", s.Cycle)] = StopTradeoff
 			s.Notes = append(s.Notes, tradeoffNote(s))
-			s.Phase = PhaseSweep
+			// The TV is on the last round's values; the sweep should measure
+			// the best round's, so have the user set those first.
+			s.Phase = PhaseBest
 			return
 		}
 		s.Cycle++
@@ -337,13 +360,52 @@ func finishPhase(s *session.Session, de float64) {
 	}
 }
 
-func tradeoffNote(s *session.Session) string {
+// bestCycle is the round with the lowest combined Gain and Offset error.
+func bestCycle(s *session.Session) session.CycleSummary {
 	best := s.Cycles[0]
 	for _, c := range s.Cycles[1:] {
 		if c.GainDE+c.OffsetDE < best.GainDE+best.OffsetDE {
 			best = c
 		}
 	}
+	return best
+}
+
+// bestStep asks for one control at a time until the TV matches the best
+// round, then moves on to the final sweep.
+func bestStep(s *session.Session) (Step, bool) {
+	if len(s.Cycles) == 0 {
+		s.Phase = PhaseSweep
+		return Step{}, true
+	}
+	best := bestCycle(s)
+	for _, k := range session.WhiteBalanceControls {
+		from, to := s.Controls[k], best.Controls[k]
+		if from == to {
+			continue
+		}
+		verb := "Raise"
+		if to < from {
+			verb = "Lower"
+		}
+		sug := Suggestion{
+			Control: k, From: from, To: to, Delta: to - from,
+			Why:  fmt.Sprintf("Round %d had the lowest overall error, so the final sweep should measure its values.", best.Cycle),
+			Text: fmt.Sprintf("%s %s by %s (from %s to %s).", verb, k, fmtNum(math.Abs(to-from)), fmtNum(from), fmtNum(to)),
+		}
+		return Step{
+			Kind: "adjust", Phase: PhaseBest, Cycle: s.Cycle,
+			Title:      "Set the best values",
+			Message:    "Gain and Offset kept trading error, so go back to the best round's values. Make this change in the TV's white balance menu, then enter the new value.",
+			Suggestion: &sug,
+		}, false
+	}
+	s.Phase = PhaseSweep
+	return Step{}, true
+}
+
+func tradeoffNote(s *session.Session) string {
+	best := bestCycle(s)
 	var parts []string
 	for _, k := range session.WhiteBalanceControls {
 		parts = append(parts, fmt.Sprintf("%s %s", k, fmtNum(best.Controls[k])))
@@ -459,18 +521,42 @@ func Sensitivity(s *session.Session, control string) float64 {
 }
 
 // learn updates sensitivities from this phase's adjustments that have a
-// reading before and after.
+// reading before and after. Several changes logged before one reading are
+// learned from together only if they are all to the same control (say, a typo
+// corrected); changes to different controls can't be told apart, so they are
+// skipped.
 func learn(s *session.Session, phase string, cycle int) {
-	for _, a := range s.PhaseAdjustments(phase, cycle) {
-		if s.Learned[a.ID] {
+	if s.Learned == nil {
+		s.Learned = map[int]bool{}
+	}
+	adjs := s.PhaseAdjustments(phase, cycle)
+	for i := 0; i < len(adjs); {
+		// Group the adjustments that share the same reading after.
+		j := i + 1
+		for j < len(adjs) && adjs[j].ReadingAfter == adjs[i].ReadingAfter {
+			j++
+		}
+		group := adjs[i:j]
+		i = j
+		first, last := group[0], group[len(group)-1]
+		if first.ReadingAfter == 0 || s.Learned[last.ID] {
 			continue
 		}
-		rb, ra := s.Reading(a.ReadingBefore), s.Reading(a.ReadingAfter)
-		clicks := a.After - a.Before
-		if rb == nil || ra == nil || clicks == 0 {
+		for _, a := range group {
+			s.Learned[a.ID] = true
+		}
+		same := true
+		for _, a := range group {
+			if a.Control != first.Control {
+				same = false
+			}
+		}
+		rb, ra := s.Reading(first.ReadingBefore), s.Reading(last.ReadingAfter)
+		clicks := last.After - first.Before
+		if !same || rb == nil || ra == nil || clicks == 0 {
 			continue
 		}
-		ch := channelIndex(a.Control)
+		ch := channelIndex(first.Control)
 		if ch < 0 {
 			continue
 		}
@@ -478,13 +564,9 @@ func learn(s *session.Session, phase string, cycle int) {
 		after := [3]float64{ra.Eval.Balance.R, ra.Eval.Balance.G, ra.Eval.Balance.B}[ch]
 		obs := math.Abs(after-before) / math.Abs(clicks)
 		if obs > 0.05 && obs < 20 {
-			old := Sensitivity(s, a.Control)
-			s.Sensitivity[a.Control] = 0.5*old + 0.5*obs
+			old := Sensitivity(s, first.Control)
+			s.Sensitivity[first.Control] = 0.5*old + 0.5*obs
 		}
-		if s.Learned == nil {
-			s.Learned = map[int]bool{}
-		}
-		s.Learned[a.ID] = true
 	}
 }
 

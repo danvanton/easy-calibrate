@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -59,9 +60,23 @@ func New(cfg Config, ui fs.FS) *Server {
 	s := &Server{cfg: cfg, ui: ui}
 	if sess, err := session.Latest(cfg.SessionDir); err == nil && sess != nil && sess.Phase != guide.PhaseDone {
 		s.sess = sess
+		s.advanceLocked()
 		log.Printf("resumed session %s (%s)", sess.ID, sess.Phase)
 	}
 	return s
+}
+
+// advanceLocked moves the session on to the next step that needs the user
+// (phases can finish without new input) and saves it. Call with s.mu held,
+// after every change to the session.
+func (s *Server) advanceLocked() {
+	if s.sess == nil {
+		return
+	}
+	guide.Next(s.sess)
+	if err := s.sess.Save(); err != nil {
+		log.Printf("saving session: %v", err)
+	}
 }
 
 // Handler returns the HTTP handler.
@@ -82,6 +97,13 @@ func (s *Server) Handler() http.Handler {
 
 func securityHeaders(h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Refuse requests addressed to a domain name (DNS rebinding: a web
+		// page points its own domain at this computer, and the browser then
+		// treats its requests as same-origin and local).
+		if !allowedHost(r.Host) {
+			http.Error(w, "unexpected Host header; open Easy Calibrate at its IP address or localhost", http.StatusForbidden)
+			return
+		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'")
 		w.Header().Set("Cache-Control", "no-store")
@@ -98,6 +120,19 @@ func securityHeaders(h http.Handler) http.Handler {
 		}
 		h.ServeHTTP(w, r)
 	})
+}
+
+// allowedHost accepts localhost and IP addresses, with or without a port. A
+// rebinding attack needs a domain name in the Host header, so this is enough.
+func allowedHost(host string) bool {
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.TrimSuffix(strings.TrimPrefix(host, "["), "]")
+	if strings.EqualFold(host, "localhost") {
+		return true
+	}
+	return net.ParseIP(host) != nil
 }
 
 // isLocal reports whether the request comes from this computer. Settings that
@@ -158,10 +193,16 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		"spotreadMode": string(meter.DefaultMode()),
 	}
 	if s.sess != nil {
-		st := guide.Next(s.sess)
-		_ = s.sess.Save()
-		resp.Session, resp.Step = s.sess, &st
-		for k, v := range s.sess.Stops {
+		// Work out the step on a copy: a GET never changes or saves the
+		// session. The POST handlers advance it (see advanceLocked).
+		view, err := s.sess.Clone()
+		if err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+		st := guide.Next(view)
+		resp.Session, resp.Step = view, &st
+		for k, v := range view.Stops {
 			resp.StopText[k] = guide.StopMessage(v)
 		}
 	}
@@ -228,32 +269,34 @@ func (s *Server) handleNewSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if s.m != nil {
-		_ = s.m.Close()
-	}
+	old := s.m
 	s.m, s.simTV, s.meterOK = m, tv, ""
 	req.Setup.Meter = m.Describe()
 	req.Setup.MeterKind, req.Setup.MeterPath = req.Meter.Kind, req.Meter.Path
 	req.Setup.DisplayType, req.Setup.Correction, req.Setup.MeterMode = req.Meter.DisplayType, req.Meter.Correction, req.Meter.Mode
 	s.sess = session.New(req.Setup, s.cfg.SessionDir)
 	guide.Begin(s.sess)
-	if err := s.sess.Save(); err != nil {
-		log.Printf("saving session: %v", err)
+	s.advanceLocked()
+	resp := map[string]string{"id": s.sess.ID, "path": s.sess.Path()}
+	s.mu.Unlock()
+	// Closing waits for a reading in progress, so do it without the lock.
+	if old != nil {
+		_ = old.Close()
 	}
-	writeJSON(w, map[string]string{"id": s.sess.ID, "path": s.sess.Path()})
+	writeJSON(w, resp)
 }
 
 func (s *Server) handleCloseSession(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.sess != nil {
 		_ = s.sess.Save()
 	}
 	s.sess = nil
-	if s.m != nil {
-		_ = s.m.Close()
-		s.m = nil
+	old := s.m
+	s.m, s.simTV = nil, nil
+	s.mu.Unlock()
+	if old != nil {
+		_ = old.Close()
 	}
 	writeJSON(w, map[string]bool{"ok": true})
 }
@@ -323,7 +366,7 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, fmt.Errorf("expected a reading of %s", patch.Name))
 		return
 	}
-	m, tv := s.m, s.simTV
+	m, tv, sess := s.m, s.simTV, s.sess
 	phase, cycle := st.Phase, st.Cycle
 	s.mu.Unlock()
 
@@ -342,7 +385,7 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.meterOK = ""
-	if s.sess == nil || s.sess.Phase != phase || s.sess.Cycle != cycle {
+	if s.sess != sess || s.sess.Phase != phase || s.sess.Cycle != cycle {
 		fail(w, http.StatusConflict, errors.New("the session moved on while reading; read again"))
 		return
 	}
@@ -350,9 +393,7 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 		Phase: phase, Cycle: cycle, Level: patch.Level, XYZ: rd.XYZ, Raw: rd.Raw, Time: rd.Time,
 		Eval: guide.Evaluate(s.sess, patch.Level, rd.XYZ),
 	})
-	if err := s.sess.Save(); err != nil {
-		log.Printf("saving session: %v", err)
-	}
+	s.advanceLocked()
 	writeJSON(w, saved)
 }
 
@@ -381,9 +422,7 @@ func (s *Server) handleAdjust(w http.ResponseWriter, r *http.Request) {
 	if s.simTV != nil {
 		s.simTV.Adjust(req.Control, req.Value-before)
 	}
-	if err := s.sess.Save(); err != nil {
-		log.Printf("saving session: %v", err)
-	}
+	s.advanceLocked()
 	writeJSON(w, a)
 }
 
@@ -395,12 +434,26 @@ func (s *Server) handleMeterTest(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	defer m.Close()
+	// Only one program can hold the meter. A session's spotread keeps it
+	// open between readings, so release it; the next session reading
+	// reopens it. readMu stays held until the test meter is closed again.
+	s.readMu.Lock()
+	if _, real := m.(*meter.Spotread); real {
+		s.mu.Lock()
+		old, isSpot := s.m.(*meter.Spotread)
+		if isSpot {
+			s.m = nil
+		}
+		s.mu.Unlock()
+		if isSpot {
+			_ = old.Close()
+		}
+	}
 	if tv != nil {
 		tv.Show(1)
 	}
-	s.readMu.Lock()
 	rd, err := m.Read(r.Context())
+	_ = m.Close()
 	s.readMu.Unlock()
 	if err != nil {
 		fail(w, http.StatusBadGateway, err)
