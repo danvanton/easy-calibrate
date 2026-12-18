@@ -88,3 +88,17 @@ func TestGenerateSmall(t *testing.T) {
 		}
 	}
 }
+
+func TestGenerateRejectsBadSizes(t *testing.T) {
+	for _, o := range []Options{
+		{Width: 3841, Height: 2160},
+		{Width: 100000, Height: 100000},
+		{Width: 3840, Height: 2160, Window: 2},
+		{Width: 3840, Height: 2160, Step: 0.01},
+	} {
+		o.OutDir = t.TempDir()
+		if _, err := Generate(context.Background(), o, nil); err == nil {
+			t.Errorf("%+v: expected an error", o)
+		}
+	}
+}

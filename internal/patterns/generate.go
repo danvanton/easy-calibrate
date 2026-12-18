@@ -62,6 +62,25 @@ func (o *Options) defaults() {
 	}
 }
 
+func (o *Options) validate() error {
+	if o.Width < 16 || o.Height < 16 || o.Width > 7680 || o.Height > 4320 {
+		return fmt.Errorf("size %dx%d is out of range (16x16 to 7680x4320)", o.Width, o.Height)
+	}
+	if o.Width%2 != 0 || o.Height%2 != 0 {
+		return fmt.Errorf("size %dx%d must be even in both directions (4:2:0 video)", o.Width, o.Height)
+	}
+	if o.Window > 1 {
+		return fmt.Errorf("window %.0f%% is more than the whole screen", o.Window*100)
+	}
+	if o.Step < 1 || o.Step > 50 {
+		return fmt.Errorf("gray step %g%% is out of range (1 to 50)", o.Step)
+	}
+	if o.Duration > 3*time.Hour {
+		return fmt.Errorf("files longer than 3 hours aren't needed")
+	}
+	return nil
+}
+
 // Progress is reported after each file.
 type Progress struct {
 	Done  int    `json:"done"`
@@ -167,6 +186,9 @@ func colorTags(f Format) []string {
 // checksum list. It returns the plan it wrote.
 func Generate(ctx context.Context, o Options, progress func(Progress)) ([]Patch, error) {
 	o.defaults()
+	if err := o.validate(); err != nil {
+		return nil, err
+	}
 	ff, err := FindFFmpeg(o.FFmpeg)
 	if err != nil {
 		return nil, err

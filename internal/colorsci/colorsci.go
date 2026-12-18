@@ -121,16 +121,27 @@ func DeltaE2000(a, b Lab) float64 {
 		rt*(dCp/sc)*(dHp/sh))
 }
 
-// GrayDeltaE2000 is the white balance error of a gray reading: delta E 2000
-// between the reading and D65, both at the reading's own luminance. Leaving
-// luminance out makes it the error that the Gain and Offset controls fix;
-// luminance tracking is reported separately.
-func GrayDeltaE2000(c XYZ) float64 {
+// GrayDeltaE2000 is the white balance error of a gray reading scored as if
+// it were the display's white (L* = 100). GrayDeltaE2000Ref with the
+// measured peak white is what the guidance uses.
+func GrayDeltaE2000(c XYZ) float64 { return GrayDeltaE2000Ref(c, c.Y) }
+
+// GrayDeltaE2000Ref is the white balance error of a gray reading, scored the
+// way Calman and HCFR do: CIELAB relative to the display's peak white (whiteY
+// nits, D65), comparing the reading with D65 at the reading's own luminance.
+// Dark grays get a lower L* and so smaller numbers for the same tint.
+// Leaving luminance out makes it the error that the Gain and Offset controls
+// fix; luminance tracking is reported separately. A whiteY of 0 or less (no
+// white reading yet) falls back to the reading's own luminance.
+func GrayDeltaE2000Ref(c XYZ, whiteY float64) float64 {
 	if c.Y <= 0 {
 		return 0
 	}
-	white := D65(c.Y)
-	return DeltaE2000(ToLab(white, white), ToLab(c, white))
+	if whiteY <= 0 {
+		whiteY = c.Y
+	}
+	white := D65(whiteY)
+	return DeltaE2000(ToLab(D65(c.Y), white), ToLab(c, white))
 }
 
 // CCT is the correlated color temperature in kelvin (McCamy's approximation,

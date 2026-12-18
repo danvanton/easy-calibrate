@@ -89,3 +89,15 @@ func TestBT1886Endpoints(t *testing.T) {
 		t.Fatalf("black %v", got)
 	}
 }
+
+func TestGrayDeltaE2000RefScalesDarkGrays(t *testing.T) {
+	tint := func(Y float64) XYZ { x, y := 0.3127+0.004, 0.3290; return FromxyY(x, y, Y) }
+	bright := GrayDeltaE2000Ref(tint(100), 100)
+	dark := GrayDeltaE2000Ref(tint(5), 100)
+	if !(dark < bright) {
+		t.Fatalf("dark %.2f should score lower than bright %.2f against the same white", dark, bright)
+	}
+	if got, want := GrayDeltaE2000Ref(tint(5), 0), GrayDeltaE2000(tint(5)); got != want {
+		t.Fatalf("no white should fall back to own luminance: %v vs %v", got, want)
+	}
+}

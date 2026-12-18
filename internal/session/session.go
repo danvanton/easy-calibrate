@@ -186,6 +186,15 @@ func New(setup Setup, dir string) *Session {
 		Start:       Snapshot{Time: now, Preset: setup.Preset, Settings: copyS(setup.Settings), Controls: copyF(controls)},
 	}
 	if dir != "" {
+		// IDs are to the second; add a suffix so a second session started in
+		// the same second doesn't overwrite the first one's file.
+		base := s.ID
+		for n := 2; ; n++ {
+			if _, err := os.Stat(filepath.Join(dir, s.ID+".json")); errors.Is(err, os.ErrNotExist) {
+				break
+			}
+			s.ID = fmt.Sprintf("%s-%d", base, n)
+		}
 		s.path = filepath.Join(dir, s.ID+".json")
 	}
 	return s
@@ -299,6 +308,33 @@ func (s *Session) Save() error {
 	return os.Rename(tmp, s.path)
 }
 
+// Clone returns a deep copy that is not tied to the session file, so changes
+// to it (for example by working out the next step) are never saved.
+func (s *Session) Clone() (*Session, error) {
+	b, err := json.Marshal(s)
+	if err != nil {
+		return nil, err
+	}
+	var c Session
+	if err := json.Unmarshal(b, &c); err != nil {
+		return nil, err
+	}
+	c.fillMaps()
+	return &c, nil
+}
+
+func (s *Session) fillMaps() {
+	if s.Controls == nil {
+		s.Controls = map[string]float64{}
+	}
+	if s.Sensitivity == nil {
+		s.Sensitivity = map[string]float64{}
+	}
+	if s.Stops == nil {
+		s.Stops = map[string]string{}
+	}
+}
+
 // Path is where the session is saved.
 func (s *Session) Path() string { return s.path }
 
@@ -313,15 +349,7 @@ func Load(path string) (*Session, error) {
 		return nil, fmt.Errorf("%s: %w", path, err)
 	}
 	s.path = path
-	if s.Controls == nil {
-		s.Controls = map[string]float64{}
-	}
-	if s.Sensitivity == nil {
-		s.Sensitivity = map[string]float64{}
-	}
-	if s.Stops == nil {
-		s.Stops = map[string]string{}
-	}
+	s.fillMaps()
 	return &s, nil
 }
 
@@ -331,8 +359,22 @@ func Latest(dir string) (*Session, error) {
 	if len(files) == 0 {
 		return nil, nil
 	}
+	var newest string
+	var newestTime time.Time
 	sort.Strings(files)
-	return Load(files[len(files)-1])
+	for _, f := range files {
+		fi, err := os.Stat(f)
+		if err != nil {
+			continue
+		}
+		if newest == "" || !fi.ModTime().Before(newestTime) {
+			newest, newestTime = f, fi.ModTime()
+		}
+	}
+	if newest == "" {
+		return nil, nil
+	}
+	return Load(newest)
 }
 
 // DefaultDir is where sessions are kept.

@@ -5,8 +5,11 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/danvanton/easy-calibrate/internal/guide"
 	"github.com/danvanton/easy-calibrate/internal/session"
@@ -15,7 +18,7 @@ import (
 func post(t *testing.T, h http.Handler, path string, body any) *httptest.ResponseRecorder {
 	t.Helper()
 	b, _ := json.Marshal(body)
-	req := httptest.NewRequest("POST", path, bytes.NewReader(b))
+	req := httptest.NewRequest("POST", "http://127.0.0.1:8642"+path, bytes.NewReader(b))
 	req.RemoteAddr = "127.0.0.1:5000"
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
@@ -24,7 +27,7 @@ func post(t *testing.T, h http.Handler, path string, body any) *httptest.Respons
 
 func state(t *testing.T, h http.Handler) stateResp {
 	t.Helper()
-	req := httptest.NewRequest("GET", "/api/state", nil)
+	req := httptest.NewRequest("GET", "http://127.0.0.1:8642/api/state", nil)
 	req.RemoteAddr = "127.0.0.1:5000"
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
@@ -83,7 +86,7 @@ func finishedSession(t *testing.T, dir string) *session.Session {
 func TestRemoteCannotSetPrograms(t *testing.T) {
 	h := New(Config{SessionDir: t.TempDir()}, fstest.MapFS{}).Handler()
 	b, _ := json.Marshal(map[string]any{"kind": "spotread", "path": "/bin/sh"})
-	req := httptest.NewRequest("POST", "/api/meter/test", bytes.NewReader(b))
+	req := httptest.NewRequest("POST", "http://192.168.1.10:8642/api/meter/test", bytes.NewReader(b))
 	req.RemoteAddr = "192.168.1.20:5000"
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
@@ -94,12 +97,73 @@ func TestRemoteCannotSetPrograms(t *testing.T) {
 
 func TestCrossSiteRefused(t *testing.T) {
 	h := New(Config{SessionDir: t.TempDir()}, fstest.MapFS{}).Handler()
-	req := httptest.NewRequest("POST", "/api/session/close", nil)
+	req := httptest.NewRequest("POST", "http://127.0.0.1:8642/api/session/close", nil)
 	req.RemoteAddr = "127.0.0.1:5000"
 	req.Header.Set("Origin", "https://evil.example")
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, req)
 	if w.Code != http.StatusForbidden {
 		t.Fatalf("got %d", w.Code)
+	}
+}
+
+func TestRebindingHostRefused(t *testing.T) {
+	h := New(Config{SessionDir: t.TempDir()}, fstest.MapFS{}).Handler()
+	for host, want := range map[string]int{
+		"evil.example:8642": http.StatusForbidden,
+		"localhost:8642":    http.StatusOK,
+		"127.0.0.1:8642":    http.StatusOK,
+		"[::1]:8642":        http.StatusOK,
+		"192.168.1.10:8642": http.StatusOK,
+	} {
+		req := httptest.NewRequest("GET", "/api/state", nil)
+		req.Host = host
+		req.RemoteAddr = "127.0.0.1:5000"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Errorf("Host %s: got %d, want %d", host, w.Code, want)
+		}
+	}
+}
+
+func TestStateDoesNotWrite(t *testing.T) {
+	dir := t.TempDir()
+	h := New(Config{SessionDir: dir}, fstest.MapFS{}).Handler()
+	if w := post(t, h, "/api/session", map[string]any{"setup": map[string]any{"format": "sdr"}, "meter": map[string]any{"kind": "sim"}}); w.Code != 200 {
+		t.Fatalf("new session: %d %s", w.Code, w.Body)
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+	before, _ := os.ReadFile(files[0])
+	time.Sleep(10 * time.Millisecond)
+	for i := 0; i < 3; i++ {
+		state(t, h)
+	}
+	after, _ := os.ReadFile(files[0])
+	if !bytes.Equal(before, after) {
+		t.Fatal("GET /api/state changed the session file")
+	}
+}
+
+// A reading that finishes after a new session was started must not land in
+// the new session, even though both are on the same phase and round.
+func TestReadingDoesNotCrossSessions(t *testing.T) {
+	dir := t.TempDir()
+	h := New(Config{SessionDir: dir}, fstest.MapFS{}).Handler()
+	newSess := func() {
+		if w := post(t, h, "/api/session", map[string]any{"setup": map[string]any{"format": "sdr"}, "meter": map[string]any{"kind": "sim"}}); w.Code != 200 {
+			t.Fatalf("new session: %d %s", w.Code, w.Body)
+		}
+	}
+	newSess()
+	done := make(chan int)
+	go func() { done <- post(t, h, "/api/read", map[string]any{}).Code }()
+	time.Sleep(100 * time.Millisecond) // the sim meter takes 400 ms
+	newSess()
+	if code := <-done; code != http.StatusConflict {
+		t.Fatalf("stale reading: got %d, want 409", code)
+	}
+	if st := state(t, h); len(st.Session.Readings) != 0 {
+		t.Fatalf("new session has %d readings", len(st.Session.Readings))
 	}
 }
