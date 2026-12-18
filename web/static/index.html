@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Easy Calibrate</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:,">
+</head>
+<body>
+<header>
+  <h1>Easy Calibrate</h1>
+  <span id="badge" class="badge"></span>
+</header>
+
+<main>
+  <div id="error" class="error" hidden></div>
+
+  <!-- Setup: shown when there is no session -->
+  <section id="setup" hidden>
+    <p class="lead">Calibrate your TV's grayscale one step at a time. Answer a few questions, make the pattern files for a USB stick, then follow the steps.</p>
+
+    <form id="setup-form" autocomplete="off">
+      <fieldset>
+        <legend>1. Your TV</legend>
+        <label>TV model <input name="tv" value="Hisense 55U8H"></label>
+        <label>Input <input name="input" value="Built-in media player (USB)"></label>
+        <label>Picture mode <input name="pictureMode" placeholder="for example Filmmaker or Theater Night"></label>
+        <div class="row">
+          <span class="label">Signal</span>
+          <label class="inline"><input type="radio" name="format" value="hdr10" checked> HDR10</label>
+          <label class="inline"><input type="radio" name="format" value="sdr"> SDR</label>
+        </div>
+        <label>Color temperature preset <input name="preset" placeholder="for example Warm1 or Warm2"></label>
+        <label>Other settings that affect readings <span class="hint">one per line, as they are now</span>
+          <textarea name="settings" rows="7">Backlight:
+Brightness:
+Contrast:
+Gamma / ST.2084:
+Local dimming:
+Energy saving: Off
+Light sensor: Off</textarea></label>
+        <details>
+          <summary>Current white balance values (2-point)</summary>
+          <p class="hint">Enter what the TV's white balance menu shows now. Leave 0 if it's at its defaults.</p>
+          <div class="grid3" id="controls-grid"></div>
+        </details>
+      </fieldset>
+
+      <fieldset>
+        <legend>2. Meter</legend>
+        <label class="inline"><input type="radio" name="meterKind" value="spotread" checked> Spyder5 (or another meter) through ArgyllCMS</label>
+        <label class="inline"><input type="radio" name="meterKind" value="sim"> Demo: no meter, simulated TV</label>
+        <div id="spotread-opts">
+          <p class="hint" id="spotread-found"></p>
+          <details>
+            <summary>Meter options</summary>
+            <label>spotread path <input name="spotreadPath" placeholder="found automatically"></label>
+            <label>Display type (spotread -y) <input name="displayType" placeholder="meter default"></label>
+            <label>Correction file (.ccss or .ccmx) <input name="correction" placeholder="none"></label>
+            <label>How to run spotread
+              <select name="meterMode"><option value="session">One long-running spotread (faster)</option><option value="oneshot">New spotread for each reading</option></select>
+            </label>
+            <p class="hint">Spyder5 tips: on Windows, ArgyllCMS needs its own USB driver for the Spyder (see ArgyllCMS's Windows install notes). To unlock the Spyder5's display types, run ArgyllCMS's <code>spyd4en</code> once with the Datacolor installer you already have.</p>
+          </details>
+        </div>
+        <button type="button" id="test-meter" class="secondary">Test meter</button>
+        <span id="test-result" class="hint"></span>
+      </fieldset>
+
+      <fieldset>
+        <legend>3. Pattern files for the USB stick</legend>
+        <p class="hint">The app makes one video file per gray step. Copy the folder to a USB stick and play the files in the TV's own media player. Don't use a media server that might transcode.</p>
+        <label>Folder <input name="patternDir"></label>
+        <div class="grid3">
+          <label>Window size % <input name="window" type="number" value="10" min="1" max="100"></label>
+          <label>Minutes per file <input name="minutes" type="number" value="10" min="1" max="60"></label>
+          <label>Gray steps
+            <select name="step"><option value="10">10 % (11 files)</option><option value="5">5 % (21 files)</option></select>
+          </label>
+        </div>
+        <button type="button" id="make-patterns" class="secondary">Make pattern files</button>
+        <button type="button" id="cancel-patterns" class="secondary" hidden>Cancel</button>
+        <div id="job" class="hint"></div>
+      </fieldset>
+
+      <fieldset>
+        <legend>4. How far to go</legend>
+        <label class="inline"><input type="radio" name="level" value="quick" checked> Quick: stop once the error is under the target</label>
+        <label class="inline"><input type="radio" name="level" value="thorough"> Thorough: keep going toward 1.0 while it still helps</label>
+        <div class="grid3">
+          <label>Target error (delta E 2000) <input name="passDE" type="number" step="0.1" value="3.0" min="0.5" max="10"></label>
+          <label>Gain patch % <input name="gainLevel" type="number" value="80" min="50" max="100"></label>
+          <label>Offset patch % <input name="offsetLevel" type="number" value="20" min="10" max="40"></label>
+        </div>
+        <label class="inline"><input type="checkbox" name="beforeSweep" checked> Measure the whole grayscale first, for a before and after report</label>
+        <label id="gamma-row">SDR target
+          <select name="sdrGamma"><option value="bt1886">BT.1886</option><option value="2.2">Gamma 2.2</option><option value="2.4">Gamma 2.4</option></select>
+        </label>
+      </fieldset>
+
+      <div class="checklist">
+        <strong>Before you start</strong>
+        <ul>
+          <li>Let the TV warm up for about 30 minutes, with the picture mode you are calibrating.</li>
+          <li>Put the meter flat against the center of the screen, in a dark room.</li>
+          <li>Plug the USB stick with the pattern files into the TV.</li>
+        </ul>
+      </div>
+      <button type="submit" class="primary">Start calibrating</button>
+    </form>
+  </section>
+
+  <!-- Guided session -->
+  <section id="guided" hidden>
+    <div class="card step">
+      <div class="step-head">
+        <h2 id="step-title"></h2>
+        <span id="step-progress" class="pill"></span>
+      </div>
+      <p id="step-file" class="file"></p>
+      <p id="step-message"></p>
+
+      <div id="eval" hidden>
+        <div class="bigscore"><span id="eval-de"></span><small>error (delta E 2000)</small></div>
+        <div class="bars" id="bars"></div>
+        <p class="hint" id="eval-detail"></p>
+      </div>
+
+      <div id="suggestion" hidden>
+        <p class="suggest" id="suggest-text"></p>
+        <p class="hint" id="suggest-why"></p>
+        <p class="hint">Close the menu or slide it away from the meter before reading again.</p>
+        <div class="adjust-row">
+          <select id="adj-control"></select>
+          <input id="adj-value" type="number" step="1">
+          <button id="adj-save" class="primary">I made this change</button>
+        </div>
+      </div>
+
+      <div id="read-row" hidden>
+        <button id="read" class="primary big">Read</button>
+      </div>
+      <p id="stops" class="hint"></p>
+    </div>
+
+    <div id="report" hidden></div>
+
+    <div class="card">
+      <h3>Log</h3>
+      <ul id="log" class="log"></ul>
+      <details>
+        <summary>Log a change you made yourself</summary>
+        <div class="adjust-row">
+          <input id="free-control" placeholder="control, e.g. Backlight">
+          <input id="free-value" type="number" step="1" placeholder="new value">
+          <button id="free-save" class="secondary">Log it</button>
+        </div>
+      </details>
+      <p class="hint" id="session-path"></p>
+      <button id="end" class="secondary">End this session</button>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <span id="version"></span> · Readings come from ArgyllCMS spotread, which runs as a separate program.
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

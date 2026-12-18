@@ -1,0 +1,328 @@
+package patterns
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/binary"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"math"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Options controls pattern file generation.
+type Options struct {
+	Format   Format
+	Step     float64 // gray step in percent (10 or 5)
+	Width    int     // default 3840
+	Height   int     // default 2160
+	Window   float64 // window area as a fraction of the screen (0.10 = 10 %); 1 = full field
+	Duration time.Duration
+	OutDir   string
+	FFmpeg   string // path to ffmpeg; found on PATH if empty
+	// HDR10 static metadata.
+	MaxDML  int // mastering display max luminance, nits (default 1000)
+	MaxCLL  int // default 1000
+	MaxFALL int // default 400
+	Verify  bool
+}
+
+func (o *Options) defaults() {
+	if o.Format == "" {
+		o.Format = HDR10
+	}
+	if o.Step == 0 {
+		o.Step = 10
+	}
+	if o.Width == 0 || o.Height == 0 {
+		o.Width, o.Height = 3840, 2160
+	}
+	if o.Window <= 0 {
+		o.Window = 0.10
+	}
+	if o.Duration <= 0 {
+		o.Duration = 10 * time.Minute
+	}
+	if o.MaxDML == 0 {
+		o.MaxDML = 1000
+	}
+	if o.MaxCLL == 0 {
+		o.MaxCLL = 1000
+	}
+	if o.MaxFALL == 0 {
+		o.MaxFALL = 400
+	}
+}
+
+// Progress is reported after each file.
+type Progress struct {
+	Done  int    `json:"done"`
+	Total int    `json:"total"`
+	File  string `json:"file"`
+}
+
+// FindFFmpeg looks for ffmpeg on PATH and next to the running program.
+func FindFFmpeg(hint string) (string, error) {
+	if hint != "" {
+		if _, err := os.Stat(hint); err == nil {
+			return hint, nil
+		}
+		return "", fmt.Errorf("ffmpeg not found at %s", hint)
+	}
+	if p, err := exec.LookPath("ffmpeg"); err == nil {
+		return p, nil
+	}
+	if exe, err := os.Executable(); err == nil {
+		for _, name := range []string{"ffmpeg", "ffmpeg.exe"} {
+			p := filepath.Join(filepath.Dir(exe), "tools", name)
+			if _, err := os.Stat(p); err == nil {
+				return p, nil
+			}
+		}
+	}
+	return "", errors.New("ffmpeg not found: install it (with libx265) and make sure it is on your PATH")
+}
+
+// WindowRect returns the centered window in pixels, aligned to even
+// coordinates so 4:2:0 chroma stays uniform inside and outside it.
+func WindowRect(w, h int, area float64) (x0, y0, x1, y1 int) {
+	if area >= 1 {
+		return 0, 0, w, h
+	}
+	s := math.Sqrt(area)
+	ww := int(math.Round(float64(w)*s/2)) * 2
+	wh := int(math.Round(float64(h)*s/2)) * 2
+	x0 = (w - ww) / 2 &^ 1
+	y0 = (h - wh) / 2 &^ 1
+	return x0, y0, x0 + ww, y0 + wh
+}
+
+// RawFrame returns one yuv420p10le frame: a gray window at the given 10-bit
+// code value on a video-black (code 64) background, with neutral chroma.
+func RawFrame(w, h int, area float64, code int) []byte {
+	x0, y0, x1, y1 := WindowRect(w, h, area)
+	ySize := w * h
+	cSize := (w / 2) * (h / 2)
+	buf := make([]byte, 2*(ySize+2*cSize))
+	put := func(i int, v uint16) { binary.LittleEndian.PutUint16(buf[2*i:], v) }
+	row := make([]byte, 2*w)
+	inside := make([]byte, 2*w)
+	for x := 0; x < w; x++ {
+		binary.LittleEndian.PutUint16(row[2*x:], 64)
+		v := uint16(64)
+		if x >= x0 && x < x1 {
+			v = uint16(code)
+		}
+		binary.LittleEndian.PutUint16(inside[2*x:], v)
+	}
+	for y := 0; y < h; y++ {
+		src := row
+		if y >= y0 && y < y1 {
+			src = inside
+		}
+		copy(buf[2*y*w:], src)
+	}
+	for i := 0; i < 2*cSize; i++ {
+		put(ySize+i, 512)
+	}
+	return buf
+}
+
+func x265Params(o Options) string {
+	common := []string{
+		"range=limited", "repeat-headers=1", "keyint=24", "min-keyint=24",
+		"scenecut=0", "aq-mode=0", "qp=1", "log-level=error",
+	}
+	if o.Format == HDR10 {
+		// Mastering display: P3-D65 primaries, in units of 0.00002; luminance in 0.0001 nits.
+		md := fmt.Sprintf("G(13250,34500)B(7500,3000)R(34000,16000)WP(15635,16450)L(%d,1)", o.MaxDML*10000)
+		return strings.Join(append([]string{
+			"colorprim=bt2020", "transfer=smpte2084", "colormatrix=bt2020nc",
+			"hdr10=1", "hdr10-opt=0",
+			"master-display=" + md,
+			fmt.Sprintf("max-cll=%d,%d", o.MaxCLL, o.MaxFALL),
+		}, common...), ":")
+	}
+	return strings.Join(append([]string{
+		"colorprim=bt709", "transfer=bt709", "colormatrix=bt709",
+	}, common...), ":")
+}
+
+func colorTags(f Format) []string {
+	if f == HDR10 {
+		return []string{"-color_primaries", "bt2020", "-color_trc", "smpte2084", "-colorspace", "bt2020nc", "-color_range", "tv"}
+	}
+	return []string{"-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709", "-color_range", "tv"}
+}
+
+// Generate writes one file per patch into o.OutDir, plus a README and a
+// checksum list. It returns the plan it wrote.
+func Generate(ctx context.Context, o Options, progress func(Progress)) ([]Patch, error) {
+	o.defaults()
+	ff, err := FindFFmpeg(o.FFmpeg)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(o.OutDir, 0o755); err != nil {
+		return nil, err
+	}
+	tmp, err := os.MkdirTemp("", "easycal-patterns-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(tmp)
+
+	plan := Grayscale(o.Format, o.Step)
+	var sums bytes.Buffer
+	for i, p := range plan {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		out := filepath.Join(o.OutDir, p.File)
+		if err := encodePatch(ctx, ff, tmp, o, p, out); err != nil {
+			return nil, fmt.Errorf("%s: %w", p.File, err)
+		}
+		if o.Verify {
+			if err := VerifyFile(ctx, ff, out, o, p.Code10); err != nil {
+				return nil, fmt.Errorf("%s: %w", p.File, err)
+			}
+		}
+		sum, err := fileSHA256(out)
+		if err != nil {
+			return nil, err
+		}
+		fmt.Fprintf(&sums, "%s  %s\n", sum, p.File)
+		if progress != nil {
+			progress(Progress{Done: i + 1, Total: len(plan), File: p.File})
+		}
+	}
+	if err := os.WriteFile(filepath.Join(o.OutDir, "SHA256SUMS.txt"), sums.Bytes(), 0o644); err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(o.OutDir, "README.txt"), []byte(readme(o, plan)), 0o644); err != nil {
+		return nil, err
+	}
+	return plan, nil
+}
+
+func encodePatch(ctx context.Context, ff, tmp string, o Options, p Patch, out string) error {
+	raw := filepath.Join(tmp, "frame.yuv")
+	if err := os.WriteFile(raw, RawFrame(o.Width, o.Height, o.Window, p.Code10), 0o644); err != nil {
+		return err
+	}
+	// Encode two seconds once, then repeat that segment without re-encoding.
+	// A flat field compresses to almost nothing, so the files stay small.
+	seg := filepath.Join(tmp, "segment.mp4")
+	args := []string{"-hide_banner", "-loglevel", "error", "-y",
+		"-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-s", fmt.Sprintf("%dx%d", o.Width, o.Height),
+		"-r", "24", "-stream_loop", "-1", "-i", raw, "-t", "2",
+		"-c:v", "libx265", "-preset", "ultrafast", "-profile:v", "main10", "-pix_fmt", "yuv420p10le",
+		"-x265-params", x265Params(o)}
+	args = append(args, colorTags(o.Format)...)
+	args = append(args, "-tag:v", "hvc1", "-an", seg)
+	if err := run(ctx, ff, args...); err != nil {
+		return err
+	}
+	loops := int(math.Ceil(o.Duration.Seconds()/2)) - 1
+	if loops < 0 {
+		loops = 0
+	}
+	args = []string{"-hide_banner", "-loglevel", "error", "-y",
+		"-stream_loop", strconv.Itoa(loops), "-i", seg, "-c", "copy",
+		"-map_metadata", "-1", "-metadata", "title=" + p.Title,
+		"-metadata", "comment=Easy Calibrate pattern. Do not transcode.",
+		"-movflags", "+faststart", "-tag:v", "hvc1", out}
+	return run(ctx, ff, args...)
+}
+
+// VerifyFile decodes the first frame and checks the window and background
+// code values, so a bad encoder build can't silently shift levels.
+func VerifyFile(ctx context.Context, ff, path string, o Options, code int) error {
+	o.defaults()
+	cmd := exec.CommandContext(ctx, ff, "-hide_banner", "-loglevel", "error", "-i", path,
+		"-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-")
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("decode check failed: %v: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	b := stdout.Bytes()
+	w, h := o.Width, o.Height
+	if len(b) < 2*w*h {
+		return fmt.Errorf("decode check: short frame (%d bytes)", len(b))
+	}
+	at := func(x, y int) int { return int(binary.LittleEndian.Uint16(b[2*(y*w+x):])) }
+	if got := at(w/2, h/2); got != code {
+		return fmt.Errorf("decode check: window is C%d, want C%d", got, code)
+	}
+	if o.Window < 1 {
+		if got := at(2, 2); got != 64 {
+			return fmt.Errorf("decode check: background is C%d, want C64", got)
+		}
+	}
+	cb := int(binary.LittleEndian.Uint16(b[2*(w*h+(h/4)*(w/2)+w/4):]))
+	if cb != 512 {
+		return fmt.Errorf("decode check: chroma is %d, want 512 (neutral)", cb)
+	}
+	return nil
+}
+
+func run(ctx context.Context, bin string, args ...string) error {
+	cmd := exec.CommandContext(ctx, bin, args...)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
+	cmd.Stdout = io.Discard
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("%v: %s", err, strings.TrimSpace(stderr.String()))
+	}
+	return nil
+}
+
+func fileSHA256(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer f.Close()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+func readme(o Options, plan []Patch) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "Easy Calibrate %s grayscale patterns\r\n\r\n", o.Format.Label())
+	fmt.Fprintf(&b, "%dx%d, 24 fps, HEVC Main 10, %s window on video black, about %d minutes each.\r\n",
+		o.Width, o.Height, windowLabel(o.Window), int(o.Duration.Minutes()+0.5))
+	if o.Format == HDR10 {
+		fmt.Fprintf(&b, "HDR10 static metadata: P3-D65 mastering primaries, MaxDML %d nits, MaxCLL %d, MaxFALL %d.\r\n",
+			o.MaxDML, o.MaxCLL, o.MaxFALL)
+	} else {
+		b.WriteString("SDR, Rec.709.\r\n")
+	}
+	b.WriteString("\r\nCopy this folder to a USB stick as is and play the files in the TV's own media player.\r\n")
+	b.WriteString("Do not play them through a media server that might transcode: that changes the levels.\r\n")
+	b.WriteString("Easy Calibrate tells you which file to play at each step.\r\n\r\n")
+	for _, p := range plan {
+		fmt.Fprintf(&b, "%s\r\n", p.File)
+	}
+	b.WriteString("\r\nSHA256SUMS.txt lists a checksum for each file, to check the copy.\r\n")
+	return b.String()
+}
+
+func windowLabel(a float64) string {
+	if a >= 1 {
+		return "full field"
+	}
+	return fmt.Sprintf("%s%%", trimFloat(a*100))
+}

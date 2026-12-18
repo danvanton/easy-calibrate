@@ -1,0 +1,488 @@
+// Package server is the controller's HTTP API and serves the web UI.
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"log"
+	"math"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+
+	"github.com/danvanton/easy-calibrate/internal/guide"
+	"github.com/danvanton/easy-calibrate/internal/meter"
+	"github.com/danvanton/easy-calibrate/internal/patterns"
+	"github.com/danvanton/easy-calibrate/internal/session"
+)
+
+// Config is fixed at start-up.
+type Config struct {
+	SessionDir string
+	Spotread   meter.SpotreadConfig // defaults from flags
+	FFmpeg     string
+	Version    string
+}
+
+// Server holds the one active session and meter.
+type Server struct {
+	cfg Config
+	ui  fs.FS
+
+	mu      sync.Mutex
+	sess    *session.Session
+	m       meter.Meter
+	simTV   *meter.SimTV
+	meterOK string // error text of the last meter failure, "" if fine
+	job     *patternJob
+
+	readMu sync.Mutex // one meter reading at a time
+}
+
+type patternJob struct {
+	Running  bool              `json:"running"`
+	Progress patterns.Progress `json:"progress"`
+	OutDir   string            `json:"outDir"`
+	Error    string            `json:"error,omitempty"`
+	Done     bool              `json:"done"`
+	cancel   context.CancelFunc
+}
+
+// New creates the server and resumes the latest session, if any.
+func New(cfg Config, ui fs.FS) *Server {
+	s := &Server{cfg: cfg, ui: ui}
+	if sess, err := session.Latest(cfg.SessionDir); err == nil && sess != nil && sess.Phase != guide.PhaseDone {
+		s.sess = sess
+		log.Printf("resumed session %s (%s)", sess.ID, sess.Phase)
+	}
+	return s
+}
+
+// Handler returns the HTTP handler.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/state", s.handleState)
+	mux.HandleFunc("POST /api/session", s.handleNewSession)
+	mux.HandleFunc("POST /api/session/close", s.handleCloseSession)
+	mux.HandleFunc("POST /api/read", s.handleRead)
+	mux.HandleFunc("POST /api/adjust", s.handleAdjust)
+	mux.HandleFunc("POST /api/meter/test", s.handleMeterTest)
+	mux.HandleFunc("POST /api/patterns", s.handlePatterns)
+	mux.HandleFunc("POST /api/patterns/cancel", s.handlePatternsCancel)
+	mux.HandleFunc("GET /api/report", s.handleReport)
+	mux.Handle("/", http.FileServer(http.FS(s.ui)))
+	return securityHeaders(mux)
+}
+
+func securityHeaders(h http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'")
+		w.Header().Set("Cache-Control", "no-store")
+		// Refuse cross-site POSTs (a web page in the user's browser poking the controller).
+		if r.Method == http.MethodPost {
+			if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
+				http.Error(w, "cross-site request refused", http.StatusForbidden)
+				return
+			}
+			if origin := r.Header.Get("Origin"); origin != "" && origin != "http://"+r.Host {
+				http.Error(w, "cross-origin request refused", http.StatusForbidden)
+				return
+			}
+		}
+		h.ServeHTTP(w, r)
+	})
+}
+
+// isLocal reports whether the request comes from this computer. Settings that
+// name programs or folders can only be changed locally, so a phone on the
+// network can drive a calibration but not run arbitrary programs.
+func isLocal(r *http.Request) bool {
+	host, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
+}
+
+func writeJSON(w http.ResponseWriter, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+func fail(w http.ResponseWriter, code int, err error) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
+}
+
+func decode(r *http.Request, v any) error {
+	r.Body = http.MaxBytesReader(nil, r.Body, 1<<20)
+	return json.NewDecoder(r.Body).Decode(v)
+}
+
+type stateResp struct {
+	Version    string            `json:"version"`
+	Session    *session.Session  `json:"session"`
+	Step       *guide.Step       `json:"step"`
+	Meter      string            `json:"meter"`
+	MeterError string            `json:"meterError,omitempty"`
+	Job        *patternJob       `json:"job"`
+	Local      bool              `json:"local"`
+	Tools      map[string]string `json:"tools"`
+	Defaults   map[string]any    `json:"defaults"`
+	StopText   map[string]string `json:"stopText"`
+}
+
+func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	resp := stateResp{Version: s.cfg.Version, Job: s.job, Local: isLocal(r), MeterError: s.meterOK,
+		Tools: map[string]string{}, StopText: map[string]string{}}
+	if p, err := meter.FindSpotread(s.cfg.Spotread.Path); err == nil {
+		resp.Tools["spotread"] = p
+	}
+	if p, err := patterns.FindFFmpeg(s.cfg.FFmpeg); err == nil {
+		resp.Tools["ffmpeg"] = p
+	}
+	home, _ := os.UserHomeDir()
+	resp.Defaults = map[string]any{
+		"patternDir":   filepath.Join(home, "EasyCalibrate patterns"),
+		"spotreadMode": string(meter.DefaultMode()),
+	}
+	if s.sess != nil {
+		st := guide.Next(s.sess)
+		_ = s.sess.Save()
+		resp.Session, resp.Step = s.sess, &st
+		for k, v := range s.sess.Stops {
+			resp.StopText[k] = guide.StopMessage(v)
+		}
+	}
+	if s.m != nil {
+		resp.Meter = s.m.Describe()
+	}
+	writeJSON(w, resp)
+}
+
+type meterReq struct {
+	Kind        string `json:"kind"` // spotread or sim
+	Path        string `json:"path"`
+	DisplayType string `json:"displayType"`
+	Correction  string `json:"correction"`
+	Mode        string `json:"mode"`
+}
+
+type newSessionReq struct {
+	Setup session.Setup `json:"setup"`
+	Meter meterReq      `json:"meter"`
+}
+
+func (s *Server) openMeter(r *http.Request, req meterReq, format patterns.Format) (meter.Meter, *meter.SimTV, error) {
+	if req.Kind == "sim" {
+		tv := meter.NewSimTV(format == patterns.HDR10)
+		return &meter.SimMeter{TV: tv, Delay: 400 * time.Millisecond}, tv, nil
+	}
+	cfg := s.cfg.Spotread
+	if req.Path != "" || req.Correction != "" {
+		if !isLocal(r) {
+			return nil, nil, errors.New("the spotread path and correction file can only be set on the computer running Easy Calibrate")
+		}
+		if req.Path != "" {
+			cfg.Path = req.Path
+		}
+		if req.Correction != "" {
+			cfg.Correction = req.Correction
+		}
+	}
+	if req.DisplayType != "" {
+		cfg.DisplayType = req.DisplayType
+	}
+	if req.Mode != "" {
+		cfg.Mode = meter.Mode(req.Mode)
+	}
+	m, err := meter.NewSpotread(cfg)
+	return m, nil, err
+}
+
+func (s *Server) handleNewSession(w http.ResponseWriter, r *http.Request) {
+	var req newSessionReq
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	req.Setup.Normalize()
+	if _, err := patterns.ParseFormat(string(req.Setup.Format)); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	m, tv, err := s.openMeter(r, req.Meter, req.Setup.Format)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.m != nil {
+		_ = s.m.Close()
+	}
+	s.m, s.simTV, s.meterOK = m, tv, ""
+	req.Setup.Meter = m.Describe()
+	req.Setup.MeterKind, req.Setup.MeterPath = req.Meter.Kind, req.Meter.Path
+	req.Setup.DisplayType, req.Setup.Correction, req.Setup.MeterMode = req.Meter.DisplayType, req.Meter.Correction, req.Meter.Mode
+	s.sess = session.New(req.Setup, s.cfg.SessionDir)
+	guide.Begin(s.sess)
+	if err := s.sess.Save(); err != nil {
+		log.Printf("saving session: %v", err)
+	}
+	writeJSON(w, map[string]string{"id": s.sess.ID, "path": s.sess.Path()})
+}
+
+func (s *Server) handleCloseSession(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sess != nil {
+		_ = s.sess.Save()
+	}
+	s.sess = nil
+	if s.m != nil {
+		_ = s.m.Close()
+		s.m = nil
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// ensureMeterLocked reopens the meter for a resumed session, with the
+// settings chosen when the session was set up.
+func (s *Server) ensureMeterLocked() error {
+	if s.m != nil || s.sess == nil {
+		return nil
+	}
+	su := s.sess.Setup
+	if su.MeterKind == "sim" {
+		s.simTV = meter.NewSimTV(su.Format == patterns.HDR10)
+		for _, a := range s.sess.Adjustments {
+			s.simTV.Adjust(a.Control, a.After-a.Before)
+		}
+		s.m = &meter.SimMeter{TV: s.simTV, Delay: 400 * time.Millisecond}
+		return nil
+	}
+	cfg := s.cfg.Spotread
+	if su.MeterPath != "" {
+		cfg.Path = su.MeterPath
+	}
+	if su.DisplayType != "" {
+		cfg.DisplayType = su.DisplayType
+	}
+	if su.Correction != "" {
+		cfg.Correction = su.Correction
+	}
+	if su.MeterMode != "" {
+		cfg.Mode = meter.Mode(su.MeterMode)
+	}
+	m, err := meter.NewSpotread(cfg)
+	if err != nil {
+		return err
+	}
+	s.m = m
+	return nil
+}
+
+func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Level *float64 `json:"level"`
+	}
+	_ = decode(r, &req)
+
+	s.mu.Lock()
+	if s.sess == nil {
+		s.mu.Unlock()
+		fail(w, http.StatusConflict, errors.New("no session: finish Setup first"))
+		return
+	}
+	if err := s.ensureMeterLocked(); err != nil {
+		s.mu.Unlock()
+		fail(w, http.StatusServiceUnavailable, err)
+		return
+	}
+	st := guide.Next(s.sess)
+	if st.Kind != "read" || st.Patch == nil {
+		s.mu.Unlock()
+		fail(w, http.StatusConflict, fmt.Errorf("the current step is %q, not a reading", st.Kind))
+		return
+	}
+	patch := *st.Patch
+	if req.Level != nil && math.Abs(*req.Level-patch.Level) > 0.01 {
+		s.mu.Unlock()
+		fail(w, http.StatusConflict, fmt.Errorf("expected a reading of %s", patch.Name))
+		return
+	}
+	m, tv := s.m, s.simTV
+	phase, cycle := st.Phase, st.Cycle
+	s.mu.Unlock()
+
+	if tv != nil {
+		tv.Show(patch.Signal)
+	}
+	s.readMu.Lock()
+	rd, err := m.Read(r.Context())
+	s.readMu.Unlock()
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err != nil {
+		s.meterOK = err.Error()
+		fail(w, http.StatusBadGateway, err)
+		return
+	}
+	s.meterOK = ""
+	if s.sess == nil || s.sess.Phase != phase || s.sess.Cycle != cycle {
+		fail(w, http.StatusConflict, errors.New("the session moved on while reading; read again"))
+		return
+	}
+	saved := s.sess.AddReading(session.Reading{
+		Phase: phase, Cycle: cycle, Level: patch.Level, XYZ: rd.XYZ, Raw: rd.Raw, Time: rd.Time,
+		Eval: guide.Evaluate(s.sess, patch.Level, rd.XYZ),
+	})
+	if err := s.sess.Save(); err != nil {
+		log.Printf("saving session: %v", err)
+	}
+	writeJSON(w, saved)
+}
+
+func (s *Server) handleAdjust(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Control   string  `json:"control"`
+		Value     float64 `json:"value"`
+		Suggested bool    `json:"suggested"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sess == nil {
+		fail(w, http.StatusConflict, errors.New("no session"))
+		return
+	}
+	before := s.sess.Controls[req.Control]
+	a, err := s.sess.AddAdjustment(req.Control, req.Value, req.Suggested)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if s.simTV != nil {
+		s.simTV.Adjust(req.Control, req.Value-before)
+	}
+	if err := s.sess.Save(); err != nil {
+		log.Printf("saving session: %v", err)
+	}
+	writeJSON(w, a)
+}
+
+func (s *Server) handleMeterTest(w http.ResponseWriter, r *http.Request) {
+	var req meterReq
+	_ = decode(r, &req)
+	m, tv, err := s.openMeter(r, req, patterns.SDR)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	defer m.Close()
+	if tv != nil {
+		tv.Show(1)
+	}
+	s.readMu.Lock()
+	rd, err := m.Read(r.Context())
+	s.readMu.Unlock()
+	if err != nil {
+		fail(w, http.StatusBadGateway, err)
+		return
+	}
+	writeJSON(w, map[string]any{"reading": rd, "meter": m.Describe()})
+}
+
+func (s *Server) handlePatterns(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		OutDir  string  `json:"outDir"`
+		Format  string  `json:"format"`
+		Step    float64 `json:"step"`
+		Window  float64 `json:"window"` // percent
+		Minutes float64 `json:"minutes"`
+		Width   int     `json:"width"`
+		Height  int     `json:"height"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if !isLocal(r) {
+		fail(w, http.StatusForbidden, errors.New("pattern files can only be made on the computer running Easy Calibrate"))
+		return
+	}
+	f, err := patterns.ParseFormat(req.Format)
+	if err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	if req.OutDir == "" {
+		fail(w, http.StatusBadRequest, errors.New("choose a folder for the pattern files"))
+		return
+	}
+	o := patterns.Options{
+		Format: f, Step: req.Step, Width: req.Width, Height: req.Height,
+		Window: req.Window / 100, Duration: time.Duration(req.Minutes * float64(time.Minute)),
+		OutDir: req.OutDir, FFmpeg: s.cfg.FFmpeg, Verify: true,
+	}
+	s.mu.Lock()
+	if s.job != nil && s.job.Running {
+		s.mu.Unlock()
+		fail(w, http.StatusConflict, errors.New("pattern files are already being made"))
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	job := &patternJob{Running: true, OutDir: req.OutDir, cancel: cancel}
+	s.job = job
+	s.mu.Unlock()
+
+	go func() {
+		_, err := patterns.Generate(ctx, o, func(p patterns.Progress) {
+			s.mu.Lock()
+			job.Progress = p
+			s.mu.Unlock()
+		})
+		s.mu.Lock()
+		job.Running, job.Done = false, err == nil
+		if err != nil {
+			job.Error = err.Error()
+		}
+		s.mu.Unlock()
+	}()
+	writeJSON(w, map[string]bool{"started": true})
+}
+
+func (s *Server) handlePatternsCancel(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.job != nil && s.job.cancel != nil {
+		s.job.cancel()
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sess == nil {
+		fail(w, http.StatusNotFound, errors.New("no session"))
+		return
+	}
+	writeJSON(w, BuildReport(s.sess))
+}

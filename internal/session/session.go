@@ -1,0 +1,369 @@
+// Package session holds everything recorded during one calibration of one
+// input and picture mode: setup, snapshots, readings and menu adjustments.
+// It is saved to disk after every change, since the app can't read the TV's
+// menus and this log is the only record.
+package session
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/danvanton/easy-calibrate/internal/colorsci"
+	"github.com/danvanton/easy-calibrate/internal/patterns"
+)
+
+// Level sets how eager the stop rule is.
+type Level string
+
+const (
+	Quick    Level = "quick"
+	Thorough Level = "thorough"
+)
+
+// Setup is what the user tells the app before starting.
+type Setup struct {
+	TV          string             `json:"tv"`          // "Hisense 55U8H"
+	Input       string             `json:"input"`       // "Built-in Google TV apps (USB player)"
+	PictureMode string             `json:"pictureMode"` // "Filmmaker", "Dolby Vision Dark"...
+	Format      patterns.Format    `json:"format"`      // sdr or hdr10
+	Preset      string             `json:"preset"`      // color temperature preset, "Warm1"
+	Settings    map[string]string  `json:"settings"`    // other controls that affect readings
+	Level       Level              `json:"level"`
+	PassDE      float64            `json:"passDE"`      // pass threshold, 3.0 by default
+	SDRGamma    string             `json:"sdrGamma"`    // "bt1886", "2.2", "2.4"
+	Step        float64            `json:"step"`        // gray plan step, percent
+	GainLevel   float64            `json:"gainLevel"`   // patch used for Gain, default 80
+	OffsetLevel float64            `json:"offsetLevel"` // patch used for Offset, default 20
+	BeforeSweep bool               `json:"beforeSweep"` // measure the full grayscale first
+	Controls    map[string]float64 `json:"controls"`    // starting white balance values
+	Meter       string             `json:"meter"`       // filled in by the app
+	MeterKind   string             `json:"meterKind"`   // "spotread" or "sim"
+	MeterPath   string             `json:"meterPath"`   // spotread path, if not the default
+	DisplayType string             `json:"displayType"` // spotread -y value
+	Correction  string             `json:"correction"`  // .ccss or .ccmx file
+	MeterMode   string             `json:"meterMode"`   // session or oneshot
+}
+
+// Normalize fills defaults.
+func (s *Setup) Normalize() {
+	if s.Format == "" {
+		s.Format = patterns.HDR10
+	}
+	if s.Level == "" {
+		s.Level = Quick
+	}
+	if s.PassDE <= 0 {
+		s.PassDE = 3.0
+	}
+	if s.SDRGamma == "" {
+		s.SDRGamma = "bt1886"
+	}
+	if s.Step <= 0 {
+		s.Step = 10
+	}
+	if s.GainLevel <= 0 {
+		s.GainLevel = 80
+	}
+	if s.OffsetLevel <= 0 {
+		s.OffsetLevel = 20
+	}
+	if s.Settings == nil {
+		s.Settings = map[string]string{}
+	}
+	if s.Controls == nil {
+		s.Controls = map[string]float64{}
+	}
+	for _, c := range WhiteBalanceControls {
+		if _, ok := s.Controls[c]; !ok {
+			s.Controls[c] = 0
+		}
+	}
+}
+
+// WhiteBalanceControls are the 2-point controls the guidance uses.
+var WhiteBalanceControls = []string{"Red Gain", "Green Gain", "Blue Gain", "Red Offset", "Green Offset", "Blue Offset"}
+
+// Eval is a reading turned into numbers.
+type Eval struct {
+	DE        float64          `json:"de"`        // white balance error, delta E 2000
+	Balance   colorsci.Balance `json:"balance"`   // RGB balance, percent
+	CCT       float64          `json:"cct"`       //
+	Y         float64          `json:"y"`         // nits
+	TargetY   float64          `json:"targetY"`   // nits, 0 if not known yet
+	LumErrPct float64          `json:"lumErrPct"` // (Y - TargetY) / TargetY, percent
+	X         float64          `json:"x"`
+	Yc        float64          `json:"yc"` // chromaticity y
+}
+
+// Reading is one meter reading in the session.
+type Reading struct {
+	ID    int          `json:"id"`
+	Phase string       `json:"phase"`
+	Cycle int          `json:"cycle"`
+	Level float64      `json:"level"`
+	XYZ   colorsci.XYZ `json:"xyz"`
+	Raw   string       `json:"raw"`
+	Time  time.Time    `json:"time"`
+	Eval  Eval         `json:"eval"`
+}
+
+// Adjustment is one menu change, tied to the readings around it.
+type Adjustment struct {
+	ID            int       `json:"id"`
+	Phase         string    `json:"phase"`
+	Cycle         int       `json:"cycle"`
+	Control       string    `json:"control"`
+	Before        float64   `json:"before"`
+	After         float64   `json:"after"`
+	ReadingBefore int       `json:"readingBefore"` // reading ID, 0 if none
+	ReadingAfter  int       `json:"readingAfter"`  // filled in by the next reading
+	Suggested     bool      `json:"suggested"`     // matched the app's suggestion
+	Time          time.Time `json:"time"`
+}
+
+// Snapshot is every recorded setting at one point in time.
+type Snapshot struct {
+	Time     time.Time          `json:"time"`
+	Preset   string             `json:"preset"`
+	Settings map[string]string  `json:"settings"`
+	Controls map[string]float64 `json:"controls"`
+}
+
+// CycleSummary records the state at the end of each Gain/Offset round, so the
+// best overall set can be recommended if the two keep trading error.
+type CycleSummary struct {
+	Cycle    int                `json:"cycle"`
+	GainDE   float64            `json:"gainDE"`
+	OffsetDE float64            `json:"offsetDE"`
+	Controls map[string]float64 `json:"controls"`
+}
+
+// Session is one calibration of one input, picture mode and signal type.
+type Session struct {
+	ID          string             `json:"id"`
+	Created     time.Time          `json:"created"`
+	Updated     time.Time          `json:"updated"`
+	Setup       Setup              `json:"setup"`
+	Start       Snapshot           `json:"start"`
+	End         *Snapshot          `json:"end,omitempty"`
+	Controls    map[string]float64 `json:"controls"` // current values
+	Sensitivity map[string]float64 `json:"sensitivity"`
+	Learned     map[int]bool       `json:"learned"` // adjustment IDs already used for sensitivity
+	Phase       string             `json:"phase"`
+	Cycle       int                `json:"cycle"`
+	Noise       float64            `json:"noise"`
+	Stops       map[string]string  `json:"stops"` // "gain/1" -> reason
+	Cycles      []CycleSummary     `json:"cycles"`
+	Readings    []Reading          `json:"readings"`
+	Adjustments []Adjustment       `json:"adjustments"`
+	Notes       []string           `json:"notes"`
+
+	path string
+}
+
+// New starts a session from a setup.
+func New(setup Setup, dir string) *Session {
+	setup.Normalize()
+	now := time.Now()
+	controls := map[string]float64{}
+	for k, v := range setup.Controls {
+		controls[k] = v
+	}
+	s := &Session{
+		ID:          now.Format("20060102-150405"),
+		Created:     now,
+		Setup:       setup,
+		Controls:    controls,
+		Sensitivity: map[string]float64{},
+		Stops:       map[string]string{},
+		Cycle:       1,
+		Start:       Snapshot{Time: now, Preset: setup.Preset, Settings: copyS(setup.Settings), Controls: copyF(controls)},
+	}
+	if dir != "" {
+		s.path = filepath.Join(dir, s.ID+".json")
+	}
+	return s
+}
+
+// Plan is the gray plan for this session.
+func (s *Session) Plan() []patterns.Patch { return patterns.Grayscale(s.Setup.Format, s.Setup.Step) }
+
+// Patch returns the plan's patch nearest a level.
+func (s *Session) Patch(level float64) patterns.Patch {
+	p, _ := patterns.Find(s.Plan(), level)
+	return p
+}
+
+// AddReading stores a reading and links it to a pending adjustment.
+func (s *Session) AddReading(r Reading) Reading {
+	r.ID = len(s.Readings) + 1
+	if r.Phase == "" {
+		r.Phase = s.Phase
+	}
+	if r.Cycle == 0 {
+		r.Cycle = s.Cycle
+	}
+	for i := range s.Adjustments {
+		a := &s.Adjustments[i]
+		if a.ReadingAfter == 0 && a.Phase == r.Phase && a.Cycle == r.Cycle {
+			a.ReadingAfter = r.ID
+		}
+	}
+	s.Readings = append(s.Readings, r)
+	return r
+}
+
+// AddAdjustment logs a menu change and updates the current values.
+func (s *Session) AddAdjustment(control string, after float64, suggested bool) (Adjustment, error) {
+	control = strings.TrimSpace(control)
+	if control == "" {
+		return Adjustment{}, errors.New("control name is empty")
+	}
+	before := s.Controls[control]
+	a := Adjustment{
+		ID: len(s.Adjustments) + 1, Phase: s.Phase, Cycle: s.Cycle, Control: control,
+		Before: before, After: after, Suggested: suggested, Time: time.Now(),
+	}
+	if last := s.LastReading(s.Phase, s.Cycle); last != nil {
+		a.ReadingBefore = last.ID
+	}
+	s.Controls[control] = after
+	s.Adjustments = append(s.Adjustments, a)
+	return a, nil
+}
+
+// LastReading returns the newest reading in a phase and cycle.
+func (s *Session) LastReading(phase string, cycle int) *Reading {
+	for i := len(s.Readings) - 1; i >= 0; i-- {
+		r := &s.Readings[i]
+		if r.Phase == phase && r.Cycle == cycle {
+			return r
+		}
+	}
+	return nil
+}
+
+// PhaseReadings returns the readings of a phase and cycle, oldest first.
+func (s *Session) PhaseReadings(phase string, cycle int) []Reading {
+	var out []Reading
+	for _, r := range s.Readings {
+		if r.Phase == phase && r.Cycle == cycle {
+			out = append(out, r)
+		}
+	}
+	return out
+}
+
+// PhaseAdjustments returns the adjustments of a phase and cycle.
+func (s *Session) PhaseAdjustments(phase string, cycle int) []Adjustment {
+	var out []Adjustment
+	for _, a := range s.Adjustments {
+		if a.Phase == phase && a.Cycle == cycle {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// Reading returns a reading by ID.
+func (s *Session) Reading(id int) *Reading {
+	if id <= 0 || id > len(s.Readings) {
+		return nil
+	}
+	return &s.Readings[id-1]
+}
+
+// Save writes the session to its file, atomically.
+func (s *Session) Save() error {
+	if s.path == "" {
+		return nil
+	}
+	s.Updated = time.Now()
+	b, err := json.MarshalIndent(s, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.path), 0o755); err != nil {
+		return err
+	}
+	tmp := s.path + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.path)
+}
+
+// Path is where the session is saved.
+func (s *Session) Path() string { return s.path }
+
+// Load reads a session file.
+func Load(path string) (*Session, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var s Session
+	if err := json.Unmarshal(b, &s); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
+	}
+	s.path = path
+	if s.Controls == nil {
+		s.Controls = map[string]float64{}
+	}
+	if s.Sensitivity == nil {
+		s.Sensitivity = map[string]float64{}
+	}
+	if s.Stops == nil {
+		s.Stops = map[string]string{}
+	}
+	return &s, nil
+}
+
+// Latest returns the most recently updated session in dir, or nil.
+func Latest(dir string) (*Session, error) {
+	files, _ := filepath.Glob(filepath.Join(dir, "*.json"))
+	if len(files) == 0 {
+		return nil, nil
+	}
+	sort.Strings(files)
+	return Load(files[len(files)-1])
+}
+
+// DefaultDir is where sessions are kept.
+func DefaultDir() string {
+	base, err := os.UserConfigDir()
+	if err != nil {
+		base = "."
+	}
+	return filepath.Join(base, "easy-calibrate", "sessions")
+}
+
+func copyS(m map[string]string) map[string]string {
+	out := make(map[string]string, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+func copyF(m map[string]float64) map[string]float64 {
+	out := make(map[string]float64, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+// CopyControls returns a copy of the current control values.
+func (s *Session) CopyControls() map[string]float64 { return copyF(s.Controls) }
+
+// Finish records the end snapshot.
+func (s *Session) Finish() {
+	s.End = &Snapshot{Time: time.Now(), Preset: s.Setup.Preset, Settings: copyS(s.Setup.Settings), Controls: copyF(s.Controls)}
+}

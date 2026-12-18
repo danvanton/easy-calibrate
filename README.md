@@ -1,0 +1,67 @@
+# Easy Calibrate
+
+Calibrate your TV with the meter you already own, one step at a time.
+
+Easy Calibrate makes the test patterns, reads your meter, and tells you which TV setting to change next, in plain words: "Lower Blue Gain by 2, then press Read." It's for people who want an accurate picture without learning a professional calibration suite.
+
+**Status: early.** Milestone 1 covers grayscale (2-point white balance) for SDR and HDR10, with patterns played from a USB stick in the TV's own media player and a Datacolor Spyder5 read through ArgyllCMS. The first TV it's built around is a Hisense 55U8H. See [docs/milestone-1.md](docs/milestone-1.md).
+
+## Try it
+
+You need:
+
+- [Go](https://go.dev/dl/) 1.22 or newer, to build it (prebuilt downloads come later).
+- [ArgyllCMS](https://www.argyllcms.com/) for the meter (`spotread`).
+- [ffmpeg](https://ffmpeg.org/) with libx265, to make the pattern files.
+
+```sh
+go build ./cmd/easycal
+./easycal            # opens the app in your browser
+./easycal -lan       # also reachable from a phone on your home network
+```
+
+No meter yet? Pick **Demo** in Setup to walk through a simulated TV.
+
+Other commands:
+
+```sh
+./easycal patterns -format hdr10 -out "EasyCalibrate patterns"   # just make the USB files
+./easycal read -n 3                                               # check the meter reads
+```
+
+## How a session goes
+
+1. Tell the app about the TV, the picture mode and its current settings.
+2. Make the pattern files and copy them to a USB stick.
+3. Follow the steps: play the file it names, press Read, change the setting it suggests, read again.
+4. It stops when the error is under the target (delta E 2000 under 3 by default), or when more tweaking isn't worth it, then shows a before and after report.
+
+Everything is saved after every step, so you can stop and resume.
+
+## Repository layout
+
+```
+cmd/easycal         the app (controller, web server, command line)
+internal/colorsci   color math
+internal/meter      meter drivers: ArgyllCMS spotread, simulated meter
+internal/patterns   pattern files for USB
+internal/guide      step-by-step guidance and the stop rule
+internal/session    session records
+internal/server     HTTP API and report
+web/static          the browser UI
+docs/               milestone notes and the original design docs
+```
+
+## Design
+
+The original design notes are in [docs/design](docs/design/README.md), with a list of what has been decided since.
+
+## Third-party tools
+
+Easy Calibrate runs ArgyllCMS (AGPL) and ffmpeg/x265 (GPL) as separate programs. Their code is not included in this repository or linked into Easy Calibrate. Vendor calibration data, such as Datacolor's Spyder files, is never shipped; you extract it from the installer you already own.
+
+Easy Calibrate isn't affiliated with or endorsed by any TV or meter maker. Brand names only say what it works with.
+
+## License
+
+Not chosen yet.
