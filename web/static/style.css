@@ -64,6 +64,8 @@ button:disabled { opacity: .5; cursor: default; }
 .bad { color: var(--bad); }
 .bars { display: grid; gap: 8px; margin: 8px 0 4px; }
 .bar { display: grid; grid-template-columns: 54px 1fr 64px; gap: 10px; align-items: center; font-size: 14px; }
+[hidden] { display: none !important; }
+.bar.wide { grid-template-columns: 84px 1fr 64px; }
 .track { position: relative; height: 16px; background: #0d0f12; border-radius: 8px; border: 1px solid var(--line); overflow: hidden; }
 .track .zone { position: absolute; top: 0; bottom: 0; background: rgba(76,195,138,.18); }
 .track .mid { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--muted); left: 50%; }
@@ -72,6 +74,7 @@ button:disabled { opacity: .5; cursor: default; }
 .adjust-row { display: flex; gap: 8px; align-items: stretch; flex-wrap: wrap; margin-top: 8px; }
 .adjust-row select, .adjust-row input { width: auto; flex: 1 1 140px; margin: 0; }
 .log { list-style: none; padding: 0; margin: 0 0 8px; max-height: 280px; overflow: auto; font-size: 14px; }
+.log.all { max-height: none; }
 .log li { padding: 6px 0; border-bottom: 1px solid var(--line); color: var(--muted); }
 .log li b { color: var(--text); font-weight: 600; }
 table { width: 100%; border-collapse: collapse; font-size: 14px; }

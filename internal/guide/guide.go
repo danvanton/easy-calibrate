@@ -13,7 +13,8 @@
 //	        then back to gain for another round if Gain no longer passes
 //	        (at most MaxCycles rounds, because Gain and Offset interact)
 //	best    if the rounds ran out, set the controls back to the best round
-//	sweep   read every gray step again
+//	color:* (optional) adjust Hue, Saturation and Brightness of each color
+//	sweep   read every gray step (and color) again
 //	done    report
 package guide
 
@@ -75,6 +76,10 @@ func StopMessage(reason string) string {
 		return "Good enough: the last changes barely helped, so more tweaking isn't worth the time."
 	case StopTradeoff:
 		return "Gain and Offset are trading error back and forth, so the app kept the best overall set."
+	case StopReach:
+		return "This is as close as the TV's own controls get it."
+	case StopSkipped:
+		return "Skipped."
 	case StopLimit:
 		return "Stopped after many adjustments on this patch."
 	}
@@ -103,6 +108,7 @@ type Step struct {
 	Eval       *session.Eval   `json:"eval,omitempty"`
 	Pass       bool            `json:"pass"`
 	Progress   string          `json:"progress,omitempty"` // "3 of 11"
+	Controls   []string        `json:"controls,omitempty"` // color phases: the controls that can be changed
 }
 
 // Gamut picks the RGB primaries for balance: Rec.2020 for HDR10, Rec.709 for SDR.
@@ -113,24 +119,26 @@ func Gamut(s *session.Session) colorsci.Gamut {
 	return colorsci.Rec709
 }
 
-// Evaluate turns XYZ into numbers for a patch level.
-func Evaluate(s *session.Session, level float64, c colorsci.XYZ) session.Eval {
+// Evaluate turns XYZ into numbers for a patch.
+func Evaluate(s *session.Session, p patterns.Patch, c colorsci.XYZ) session.Eval {
+	if p.Color != "" && p.Color != patterns.ColorWhite {
+		return evaluateColor(s, p, c)
+	}
 	x, y := c.Chromaticity()
 	e := session.Eval{
 		DE: colorsci.GrayDeltaE2000Ref(c, measuredY(s, 100)), Balance: colorsci.RGBBalance(c, Gamut(s)),
 		CCT: colorsci.CCT(c), Y: c.Y, X: x, Yc: y,
 	}
-	if t := TargetY(s, level); t > 0 {
+	if t := TargetY(s, p); t > 0 {
 		e.TargetY = t
 		e.LumErrPct = (c.Y - t) / t * 100
 	}
 	return e
 }
 
-// TargetY is the target luminance for a level, or 0 when it can't be known
+// TargetY is the target luminance for a gray patch, or 0 when it can't be known
 // yet (SDR needs the measured white and black).
-func TargetY(s *session.Session, level float64) float64 {
-	p := s.Patch(level)
+func TargetY(s *session.Session, p patterns.Patch) float64 {
 	if s.Setup.Format == patterns.HDR10 {
 		t := colorsci.PQToNits(p.Signal)
 		if peak := measuredY(s, 100); peak > 0 {
@@ -158,7 +166,7 @@ func TargetY(s *session.Session, level float64) float64 {
 func measuredY(s *session.Session, level float64) float64 {
 	for i := len(s.Readings) - 1; i >= 0; i-- {
 		r := s.Readings[i]
-		if math.Abs(r.Level-level) < 0.01 && (r.Phase == PhaseSweep || r.Phase == PhaseBefore || r.Phase == PhaseWhite) {
+		if r.Color == "" && math.Abs(r.Level-level) < 0.01 && (r.Phase == PhaseSweep || r.Phase == PhaseBefore || r.Phase == PhaseWhite) {
 			return r.XYZ.Y
 		}
 	}
@@ -195,6 +203,9 @@ func Next(s *session.Session) Step {
 }
 
 func next(s *session.Session) (Step, bool) {
+	if color, ok := phaseColor(s.Phase); ok {
+		return colorStep(s, color)
+	}
 	switch s.Phase {
 	case "":
 		Begin(s)
@@ -214,26 +225,30 @@ func next(s *session.Session) (Step, bool) {
 			s.Finish()
 		}
 		return Step{Kind: "done", Phase: PhaseDone, Title: "Calibration finished",
-			Message: "Your grayscale has been measured before and after. See the report below."}, false
+			Message: "Your TV has been measured again with the new settings. See the report below."}, false
 	}
 }
 
 func sweepStep(s *session.Session) (Step, bool) {
-	plan := s.Plan()
-	done := map[int]bool{}
+	plan := s.FullPlan()
+	type key struct {
+		level float64
+		color string
+	}
+	done := map[key]bool{}
 	for _, r := range s.Readings {
 		if r.Phase == s.Phase {
-			done[s.Patch(r.Level).Index] = true
+			done[key{r.Level, r.Color}] = true
 		}
 	}
 	for i, p := range plan {
-		if done[p.Index] {
+		if done[key{p.Level, p.Color}] {
 			continue
 		}
 		p := p
 		title := "Measure before adjusting"
 		if s.Phase == PhaseSweep {
-			title = "Final grayscale sweep"
+			title = "Final sweep"
 		}
 		return Step{
 			Kind: "read", Phase: s.Phase, Cycle: s.Cycle, Patch: &p, Title: title,
@@ -336,7 +351,7 @@ func finishPhase(s *session.Session, de float64) {
 	case PhaseGain:
 		if s.Cycle > 1 && len(s.PhaseAdjustments(PhaseGain, s.Cycle)) == 0 {
 			// Gain still held after the Offset round: the loop is done.
-			s.Phase = PhaseSweep
+			afterGray(s)
 			return
 		}
 		s.Phase = PhaseOffset
@@ -375,7 +390,7 @@ func bestCycle(s *session.Session) session.CycleSummary {
 // round, then moves on to the final sweep.
 func bestStep(s *session.Session) (Step, bool) {
 	if len(s.Cycles) == 0 {
-		s.Phase = PhaseSweep
+		afterGray(s)
 		return Step{}, true
 	}
 	best := bestCycle(s)
@@ -400,7 +415,7 @@ func bestStep(s *session.Session) (Step, bool) {
 			Suggestion: &sug,
 		}, false
 	}
-	s.Phase = PhaseSweep
+	afterGray(s)
 	return Step{}, true
 }
 
@@ -526,9 +541,34 @@ func Sensitivity(s *session.Session, control string) float64 {
 // corrected); changes to different controls can't be told apart, so they are
 // skipped.
 func learn(s *session.Session, phase string, cycle int) {
+	for _, ch := range newChanges(s, phase, cycle) {
+		i := channelIndex(ch.control)
+		if i < 0 {
+			continue
+		}
+		b, a := ch.before.Eval.Balance, ch.after.Eval.Balance
+		obs := math.Abs([3]float64{a.R - b.R, a.G - b.G, a.B - b.B}[i]) / math.Abs(ch.clicks)
+		if obs > 0.05 && obs < 20 {
+			old := Sensitivity(s, ch.control)
+			s.Sensitivity[ch.control] = 0.5*old + 0.5*obs
+		}
+	}
+}
+
+// change is one control moved between two readings.
+type change struct {
+	control       string
+	clicks        float64
+	before, after *session.Reading
+}
+
+// newChanges returns the phase's changes that haven't been learned from yet,
+// and marks them as learned.
+func newChanges(s *session.Session, phase string, cycle int) []change {
 	if s.Learned == nil {
 		s.Learned = map[int]bool{}
 	}
+	var out []change
 	adjs := s.PhaseAdjustments(phase, cycle)
 	for i := 0; i < len(adjs); {
 		// Group the adjustments that share the same reading after.
@@ -542,32 +582,19 @@ func learn(s *session.Session, phase string, cycle int) {
 		if first.ReadingAfter == 0 || s.Learned[last.ID] {
 			continue
 		}
-		for _, a := range group {
-			s.Learned[a.ID] = true
-		}
 		same := true
 		for _, a := range group {
-			if a.Control != first.Control {
-				same = false
-			}
+			s.Learned[a.ID] = true
+			same = same && a.Control == first.Control
 		}
 		rb, ra := s.Reading(first.ReadingBefore), s.Reading(last.ReadingAfter)
 		clicks := last.After - first.Before
 		if !same || rb == nil || ra == nil || clicks == 0 {
 			continue
 		}
-		ch := channelIndex(first.Control)
-		if ch < 0 {
-			continue
-		}
-		before := [3]float64{rb.Eval.Balance.R, rb.Eval.Balance.G, rb.Eval.Balance.B}[ch]
-		after := [3]float64{ra.Eval.Balance.R, ra.Eval.Balance.G, ra.Eval.Balance.B}[ch]
-		obs := math.Abs(after-before) / math.Abs(clicks)
-		if obs > 0.05 && obs < 20 {
-			old := Sensitivity(s, first.Control)
-			s.Sensitivity[first.Control] = 0.5*old + 0.5*obs
-		}
+		out = append(out, change{first.Control, clicks, rb, ra})
 	}
+	return out
 }
 
 func channelIndex(control string) int {

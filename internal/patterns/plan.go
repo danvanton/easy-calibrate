@@ -1,5 +1,5 @@
-// Package patterns defines the measurement plan (which gray patches, in which
-// order) and writes pattern video files for a USB stick, to be played in the
+// Package patterns defines the measurement plan (which gray and color patches,
+// in which order) and writes pattern video files for a USB stick, to be played in the
 // TV's own media player.
 package patterns
 
@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"math"
 	"strings"
+
+	"github.com/danvanton/easy-calibrate/internal/colorsci"
 )
 
 // Format is the signal type the patterns are encoded for.
@@ -36,7 +38,7 @@ func (f Format) Label() string {
 	return "SDR"
 }
 
-// Patch is one gray step.
+// Patch is one pattern: a gray step, or a color.
 type Patch struct {
 	Index  int     `json:"index"`  // 1-based position in the plan, also the file number
 	Level  float64 `json:"level"`  // stimulus in percent of full signal, 0..100
@@ -46,6 +48,14 @@ type Patch struct {
 	Title  string  `json:"title"`  // unique title embedded in the file
 	Format Format  `json:"format"` //
 	Signal float64 `json:"signal"` // normalized non-linear signal 0..1
+
+	// Color is "" for gray steps, otherwise White, Red, Green... (see Colors).
+	Color string `json:"color,omitempty"`
+	Cb10  int    `json:"cb10"` // 10-bit chroma code values, 512 = neutral
+	Cr10  int    `json:"cr10"`
+	// Rel is the color the codes ask for, relative to the White color patch
+	// at Y = 1. Only set for color patches.
+	Rel colorsci.XYZ `json:"rel"`
 }
 
 // Code10 converts a stimulus percentage to a 10-bit limited range code value.
@@ -81,6 +91,8 @@ func NewPatch(f Format, index int, level float64) Patch {
 		Title:  fmt.Sprintf("Easy Calibrate %s %02d - %s (C%d)", f.Label(), index, name, code),
 		Format: f,
 		Signal: float64(code-64) / 876,
+		Cb10:   512,
+		Cr10:   512,
 	}
 }
 

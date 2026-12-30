@@ -1,0 +1,393 @@
+package guide
+
+import (
+	"errors"
+	"fmt"
+	"math"
+	"strings"
+
+	"github.com/danvanton/easy-calibrate/internal/colorsci"
+	"github.com/danvanton/easy-calibrate/internal/patterns"
+	"github.com/danvanton/easy-calibrate/internal/session"
+)
+
+// The color part of the guidance. After the grayscale is done it reads the
+// White reference, then works through each color with the TV's color tuner
+// (Hue, Saturation, Brightness). Each color is its own phase, "color:Red".
+//
+// The app predicts what every possible change would do to the error, from
+// what each control has been seen to do so far, and suggests the best one.
+// TVs disagree on which way Hue turns, so that is learned too.
+
+const colorPrefix = "color:"
+
+// Color stop reasons.
+const (
+	StopReach   = "reach"
+	StopSkipped = "skipped"
+)
+
+const (
+	minColorGain = 0.15 // predicted or seen delta E drop that makes a change worth it
+	probeClicks  = 5    // most clicks to move a control before its effect is known
+	maxClicks    = 20
+)
+
+// defaultResponse is assumed for a control until it has been tried.
+var defaultResponse = map[string]session.Response{
+	"Hue":        {H: 0.5},
+	"Saturation": {C: 0.8},
+	"Brightness": {L: 0.4},
+}
+
+// ColorPhase is the phase name for one color.
+func ColorPhase(color string) string { return colorPrefix + color }
+
+func phaseColor(phase string) (string, bool) { return strings.CutPrefix(phase, colorPrefix) }
+
+func stopKey(phase string) string { return phase + "/1" }
+
+// afterGray moves on from the grayscale: to the colors, or the final sweep.
+func afterGray(s *session.Session) {
+	if s.Setup.Color {
+		s.Phase, s.Cycle = ColorPhase(patterns.ColorWhite), 1
+		return
+	}
+	s.Phase = PhaseSweep
+}
+
+func nextColor(s *session.Session, color string) {
+	if color == patterns.ColorWhite {
+		s.Phase = ColorPhase(patterns.ColorNames[0])
+		return
+	}
+	for i, c := range patterns.ColorNames[:len(patterns.ColorNames)-1] {
+		if c == color {
+			s.Phase = ColorPhase(patterns.ColorNames[i+1])
+			return
+		}
+	}
+	s.Phase = PhaseSweep
+}
+
+// SkipColor leaves the current color as it is, or all remaining colors. color
+// must name the current one, so a repeated tap can't skip two.
+func SkipColor(s *session.Session, color string, all bool) error {
+	cur, ok := phaseColor(s.Phase)
+	if !ok {
+		return errors.New("only colors can be skipped")
+	}
+	if cur != color {
+		return fmt.Errorf("the app is on %s now, not %s", cur, color)
+	}
+	if cur == patterns.ColorWhite && !all {
+		return errors.New("the white reference can't be skipped on its own")
+	}
+	for {
+		cur, ok := phaseColor(s.Phase)
+		if !ok {
+			return nil
+		}
+		if cur != patterns.ColorWhite && s.Stops[stopKey(s.Phase)] == "" {
+			s.Stops[stopKey(s.Phase)] = StopSkipped
+		}
+		nextColor(s, cur)
+		if !all {
+			return nil
+		}
+	}
+}
+
+// colorWhiteY is the newest luminance of the White color patch, or 0.
+func colorWhiteY(s *session.Session) float64 {
+	for i := len(s.Readings) - 1; i >= 0; i-- {
+		if s.Readings[i].Color == patterns.ColorWhite {
+			return s.Readings[i].XYZ.Y
+		}
+	}
+	return 0
+}
+
+// colorLab returns a color reading and its target in CIELAB, and the target
+// as XYZ. The target is scaled to the measured White patch. Like the grays,
+// SDR colors are scored relative to peak white. HDR10 colors are scored
+// relative to the White patch (about 92 nits): against a 1000 nit peak they
+// would be so dark that real errors would hardly count.
+func colorLab(s *session.Session, p patterns.Patch, c colorsci.XYZ) (got, want colorsci.LCh, target colorsci.XYZ) {
+	ref := colorWhiteY(s)
+	if ref <= 0 { // no reference: leave luminance out
+		ref = c.Y / p.Rel.Y
+	}
+	if ref <= 0 {
+		ref = 1
+	}
+	white := ref
+	if s.Setup.Format != patterns.HDR10 {
+		white = math.Max(white, measuredY(s, 100))
+	}
+	w := colorsci.D65(white)
+	target = p.Rel.Scale(ref)
+	return colorsci.ToLab(c, w).LCh(), colorsci.ToLab(target, w).LCh(), target
+}
+
+func evaluateColor(s *session.Session, p patterns.Patch, c colorsci.XYZ) session.Eval {
+	got, want, target := colorLab(s, p, c)
+	x, y := c.Chromaticity()
+	tx, ty := target.Chromaticity()
+	return session.Eval{
+		DE: colorsci.DeltaE2000(want.Lab(), got.Lab()), Y: c.Y, X: x, Yc: y,
+		TargetY: target.Y, LumErrPct: (c.Y - target.Y) / target.Y * 100,
+		TargetX: tx, TargetYc: ty,
+		SatPct: (got.C - want.C) / want.C * 100, HueDeg: colorsci.HueDiff(got.H, want.H),
+	}
+}
+
+func colorStep(s *session.Session, color string) (Step, bool) {
+	phase := s.Phase
+	p, ok := s.ColorPatch(color)
+	if !ok {
+		s.Phase = PhaseSweep
+		return Step{}, true
+	}
+	rs := s.PhaseReadings(phase, 1)
+	if color == patterns.ColorWhite {
+		if len(rs) > 0 {
+			nextColor(s, color)
+			return Step{}, true
+		}
+		return Step{Kind: "read", Phase: phase, Cycle: 1, Patch: &p, Title: "Colors: measure the reference",
+			Message: fmt.Sprintf("The grayscale is done; now the colors. Play “%s”, then press Read. Colors are scored against this white.", p.File)}, false
+	}
+
+	step := Step{Phase: phase, Cycle: 1, Patch: &p, Title: "Adjust " + color, Controls: session.ColorControls(color)}
+	for i, c := range patterns.ColorNames {
+		if c == color {
+			step.Progress = fmt.Sprintf("color %d of %d", i+1, len(patterns.ColorNames))
+		}
+	}
+
+	if s.Stops[stopKey(phase)] != "" {
+		// Finished: if an earlier reading was better, go back to its values.
+		if sug, ok := restore(s, color, rs); ok {
+			step.Kind, step.Suggestion = "adjust", &sug
+			step.Title = "Set the best " + strings.ToLower(color)
+			step.Message = "The last changes didn't help, so go back to the values that measured best."
+			return step, false
+		}
+		nextColor(s, color)
+		return Step{}, true
+	}
+
+	adjs := s.PhaseAdjustments(phase, 1)
+	if len(rs) == 0 || (len(adjs) > 0 && adjs[len(adjs)-1].ReadingAfter == 0) {
+		step.Kind = "read"
+		step.Message = fmt.Sprintf("Play “%s”, then press Read.", p.File)
+		if len(rs) > 0 {
+			step.Message = "Keep the same pattern playing and press Read to check your change."
+		}
+		return step, false
+	}
+
+	learnColor(s, phase, p)
+	last := rs[len(rs)-1]
+	sug, gain := suggestColor(s, p, last)
+	if reason := colorStop(s, rs, len(adjs), gain); reason != "" {
+		s.Stops[stopKey(phase)] = reason
+		return Step{}, true
+	}
+	ev := last.Eval
+	step.Kind, step.Suggestion, step.Eval, step.Pass = "adjust", &sug, &ev, ev.DE < s.Setup.PassDE
+	step.Message = "Open the TV's color tuner (in its calibration or expert picture settings), pick " + color +
+		", make this change, then enter the new value. " + StatusLine(ev, s.Setup.PassDE)
+	return step, false
+}
+
+// colorStop applies the stop rule to one color. gain is the predicted drop in
+// error from the best single change.
+func colorStop(s *session.Session, rs []session.Reading, changes int, gain float64) string {
+	n := len(rs)
+	de := rs[n-1].Eval.DE
+	pass := de < s.Setup.PassDE
+	switch {
+	case de < Goal(s):
+		return StopPass
+	case pass && s.Noise > 0 && de <= s.Noise:
+		return StopNoise
+	case gain < minColorGain && pass:
+		return StopOvershoot
+	case gain < minColorGain:
+		return StopReach
+	}
+	// Progress: compare the best of the last few changes with the best before
+	// them. One wrong move is normal (it teaches the app which way a control
+	// turns), so allow more of them while the color is still out of target.
+	window, need := 3, minColorGain
+	if pass && s.Setup.Level != session.Thorough {
+		window, need = 2, MinGain
+	}
+	if n > window && best(rs[:n-window]).Eval.DE-best(rs[n-window:]).Eval.DE < need {
+		if best(rs).Eval.DE < s.Setup.PassDE {
+			return StopFlat
+		}
+		return StopReach
+	}
+	if changes >= MaxAdjustments {
+		return StopLimit
+	}
+	return ""
+}
+
+func best(rs []session.Reading) session.Reading {
+	b := rs[0]
+	for _, r := range rs[1:] {
+		if r.Eval.DE < b.Eval.DE {
+			b = r
+		}
+	}
+	return b
+}
+
+// restore suggests the next change needed to get back to the control values
+// of the best reading, if the last reading was clearly worse. After a skip
+// the controls are left alone.
+func restore(s *session.Session, color string, rs []session.Reading) (Suggestion, bool) {
+	phase := ColorPhase(color)
+	if len(rs) == 0 || s.Stops[stopKey(phase)] == StopSkipped {
+		return Suggestion{}, false
+	}
+	b, last := best(rs), rs[len(rs)-1]
+	if last.Eval.DE-b.Eval.DE <= math.Max(minColorGain, s.Noise) {
+		return Suggestion{}, false
+	}
+	for _, control := range session.ColorControls(color) {
+		for _, a := range s.PhaseAdjustments(phase, 1) {
+			// The first change after the best reading holds the value it had then.
+			if a.Control != control || a.ReadingBefore < b.ID {
+				continue
+			}
+			if from := s.Controls[control]; from != a.Before {
+				return newSuggestion(control, from, a.Before,
+					fmt.Sprintf("%s measured %.1f with these values and %.1f now.", color, b.Eval.DE, last.Eval.DE)), true
+			}
+			break
+		}
+	}
+	return Suggestion{}, false
+}
+
+func newSuggestion(control string, from, to float64, why string) Suggestion {
+	verb := "Raise"
+	if to < from {
+		verb = "Lower"
+	}
+	return Suggestion{Control: control, From: from, To: to, Delta: to - from, Why: why,
+		Text: fmt.Sprintf("%s %s by %s (from %s to %s).", verb, control, fmtNum(math.Abs(to-from)), fmtNum(from), fmtNum(to))}
+}
+
+// suggestColor predicts the error after every single-control change and picks
+// the best. It also returns the predicted drop in error, 0 if none helps.
+func suggestColor(s *session.Session, p patterns.Patch, r session.Reading) (Suggestion, float64) {
+	got, want, _ := colorLab(s, p, r.XYZ)
+	now := colorsci.DeltaE2000(want.Lab(), got.Lab())
+	bestDE, control, delta := now, "", 0.0
+	for _, c := range session.ColorControls(p.Color) {
+		resp, known := response(s, c)
+		limit := probeClicks
+		if known {
+			limit = maxClicks
+		}
+		for n := 1; n <= limit; n++ {
+			for _, d := range []float64{float64(n), float64(-n)} {
+				if de := colorsci.DeltaE2000(want.Lab(), moved(got, resp, d).Lab()); de < bestDE-1e-9 {
+					bestDE, control, delta = de, c, d
+				}
+			}
+		}
+	}
+	if control == "" {
+		return Suggestion{}, 0
+	}
+	why := describeColor(p.Color, r.Eval)
+	if _, known := response(s, control); !known && strings.HasSuffix(control, " Hue") {
+		why += " TVs differ in which way Hue turns, so this first change also shows the app the direction."
+	}
+	from := s.Controls[control]
+	return newSuggestion(control, from, from+delta, why), now - bestDE
+}
+
+func moved(c colorsci.LCh, r session.Response, clicks float64) colorsci.LCh {
+	return colorsci.LCh{L: c.L + clicks*r.L, C: math.Max(0, c.C+clicks*r.C), H: c.H + clicks*r.H}
+}
+
+// response is what one click of a control does, and whether that has been
+// measured on this TV or is only assumed.
+func response(s *session.Session, control string) (session.Response, bool) {
+	if r, ok := s.Response[control]; ok {
+		return r, true
+	}
+	return defaultResponse[control[strings.LastIndex(control, " ")+1:]], false
+}
+
+// learnColor updates the responses from changes read since the last call. The
+// first measurement replaces the assumption; later ones are blended in, and
+// count for more the more clicks they moved.
+func learnColor(s *session.Session, phase string, p patterns.Patch) {
+	for _, ch := range newChanges(s, phase, 1) {
+		if !strings.HasPrefix(ch.control, p.Color+" ") {
+			continue
+		}
+		b, _, _ := colorLab(s, p, ch.before.XYZ)
+		a, _, _ := colorLab(s, p, ch.after.XYZ)
+		obs := session.Response{L: (a.L - b.L) / ch.clicks, C: (a.C - b.C) / ch.clicks, H: colorsci.HueDiff(a.H, b.H) / ch.clicks}
+		if old, known := response(s, ch.control); known {
+			n := math.Abs(ch.clicks)
+			w := n / (n + 1)
+			obs = session.Response{L: old.L + w*(obs.L-old.L), C: old.C + w*(obs.C-old.C), H: old.H + w*(obs.H-old.H)}
+		}
+		s.Response[ch.control] = obs
+	}
+}
+
+// neighbors are the colors next to each color in CIELAB hue: a smaller hue
+// angle leans toward the first, a larger one toward the second.
+var neighbors = map[string][2]string{
+	"Red":     {"magenta", "yellow"},
+	"Yellow":  {"red", "green"},
+	"Green":   {"yellow", "cyan"},
+	"Cyan":    {"green", "blue"},
+	"Blue":    {"cyan", "magenta"},
+	"Magenta": {"blue", "red"},
+}
+
+// describeColor says in plain words what is off about a color.
+func describeColor(color string, e session.Eval) string {
+	var parts []string
+	if math.Abs(e.HueDeg) >= 1 {
+		side := neighbors[color][0]
+		if e.HueDeg > 0 {
+			side = neighbors[color][1]
+		}
+		parts = append(parts, "leans toward "+side)
+	}
+	if math.Abs(e.SatPct) >= 1.5 {
+		word := "too strong"
+		if e.SatPct < 0 {
+			word = "too weak"
+		}
+		parts = append(parts, fmt.Sprintf("is %.0f%% %s", math.Abs(e.SatPct), word))
+	}
+	if math.Abs(e.LumErrPct) >= 2 {
+		word := "too bright"
+		if e.LumErrPct < 0 {
+			word = "too dark"
+		}
+		parts = append(parts, fmt.Sprintf("is %.0f%% %s", math.Abs(e.LumErrPct), word))
+	}
+	switch len(parts) {
+	case 0:
+		return color + " is close."
+	case 1:
+		return color + " " + parts[0] + "."
+	}
+	return color + " " + strings.Join(parts[:len(parts)-1], ", ") + " and " + parts[len(parts)-1] + "."
+}

@@ -41,9 +41,9 @@ func state(t *testing.T, h http.Handler) stateResp {
 // TestDemoSessionEndToEnd walks a full demo session through the HTTP API.
 func TestDemoSessionEndToEnd(t *testing.T) {
 	dir := t.TempDir()
-	h := New(Config{SessionDir: dir, Version: "test"}, fstest.MapFS{}).Handler()
+	h := New(Config{SessionDir: dir, Version: "test", SimDelay: time.Millisecond}, fstest.MapFS{}).Handler()
 	if w := post(t, h, "/api/session", map[string]any{
-		"setup": map[string]any{"tv": "Hisense 55U8H", "format": "sdr", "beforeSweep": true},
+		"setup": map[string]any{"tv": "Hisense 55U8H", "format": "sdr", "beforeSweep": true, "color": true},
 		"meter": map[string]any{"kind": "sim"},
 	}); w.Code != 200 {
 		t.Fatalf("new session: %d %s", w.Code, w.Body)
@@ -56,9 +56,12 @@ func TestDemoSessionEndToEnd(t *testing.T) {
 			if rep.After == nil || rep.Before == nil || rep.After.AvgDE >= rep.Before.AvgDE {
 				t.Fatalf("report did not improve: %+v %+v", rep.Before, rep.After)
 			}
+			if rep.ColorAfter == nil || rep.ColorAfter.Count != 6 || rep.ColorBefore == nil || rep.ColorAfter.AvgDE >= rep.ColorBefore.AvgDE {
+				t.Fatalf("colors did not improve: %+v %+v", rep.ColorBefore, rep.ColorAfter)
+			}
 			return
 		case "read":
-			if w := post(t, h, "/api/read", map[string]any{"level": st.Step.Patch.Level}); w.Code != 200 {
+			if w := post(t, h, "/api/read", map[string]any{"level": st.Step.Patch.Level, "color": st.Step.Patch.Color}); w.Code != 200 {
 				t.Fatalf("read: %d %s", w.Code, w.Body)
 			}
 		case "adjust":

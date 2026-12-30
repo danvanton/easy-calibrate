@@ -25,13 +25,13 @@ func walk(t *testing.T, setup session.Setup, tv *meter.SimTV) (*session.Session,
 		case "done":
 			return s, steps
 		case "read":
-			tv.Show(st.Patch.Signal)
+			tv.ShowColor(st.Patch.Signal, st.Patch.Color, st.Patch.Rel)
 			r, err := m.Read(context.Background())
 			if err != nil {
 				t.Fatal(err)
 			}
-			s.AddReading(session.Reading{Level: st.Patch.Level, XYZ: r.XYZ, Raw: r.Raw, Time: r.Time,
-				Eval: Evaluate(s, st.Patch.Level, r.XYZ)})
+			s.AddReading(session.Reading{Phase: st.Phase, Cycle: st.Cycle, Level: st.Patch.Level, Color: st.Patch.Color, XYZ: r.XYZ, Raw: r.Raw, Time: r.Time,
+				Eval: Evaluate(s, *st.Patch, r.XYZ)})
 		case "adjust":
 			sg := st.Suggestion
 			if _, err := s.AddAdjustment(sg.Control, sg.To, true); err != nil {

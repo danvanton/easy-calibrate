@@ -1,0 +1,62 @@
+# Milestone 2: guided color
+
+Goal: after the grayscale, calibrate red, green, blue, cyan, magenta and yellow with the TV's color tuner (Hue, Saturation and Brightness per color), guided one change at a time like the grayscale.
+
+It uses the same USB files, meter and guided flow as [milestone 1](milestone-1.md). It has been run only against the simulated TV, not on a real TV or meter.
+
+## The flow
+
+1. **Setup:** "Calibrate colors too" is on by default. Turn it off for a picture mode without a color tuner.
+2. **Before sweep:** the gray steps, then the color files.
+3. **Grayscale,** as in milestone 1. It goes first because white balance shifts every color.
+4. **Color reference:** one reading of the White color file.
+5. **Each color:** read, make the suggested change, read again, until the stop rule ends it. Primaries first, then secondaries, since those are mixes of the primaries. "Leave red as it is" and "Skip all remaining colors" are always there.
+6. **Final sweep and report,** with a chromaticity chart of target, before and after.
+
+## Color files
+
+Seven more files, numbered after the gray steps: White, Red, Green, Blue, Cyan, Magenta, Yellow. Sticks made with milestone 1 need them added.
+
+| Signal | Level | Colors |
+|---|---|---|
+| SDR | 75 % | Rec.709 at full saturation |
+| HDR10 | 50 % PQ (about 92 nits) | P3 at full saturation, inside a Rec.2020 signal |
+
+HDR10 uses P3 because no TV covers all of Rec.2020 and HDR films are graded in P3. Both levels stay clear of clipping and tone mapping. The Y, Cb and Cr code values of every file are checked after encoding, and targets are worked back from the rounded codes, so 10-bit rounding doesn't count as error.
+
+## How colors are scored
+
+- **Error** is delta E 2000 against the target color, including its brightness. The pass threshold is the same as for grays (under 3.0 by default).
+- **Brightness** is relative to the measured White color file. If the TV tracks 10 % too bright at that level, that is a tracking error, which the color tuner can't fix, so it isn't counted against every color.
+- **CIELAB white** is the measured peak white for SDR, as for the grays. For HDR10 it is the White color file (about 92 nits): against a 1000 nit peak the colors would be so dark that visible errors would hardly score.
+
+## What to change
+
+For each control the app keeps what one click does to lightness, chroma and hue. It predicts the error after every possible change of one control and suggests the best.
+
+- Until a control has been tried, the effect is assumed and the first change is at most 5 clicks.
+- After that the measured effect is used. This also covers controls that move more than one thing, such as Saturation that darkens the color.
+- TVs differ in which way Hue turns, so the first Hue change may go the wrong way. The next reading shows it and the app reverses.
+
+## When to stop
+
+| Signal | Message |
+|---|---|
+| Error under the goal (Quick: the threshold; Thorough: 1.0) | Within target. |
+| Passing, and what's left is within meter noise | Good enough: smaller than your meter can see. |
+| Passing, and no change is predicted to help by 0.15 or more | Good enough: one more click would overshoot. |
+| Not passing, and no change is predicted to help, or the last three didn't | This is as close as the TV's own controls get it. |
+| Passing, and the last changes barely helped | Good enough: the last changes barely helped. |
+| 12 changes | Stopped after many adjustments. |
+
+If an earlier reading was clearly better than the last one, the app first asks for those values back.
+
+## Known limits
+
+- The thresholds and first-guess click sizes are starting points, to tune with real sessions.
+- Quick stops as soon as a patch is under the threshold, so meter noise can put a patch that ended at 2.9 just over it in the final sweep.
+- One round of colors. If changing one color disturbs another on a real TV, the final sweep shows it but the app doesn't go back.
+
+## Not in this milestone
+
+Saturation steps and a ColorChecker-style set, multi-point white balance, peak brightness and clipping, delta E ITP, and per-TV menu paths.
