@@ -53,7 +53,7 @@ jobs:
         run: |
           apt-get update
           apt-get install -y --no-install-recommends ca-certificates curl git unzip zip \
-            gcc g++ make cmake nasm pkg-config jam \
+            gcc g++ make cmake nasm pkg-config jam autotools-dev \
             libx11-dev libxext-dev libxxf86vm-dev libxinerama-dev libxrandr-dev libxss-dev \
             ${{ matrix.target == 'windows-amd64' && 'g++-mingw-w64-x86-64' || '' }}
       - uses: actions/checkout@v4

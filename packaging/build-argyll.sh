@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Builds ArgyllCMS's spotread and oeminst for Linux on ARM (the Raspberry Pi),
-# which has no official download. The other systems use the official builds.
-# The source is not changed. The X11 libraries it wants are linked in, so it
-# also starts on a Pi without a desktop.
+# Builds ArgyllCMS's spotread and oeminst for Linux, including the Raspberry Pi,
+# which has no official download. The X11 libraries they want are linked in, so
+# they also start on a Pi without a desktop. The source is not changed, except
+# that the stock files that name the kind of computer (config.guess and
+# config.sub) are swapped for newer ones that know 64-bit ARM.
 #
 #   packaging/build-argyll.sh SOURCE_ZIP OUTDIR
 #
-# Needs: gcc jam unzip libx11-dev libxext-dev libxxf86vm-dev libxinerama-dev
+# Needs: autotools-dev gcc jam unzip libx11-dev libxext-dev libxxf86vm-dev libxinerama-dev
 # libxrandr-dev libxss-dev
 set -euo pipefail
 src=$(realpath "$1")
@@ -32,6 +33,9 @@ chmod +x "$work/bin/cc"
 unzip -q "$src" -d "$work"
 cd "$work"/Argyll_V*
 chmod +x ./*.sh
+for f in $(find . -name config.guess -o -name config.sub); do
+  cp "/usr/share/misc/$(basename "$f")" "$f"
+done
 export PATH="$work/bin:$PATH" OSTYPE MACHTYPE HOSTTYPE
 # The bundled libtiff would otherwise pick up compression libraries that happen
 # to be installed here.
