@@ -80,7 +80,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: easy-calibrate-${{ matrix.target }}
-          path: dist/
+          path: |
+            dist/
+            !dist/*sources*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sources-${{ matrix.target }}
+          path: dist/*sources*
 
   # The downloads, unpacked and run on a clean machine of the right kind.
   try-package:
@@ -105,7 +111,7 @@ jobs:
       - name: Unpack (Windows, as Explorer would)
         if: runner.os == 'Windows'
         shell: pwsh
-        run: Expand-Archive (Get-Item dist/easy-calibrate-*-windows-amd64.zip | Where-Object Name -notlike '*sources*') unpacked
+        run: Expand-Archive (Get-Item dist/easy-calibrate-*-windows-amd64.zip) unpacked
       - name: Unpack
         if: runner.os != 'Windows'
         run: mkdir unpacked && tar -xzf dist/easy-calibrate-*.tar.gz -C unpacked
@@ -148,7 +154,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: easy-calibrate-darwin
-          path: dist/
+          path: |
+            dist/
+            !dist/*sources*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sources-darwin
+          path: dist/*sources*
       - run: packaging/smoke-test.sh "unpacked/Easy Calibrate"
       - name: Open the app the way Finder does, twice, then quit it
         run: |

@@ -17,7 +17,7 @@ There is no public release yet. Until then, each build on the [Actions page](htt
 | `easy-calibrate-linux-amd64` | Linux on a PC |
 | `easy-calibrate-linux-arm64` | Raspberry Pi with a 64-bit system |
 
-Unpack it and follow `READ ME FIRST.txt`. ArgyllCMS (reads the meter) and ffmpeg (makes the pattern files) are inside, so there is nothing else to install. On Windows, the app also sets up the driver a Spyder needs.
+Unpack it and follow `READ ME FIRST.txt`. ArgyllCMS (reads the meter) and ffmpeg (makes the pattern files) are inside, so there is nothing else to install. (Their source code is in the matching `sources-…` download.) On Windows, the app also sets up the driver a Spyder needs.
 
 The downloads aren't signed yet, so Windows and macOS warn before opening them the first time.
 
