@@ -24,6 +24,7 @@
       <fieldset>
         <legend>1. Your TV</legend>
         <label>TV model <input name="tv" value="Hisense 55U8H"></label>
+        <p class="hint" id="tv-known"></p>
         <label>Input <input name="input" value="Built-in media player (USB)"></label>
         <label>Picture mode <input name="pictureMode" placeholder="for example Filmmaker or Theater Night"></label>
         <div class="row">
@@ -31,6 +32,11 @@
           <label class="inline"><input type="radio" name="format" value="hdr10" checked> HDR10</label>
           <label class="inline"><input type="radio" name="format" value="sdr"> SDR</label>
         </div>
+        <details id="tv-setup" hidden>
+          <summary>Where to find these settings on your TV</summary>
+          <p class="hint" id="tv-setup-note"></p>
+          <ul id="tv-setup-list" class="places"></ul>
+        </details>
         <label>Color temperature preset <input name="preset" placeholder="for example Warm1 or Warm2"></label>
         <label>Other settings that affect readings <span class="hint">one per line, as they are now</span>
           <textarea name="settings" rows="7">Backlight:
@@ -86,6 +92,7 @@ Light sensor: Off</textarea></label>
             <select name="step"><option value="10">10 % (11 files)</option><option value="5">5 % (21 files)</option></select>
           </label>
         </div>
+        <p class="hint" id="tv-steps" hidden></p>
         <button type="button" id="make-patterns" class="secondary">Make pattern files</button>
         <button type="button" id="cancel-patterns" class="secondary" hidden>Cancel</button>
         <div id="job" class="hint"></div>
@@ -137,6 +144,7 @@ Light sensor: Off</textarea></label>
       <div id="suggestion" hidden>
         <p class="suggest" id="suggest-text"></p>
         <p class="hint" id="suggest-why"></p>
+        <div class="where" data-where hidden></div>
         <p class="hint">Close the menu or slide it away from the meter before reading again.</p>
         <div class="adjust-row">
           <select id="adj-control"></select>
@@ -153,6 +161,7 @@ Light sensor: Off</textarea></label>
         <button type="button" id="skip-all" class="secondary"></button>
       </div>
       <div id="fine-row" hidden>
+        <div class="where" data-where hidden></div>
         <p id="fine-hint" class="hint"></p>
         <div class="adjust-row">
           <button type="button" id="fine-none" class="primary">Continue without fine-tuning</button>

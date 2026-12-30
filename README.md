@@ -4,7 +4,7 @@ Calibrate your TV with the meter you already own, one step at a time.
 
 Easy Calibrate makes the test patterns, reads your meter, and tells you which TV setting to change next, in plain words: "Lower Blue Gain by 2, then press Read." It's for people who want an accurate picture without learning a professional calibration suite.
 
-**Status: early, and not yet tried on a real TV and meter.** It covers grayscale (2-point white balance, with optional 10- or 20-point fine-tuning) and colors (the TV's color tuner) for SDR and HDR10, with patterns played from a USB stick in the TV's own media player and a Datacolor Spyder5 read through ArgyllCMS. The first TV it's built around is a Hisense 55U8H. See [milestone 1](docs/milestone-1.md) (grayscale) and [milestone 2](docs/milestone-2.md) (colors).
+**Status: early, and not yet tried on a real TV and meter.** It covers grayscale (2-point white balance, with optional 10- or 20-point fine-tuning) and colors (the TV's color tuner) for SDR and HDR10, with patterns played from a USB stick in the TV's own media player and a Datacolor Spyder5 read through ArgyllCMS. The first TV it's built around is a Hisense 55U8H. See [milestone 1](docs/milestone-1.md) (grayscale) and [milestone 2](docs/milestone-2.md) (colors). For the 55U8H it also says where each setting is in the menus; other TVs can be [added](docs/tv-profiles.md).
 
 ## Try it
 
@@ -46,6 +46,7 @@ internal/colorsci   color math
 internal/meter      meter drivers: ArgyllCMS spotread, simulated meter
 internal/patterns   pattern files for USB
 internal/guide      step-by-step guidance and the stop rule
+internal/tvs        where settings are in each TV's menus
 internal/session    session records
 internal/server     HTTP API and report
 web/static          the browser UI

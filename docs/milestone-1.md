@@ -79,4 +79,4 @@ ArgyllCMS is AGPL licensed. Easy Calibrate only runs it as a separate program; n
 
 ## Not in this milestone
 
-Automatic pattern-change detection, multi-point white balance, color (CMS, since added in [milestone 2](milestone-2.md)), HDR10+ and Dolby Vision patterns, bundled ArgyllCMS and ffmpeg, the Cast test, the Pi box, a desktop window wrapper, and per-TV profiles with menu paths.
+Automatic pattern-change detection, multi-point white balance, color (CMS, since added in [milestone 2](milestone-2.md)), HDR10+ and Dolby Vision patterns, bundled ArgyllCMS and ffmpeg, the Cast test, the Pi box, a desktop window wrapper, and per-TV profiles with menu paths (since added, see [tv-profiles.md](tv-profiles.md)).

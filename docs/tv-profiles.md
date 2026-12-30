@@ -1,0 +1,34 @@
+# Menu directions per TV
+
+When the app asks for a menu change on a TV it knows, it also says where that setting is: how to open the menu, the path, and what to pick there. Setup lists where to find the settings it asks about. Any other TV works as before: the app names the setting and you find it.
+
+Each TV is a JSON file in [`internal/tvs/profiles`](../internal/tvs/profiles). To add one, copy an existing file and run `go test ./internal/tvs`.
+
+| Field | Meaning |
+|---|---|
+| `models` | Model names, matched as whole words in the TV name typed in Setup. List only models with the same menus: the U.S. 55U8H runs Google TV, but the similar-sounding European U8HQ is left out because its menus may differ. |
+| `path` | Menu names documented **for this TV**, such as in its manual. |
+| `likely` | The names after `path` that come from similar TVs or owners' reports. The app draws them dashed and says they may be worded differently. |
+| `pick` | What to do in that menu. `{color}`, `{c}` (its initial), `{part}` and `{level}` are filled in. |
+| `note`, `noteLevels` | A tip for that menu, optionally only for a range of gray levels. |
+| `sources` | Where the names come from. Required. |
+
+Don't guess: a wrong name is worse than none. Leave out a place you can't source, and the app falls back to its general wording.
+
+Every direction has a "Can't find it?" list, and every adjustment can be skipped, including the 2-point white balance, so a wrong name or a locked menu never blocks the session.
+
+## Hisense U8H (Google TV)
+
+Not checked on a real TV yet.
+
+| What | Status |
+|---|---|
+| Settings › Display & Sound › Picture › Calibration Settings › White Balance, and Color Tuner | In both U8H manuals |
+| The settings listed in Setup | In both U8H manuals |
+| Which button opens the menu | The manual shows only an icon, so the app says "the settings button" |
+| A 20-point white balance | An owner of a U8H describes using it. Not in the manual. |
+| The names "2-point" and "20-point" | From an earlier Hisense (H8G) and owners of the U7K and U7H |
+| Gain and Offset, and "B-Gain" style short names | Same sources |
+| Whether these menus are locked in some picture modes | Unknown. The H8G had them in both SDR and HDR. |
+
+No source mentions a 10-point menu, so choosing 10-point fine-tuning gives the general wording. The links are in the profile's `sources`.

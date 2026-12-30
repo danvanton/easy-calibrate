@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/danvanton/easy-calibrate/internal/session"
+	"github.com/danvanton/easy-calibrate/internal/tvs"
 )
 
 // Optional fine-tuning of the grays with the TV's 10- or 20-point white
@@ -45,10 +46,18 @@ func sensKey(control string) string {
 // offerFine moves on from the 2-point grayscale to the fine-tuning question.
 func offerFine(s *session.Session) { s.Phase = PhaseFineAsk }
 
-func fineAskStep() Step {
+func fineAskStep(s *session.Session) Step {
+	msg := "The basic grayscale is done. "
+	if whiteBalanceSkipped(s) {
+		msg = "The basic grayscale was skipped. "
+	}
+	if tv := tvs.Find(s.Setup.TV); tv != nil && tv.FinePoints > 0 {
+		msg += fmt.Sprintf("Your TV should have a %d-point white balance menu, so you can go further and adjust each gray step on its own. ", tv.FinePoints)
+	} else {
+		msg += "If your TV has a 10-point or 20-point white balance menu, you can go further and adjust each gray step on its own. "
+	}
 	return Step{Kind: "choose", Phase: PhaseFineAsk, Title: "Fine-tune the grays?",
-		Message: "The basic grayscale is done. If your TV has a 10-point or 20-point white balance menu, you can go further and adjust each gray step on its own. " +
-			"It takes longer, and you can stop at any step. You can also decide later, from the report."}
+		Message: msg + "It takes longer, and you can stop at any step. You can also decide later, from the report."}
 }
 
 // ChooseFine starts fine-tuning with a 10- or 20-point control, or with 0

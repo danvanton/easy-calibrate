@@ -93,7 +93,9 @@ function renderSetup() {
       $('make-patterns').disabled = true;
     }
     f.addEventListener('change', updateSetupVisibility);
+    f.tv.addEventListener('input', updateTV);
     updateSetupVisibility();
+    updateTV();
   }
   const sp = state.tools.spotread;
   $('spotread-found').textContent = sp
@@ -106,6 +108,70 @@ function updateSetupVisibility() {
   $('spotread-opts').hidden = f.meterKind.value !== 'spotread';
   $('gamma-row').hidden = f.format.value !== 'sdr';
   $('color-values').hidden = !f.color.checked;
+}
+
+// ---------- Menu directions ----------
+
+// menuPath draws "Settings › Picture › …". Names that aren't confirmed for
+// this TV are drawn dashed.
+function menuPath(path, likely = []) {
+  const p = el('span', { class: 'path' });
+  for (const [names, cls] of [[path, 'crumb'], [likely, 'crumb likely']]) {
+    for (const n of names) {
+      if (p.childNodes.length) p.append(el('span', { class: 'sep', text: '›' }));
+      p.append(el('span', { class: cls, text: n }));
+    }
+  }
+  return p;
+}
+
+// renderWhere shows where in the TV's menus the step's control is. Without
+// directions for this TV the step's own message has to do.
+function renderWhere(st) {
+  for (const box of document.querySelectorAll('[data-where]')) {
+    const w = st.where;
+    box.hidden = !w;
+    if (!w) continue;
+    const control = st.kind === 'adjust' ? $('adj-control').value : '';
+    const key = [w.tv, st.phase, control].join('|');
+    if (box.dataset.for === key) continue; // keep "Can't find it?" open across refreshes
+    box.dataset.for = key;
+    const steps = el('ol', {}, el('li', { text: w.open }), el('li', {}, 'Go to ', menuPath(w.path, w.likely)));
+    if (w.pick && w.pick[control]) steps.append(el('li', { text: w.pick[control] }));
+    box.replaceChildren(el('b', { text: 'Where to find it' }), steps);
+    if (w.likely) box.append(el('p', { class: 'hint', text: 'Dashed names come from similar TVs, so yours may word them differently.' }));
+    if (w.note) box.append(el('p', { class: 'hint', text: w.note }));
+    const skip = st.kind === 'adjust' ? 'use the skip button below' : 'continue without fine-tuning';
+    box.append(el('details', {}, el('summary', { text: "Can't find it?" }),
+      el('ul', { class: 'hint' },
+        el('li', { text: 'Names change with region and software version. Look for the closest match in the same menu, or anything called calibration, expert or advanced.' }),
+        el('li', { text: 'If it is greyed out, this picture mode may lock it. Another picture mode may allow it, but each mode has its own settings, so start a new session for that mode.' }),
+        el('li', { text: `If it isn't there at all, ${skip}. The app carries on with the rest.` }))));
+  }
+}
+$('adj-control').addEventListener('change', () => renderWhere(state.step));
+
+let tvAsked = 0;
+async function updateTV() {
+  const ask = ++tvAsked;
+  const name = $('setup-form').tv.value.trim();
+  let tv = null;
+  try {
+    tv = await api('GET', '/api/tv?name=' + encodeURIComponent(name));
+  } catch (e) { /* only hints depend on this */ }
+  if (ask !== tvAsked) return; // a newer name was typed
+  $('tv-known').textContent = tv ? `The app has menu directions for the ${tv.name}.`
+    : name ? 'No menu directions for this TV yet. Everything still works: the app names each setting and you find it in the menu.' : '';
+  $('tv-setup').hidden = !(tv && tv.setup);
+  $('tv-steps').hidden = !(tv && tv.finePoints === 20);
+  $('tv-steps').textContent = 'Your TV should have a 20-point white balance. If you may want to fine-tune the grays, choose 5 % gray steps, so there is a file for every point.';
+  if (!tv || !tv.setup) return;
+  $('tv-setup-note').textContent = [tv.open, tv.setupNote].filter(Boolean).join(' ');
+  $('tv-setup-list').replaceChildren(...tv.setup.map((s) => {
+    const li = el('li', {}, el('b', { text: s.name }), menuPath(s.path));
+    if (s.note) li.append(el('span', { class: 'hint', text: s.note }));
+    return li;
+  }));
 }
 
 function meterRequest() {
@@ -232,10 +298,11 @@ function renderStep() {
   if (ev) renderEval(ev, s.setup.passDE);
 
   const [kind, item] = st.phase.split(':');
-  $('skip-row').hidden = !item;
-  $('skip-one').hidden = item === 'White';
+  const whiteBalance = ['gain', 'offset', 'best'].includes(kind);
+  $('skip-row').hidden = !item && !whiteBalance;
+  $('skip-one').hidden = item === 'White' || whiteBalance;
   $('skip-one').textContent = kind === 'fine' ? `Leave ${item}% as it is` : `Leave ${(item || '').toLowerCase()} as it is`;
-  $('skip-all').textContent = kind === 'fine' ? 'Stop fine-tuning' : 'Skip all remaining colors';
+  $('skip-all').textContent = whiteBalance ? 'Skip the rest of this white balance' : kind === 'fine' ? 'Stop fine-tuning' : 'Skip all remaining colors';
   $('skip-one').disabled = $('skip-all').disabled = busy;
 
   // The fine-tuning question, asked after the basic grayscale and again with the report.
@@ -257,6 +324,8 @@ function renderStep() {
       sel.dataset.for = sg.control + sg.to;
     }
   }
+
+  renderWhere(st);
 
   const stops = Object.entries(state.stopText || {}).map(([k, v]) => {
     const [phase, round] = k.split('/');

@@ -111,6 +111,7 @@ type Step struct {
 	Pass       bool            `json:"pass"`
 	Progress   string          `json:"progress,omitempty"` // "3 of 11"
 	Controls   []string        `json:"controls,omitempty"` // color phases: the controls that can be changed
+	Where      *Where          `json:"where,omitempty"`    // menu directions, for TVs with a profile
 }
 
 // Gamut picks the RGB primaries for balance: Rec.2020 for HDR10, Rec.709 for SDR.
@@ -198,6 +199,7 @@ func Next(s *session.Session) Step {
 	for i := 0; i < 20; i++ { // phases can finish without new input; loop until a step needs the user
 		st, advanced := next(s)
 		if !advanced {
+			st.Where = where(s, st)
 			return st
 		}
 	}
@@ -226,7 +228,7 @@ func next(s *session.Session) (Step, bool) {
 	case PhaseBest:
 		return bestStep(s)
 	case PhaseFineAsk:
-		return fineAskStep(), false
+		return fineAskStep(s), false
 	default:
 		if s.End == nil {
 			s.Finish()

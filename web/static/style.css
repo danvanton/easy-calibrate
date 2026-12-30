@@ -85,3 +85,14 @@ th { color: var(--muted); font-weight: 500; }
 .summary div { background: #0d0f12; border-radius: 10px; padding: 12px; border: 1px solid var(--line); }
 .summary b { font-size: 28px; display: block; }
 svg text { fill: var(--muted); font-size: 11px; }
+.where { background: #0d0f12; border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; margin: 12px 0; }
+.where ol { margin: 6px 0; padding-left: 22px; }
+.where li { margin: 6px 0; }
+.where .hint { margin: 6px 0; }
+.where details ul { padding-left: 20px; }
+.path { display: inline-flex; flex-wrap: wrap; gap: 4px 6px; align-items: center; vertical-align: middle; }
+.path .sep { color: var(--muted); }
+.crumb { border: 1px solid var(--line); background: var(--panel); border-radius: 6px; padding: 1px 8px; font-size: 14px; }
+.crumb.likely { border-style: dashed; border-color: var(--warn); }
+.places { list-style: none; padding: 0; margin: 8px 0; }
+.places li { padding: 8px 0; border-bottom: 1px solid var(--line); display: grid; gap: 4px; }
