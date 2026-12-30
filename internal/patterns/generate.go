@@ -16,6 +16,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/danvanton/easy-calibrate/internal/tools"
 )
 
 // Options controls pattern file generation.
@@ -89,7 +91,8 @@ type Progress struct {
 	File  string `json:"file"`
 }
 
-// FindFFmpeg looks for ffmpeg on PATH and next to the running program.
+// FindFFmpeg returns the ffmpeg that came with the download, or else the one
+// on the PATH.
 func FindFFmpeg(hint string) (string, error) {
 	if hint != "" {
 		if _, err := os.Stat(hint); err == nil {
@@ -97,18 +100,13 @@ func FindFFmpeg(hint string) (string, error) {
 		}
 		return "", fmt.Errorf("ffmpeg not found at %s", hint)
 	}
+	if p := tools.Bundled("ffmpeg"); p != "" {
+		return p, nil
+	}
 	if p, err := exec.LookPath("ffmpeg"); err == nil {
 		return p, nil
 	}
-	if exe, err := os.Executable(); err == nil {
-		for _, name := range []string{"ffmpeg", "ffmpeg.exe"} {
-			p := filepath.Join(filepath.Dir(exe), "tools", name)
-			if _, err := os.Stat(p); err == nil {
-				return p, nil
-			}
-		}
-	}
-	return "", errors.New("ffmpeg not found: install it (with libx265) and make sure it is on your PATH")
+	return "", errors.New("ffmpeg not found: use a ready-made Easy Calibrate download, which includes it, or install it (with libx265) and make sure it is on your PATH")
 }
 
 // WindowRect returns the centered window in pixels, aligned to even

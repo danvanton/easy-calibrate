@@ -20,6 +20,7 @@ import (
 	"os/signal"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/danvanton/easy-calibrate/internal/meter"
@@ -32,6 +33,9 @@ import (
 var version = "dev"
 
 func main() {
+	if len(os.Args) == 1 && detachFromApp() {
+		return
+	}
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "patterns":
@@ -77,12 +81,34 @@ func cmdServe(args []string) int {
 	if *lan && strings.HasPrefix(*addr, "127.0.0.1:") {
 		*addr = "0.0.0.0" + strings.TrimPrefix(*addr, "127.0.0.1")
 	}
-	srv := server.New(server.Config{SessionDir: *dir, Spotread: sr, FFmpeg: *ffmpeg, Version: version}, web.Files())
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
-		log.Printf("cannot listen on %s: %v", *addr, err)
-		return 1
+		// Opened twice: show the copy that is already running.
+		if _, port, _ := net.SplitHostPort(*addr); server.Running("127.0.0.1:" + port) {
+			local := "http://127.0.0.1:" + port + "/"
+			fmt.Println("Easy Calibrate is already running at", local)
+			if !*noBrowser {
+				openBrowser(local)
+			}
+			return 0
+		}
+		addrSet := false
+		fs.Visit(func(f *flag.Flag) { addrSet = addrSet || f.Name == "addr" })
+		if !addrSet {
+			// Another program has the usual port: any free one will do.
+			host, _, _ := net.SplitHostPort(*addr)
+			ln, err = net.Listen("tcp", net.JoinHostPort(host, "0"))
+		}
+		if err != nil {
+			log.Printf("cannot listen on %s: %v", *addr, err)
+			pauseIfOwnWindow()
+			return 1
+		}
 	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	srv := server.New(server.Config{SessionDir: *dir, Spotread: sr, FFmpeg: *ffmpeg, Version: version, Quit: stop}, web.Files())
+	defer srv.Close()
 	_, port, _ := net.SplitHostPort(ln.Addr().String())
 	local := "http://127.0.0.1:" + port + "/"
 	fmt.Printf("Easy Calibrate %s is running at %s\n", version, local)
@@ -92,15 +118,15 @@ func cmdServe(args []string) int {
 		}
 	}
 	fmt.Println("Sessions are saved in", *dir)
-	fmt.Println("Press Ctrl+C to quit.")
+	fmt.Println("Keep this window open while you calibrate. To quit, press Quit in the app, or Ctrl+C here.")
 	if !*noBrowser {
 		openBrowser(local)
 	}
 
 	hs := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
-	defer stop()
+	shut := make(chan struct{})
 	go func() {
+		defer close(shut)
 		<-ctx.Done()
 		sctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
@@ -108,8 +134,10 @@ func cmdServe(args []string) int {
 	}()
 	if err := hs.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Print(err)
+		pauseIfOwnWindow()
 		return 1
 	}
+	<-shut // let the last responses, such as the one to Quit, go out
 	return 0
 }
 

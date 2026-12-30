@@ -174,3 +174,44 @@ func TestReadingDoesNotCrossSessions(t *testing.T) {
 		t.Fatalf("new session has %d readings", len(st.Session.Readings))
 	}
 }
+
+func TestQuitOnlyFromThisComputer(t *testing.T) {
+	quits := 0
+	h := New(Config{SessionDir: t.TempDir(), Quit: func() { quits++ }}, fstest.MapFS{}).Handler()
+	req := httptest.NewRequest("POST", "http://192.168.1.10:8642/api/quit", nil)
+	req.RemoteAddr = "192.168.1.20:5000"
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+	if w.Code != http.StatusForbidden || quits != 0 {
+		t.Fatalf("remote quit: %d, quits %d", w.Code, quits)
+	}
+	if w := post(t, h, "/api/quit", nil); w.Code != http.StatusOK || quits != 1 {
+		t.Fatalf("local quit: %d, quits %d", w.Code, quits)
+	}
+}
+
+func TestRunningRecognizesOnlyThisApp(t *testing.T) {
+	ours := httptest.NewServer(New(Config{SessionDir: t.TempDir()}, fstest.MapFS{}).Handler())
+	defer ours.Close()
+	other := httptest.NewServer(http.NotFoundHandler())
+	defer other.Close()
+	if !Running(ours.Listener.Addr().String()) {
+		t.Error("did not recognize Easy Calibrate")
+	}
+	if Running(other.Listener.Addr().String()) {
+		t.Error("took another program for Easy Calibrate")
+	}
+}
+
+func TestMeterSetupOnlyFromThisComputer(t *testing.T) {
+	h := New(Config{SessionDir: t.TempDir()}, fstest.MapFS{}).Handler()
+	for _, path := range []string{"/api/meter/driver", "/api/meter/vendor-data"} {
+		req := httptest.NewRequest("POST", "http://192.168.1.10:8642"+path, bytes.NewReader([]byte(`{"path":"/bin/sh"}`)))
+		req.RemoteAddr = "192.168.1.20:5000"
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, req)
+		if w.Code != http.StatusForbidden {
+			t.Errorf("%s from another device: got %d", path, w.Code)
+		}
+	}
+}

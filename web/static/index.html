@@ -66,6 +66,18 @@ Light sensor: Off</textarea></label>
         <label class="inline"><input type="radio" name="meterKind" value="sim"> Demo: no meter, simulated TV</label>
         <div id="spotread-opts">
           <p class="hint" id="spotread-found"></p>
+          <details id="meter-setup">
+            <summary>First time with this meter on this computer?</summary>
+            <div id="driver-setup" hidden>
+              <p><b>Windows driver.</b> A Spyder needs this once. Plug the meter in, press the button, say yes when Windows asks, then unplug the meter and plug it back in.</p>
+              <button type="button" id="install-driver" class="secondary">Install the meter driver</button>
+              <p class="hint">The maker's own app may not see the meter while this driver is in use. READ ME FIRST.txt says how to switch back.</p>
+            </div>
+            <p><b>Spyder4 and Spyder5 display types (optional).</b> The meter works without this. It adds the maker's settings for more kinds of screen, copied from the Datacolor software you already have. We aren't allowed to include them.</p>
+            <label>Datacolor installer file <input name="vendorFile" placeholder="leave empty if the Datacolor software is installed here"></label>
+            <button type="button" id="vendor-data" class="secondary">Add the display types</button>
+            <p class="hint" id="setup-result"></p>
+          </details>
           <details>
             <summary>Meter options</summary>
             <label>spotread path <input name="spotreadPath" placeholder="found automatically"></label>
@@ -74,7 +86,7 @@ Light sensor: Off</textarea></label>
             <label>How to run spotread
               <select name="meterMode"><option value="session">One long-running spotread (faster)</option><option value="oneshot">New spotread for each reading</option></select>
             </label>
-            <p class="hint">Spyder5 tips: on Windows, ArgyllCMS needs its own USB driver for the Spyder (see ArgyllCMS's Windows install notes). To unlock the Spyder5's display types, run ArgyllCMS's <code>spyd4en</code> once with the Datacolor installer you already have.</p>
+            <p class="hint">A Spyder4 or Spyder5 has more display types after the one-time setup above.</p>
           </details>
         </div>
         <button type="button" id="test-meter" class="secondary">Test meter</button>
@@ -196,6 +208,7 @@ Light sensor: Off</textarea></label>
 
 <footer>
   <span id="version"></span> · Readings come from ArgyllCMS spotread, which runs as a separate program.
+  <button type="button" id="quit" class="secondary small" hidden>Quit</button>
 </footer>
 <script src="app.js"></script>
 </body>

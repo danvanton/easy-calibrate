@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/danvanton/easy-calibrate/internal/colorsci"
+	"github.com/danvanton/easy-calibrate/internal/tools"
 )
 
 // Mode is how spotread is driven.
@@ -51,7 +52,8 @@ type SpotreadConfig struct {
 }
 
 // Spotread drives ArgyllCMS spotread as a separate program. ArgyllCMS is AGPL
-// licensed: Easy Calibrate only runs it, never links or ships its code.
+// licensed: Easy Calibrate only runs it as a separate program and never links
+// its code. The downloads include it, with its license and source.
 type Spotread struct {
 	cfg  SpotreadConfig
 	path string
@@ -67,14 +69,17 @@ var resultRE = regexp.MustCompile(`Result is XYZ:\s*([-+0-9.eE]+)\s+([-+0-9.eE]+
 
 const readyPrompt = "to take a reading"
 
-// FindSpotread looks for spotread on PATH and in the usual ArgyllCMS install
-// places.
+// FindSpotread returns the spotread that came with the download, or else looks
+// on the PATH and in the usual ArgyllCMS install places.
 func FindSpotread(hint string) (string, error) {
 	if hint != "" {
 		if _, err := os.Stat(hint); err == nil {
 			return hint, nil
 		}
 		return "", fmt.Errorf("spotread not found at %s", hint)
+	}
+	if p := tools.Bundled("argyll", "bin", "spotread"); p != "" {
+		return p, nil
 	}
 	if p, err := exec.LookPath("spotread"); err == nil {
 		return p, nil
@@ -89,15 +94,12 @@ func FindSpotread(hint string) (string, error) {
 	default:
 		globs = []string{"/usr/bin/spotread", "/usr/local/bin/spotread", "/opt/Argyll*/bin/spotread"}
 	}
-	if exe, err := os.Executable(); err == nil {
-		globs = append([]string{filepath.Join(filepath.Dir(exe), "tools", "Argyll*", "bin", "spotread*")}, globs...)
-	}
 	for _, g := range globs {
 		if m, _ := filepath.Glob(g); len(m) > 0 {
 			return m[len(m)-1], nil
 		}
 	}
-	return "", errors.New("ArgyllCMS spotread not found: install ArgyllCMS (argyllcms.com) or set its path in Setup")
+	return "", errors.New("ArgyllCMS spotread not found: use a ready-made Easy Calibrate download, which includes it, install ArgyllCMS (argyllcms.com), or set its path in Setup")
 }
 
 // NewSpotread prepares the driver. Nothing is started until the first Read.

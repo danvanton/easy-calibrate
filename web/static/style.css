@@ -96,3 +96,4 @@ svg text { fill: var(--muted); font-size: 11px; }
 .crumb.likely { border-style: dashed; border-color: var(--warn); }
 .places { list-style: none; padding: 0; margin: 8px 0; }
 .places li { padding: 8px 0; border-bottom: 1px solid var(--line); display: grid; gap: 4px; }
+button.small { padding: 4px 12px; font-size: 13px; float: right; }
