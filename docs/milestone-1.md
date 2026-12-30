@@ -60,13 +60,13 @@ Thorough keeps going toward 1.0 until overshoot or noise ends it, with a safety 
 - After encoding, the first frame of each file is decoded and its window, background and chroma code values are checked, so a bad ffmpeg build can't silently shift levels.
 - A README and a SHA256SUMS file go on the stick with the patterns.
 
-Needs `ffmpeg` with `libx265` on the PATH. Bundling it (download on first run with a pinned checksum) is a later step.
+Uses the `ffmpeg` that comes with the ready-made downloads (see [packaging](../packaging/README.md)), or one with `libx265` on the PATH.
 
 ## Meter: Spyder5 through ArgyllCMS
 
-- Install ArgyllCMS. The app looks for `spotread` on the PATH and in the usual install folders, or takes a path.
-- On Windows the Spyder5 needs ArgyllCMS's own USB driver (see ArgyllCMS's Windows install notes).
-- To unlock the Spyder5's display types, run ArgyllCMS's `spyd4en` once with the Datacolor installer you already own. Vendor files are never shipped with the app.
+- The ready-made downloads include ArgyllCMS. Otherwise install it: the app looks for `spotread` on the PATH and in the usual install folders, or takes a path.
+- On Windows the Spyder5 needs ArgyllCMS's own USB driver (see ArgyllCMS's Windows install notes). The Windows download has a button for it in Setup.
+- To unlock the Spyder5's display types, Setup has a button that runs ArgyllCMS's `oeminst` on the Datacolor software or installer you already own. Vendor files are never shipped with the app.
 - `spotread` runs with `-e -x` (emissive, absolute nits), plus `-y` display type and `-X` correction if chosen.
 - **Session mode** (default on macOS and Linux) keeps one `spotread` running and presses a key for each reading. **One-shot mode** (default on Windows) runs `spotread -O` for each reading, because Windows consoles don't reliably take key presses through a pipe. Both are selectable.
 - Every reading keeps spotread's raw result line, so the math can be redone later.
@@ -79,4 +79,4 @@ ArgyllCMS is AGPL licensed. Easy Calibrate only runs it as a separate program; n
 
 ## Not in this milestone
 
-Automatic pattern-change detection, multi-point white balance, color (CMS, since added in [milestone 2](milestone-2.md)), HDR10+ and Dolby Vision patterns, bundled ArgyllCMS and ffmpeg, the Cast test, the Pi box, a desktop window wrapper, and per-TV profiles with menu paths (since added, see [tv-profiles.md](tv-profiles.md)).
+Automatic pattern-change detection, multi-point white balance, color (CMS, since added in [milestone 2](milestone-2.md)), HDR10+ and Dolby Vision patterns, bundled ArgyllCMS and ffmpeg (since added, see [packaging](../packaging/README.md)), the Cast test, the Pi box, a desktop window wrapper, and per-TV profiles with menu paths (since added, see [tv-profiles.md](tv-profiles.md)).

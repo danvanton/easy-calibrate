@@ -1,0 +1,23 @@
+PROGRAMS THAT COME WITH EASY CALIBRATE
+
+Easy Calibrate runs these as separate programs. Their licenses are in this
+folder. They come with no warranty.
+
+ArgyllCMS @ARGYLL_VERSION@, by Graeme W. Gill: spotread and oeminst
+  License: GNU AGPL version 3. www.argyllcms.com
+@DRIVER@
+ffmpeg @FFMPEG_TAG@, by the FFmpeg developers, a small build with x265 @X265_VERSION@
+  License: GNU GPL version 2 or later. ffmpeg.org, x265.org
+
+SOURCE CODE
+
+The exact source of all of these, and the scripts that built them, are in
+  @SOURCES@
+which is offered for free in the same place as this download:
+  https://github.com/danvanton/easy-calibrate/releases
+You may use, change and share these programs under their licenses.
+
+Easy Calibrate itself is written in Go and contains the Go runtime (Go.txt).
+
+Datacolor's calibration data is not included. Easy Calibrate isn't affiliated
+with or endorsed by any TV or meter maker.

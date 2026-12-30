@@ -13,6 +13,7 @@ The notes below win where the design docs say otherwise.
 - **Platforms (O2):** laptop setup on Windows, macOS and Linux, plus a Pi-only all-in-one setup later.
 - **Stack (P5, P6):** Go controller plus a web UI usable from a phone.
 - **Guidance or charts first (O4):** step-by-step guidance first. Pass threshold delta E 2000 under 3 for now (1.0 as a strict option), plus a diminishing-returns stop rule with Quick and Thorough levels.
+- **Bundled tools (D4, P7):** ArgyllCMS and a small ffmpeg ship inside each download, instead of being fetched on first run, so the app works offline and its source is offered next to it.
 - **Meter:** a real meter is required (no phone-camera mode). First meter: Datacolor Spyder5.
 
 ## What is built
@@ -20,3 +21,4 @@ The notes below win where the design docs say otherwise.
 - Milestone 1, grayscale: [../milestone-1.md](../milestone-1.md)
 - Milestone 2, colors: [../milestone-2.md](../milestone-2.md)
 - Menu directions per TV: [../tv-profiles.md](../tv-profiles.md)
+- Ready-made downloads: [../../packaging/README.md](../../packaging/README.md)
