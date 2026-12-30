@@ -149,10 +149,21 @@ Light sensor: Off</textarea></label>
         <button id="read" class="primary big">Read</button>
       </div>
       <div id="skip-row" class="adjust-row" hidden>
-        <button type="button" id="skip-color" class="secondary"></button>
-        <button type="button" id="skip-colors" class="secondary">Skip all remaining colors</button>
+        <button type="button" id="skip-one" class="secondary"></button>
+        <button type="button" id="skip-all" class="secondary"></button>
       </div>
-      <p id="stops" class="hint"></p>
+      <div id="fine-row" hidden>
+        <p id="fine-hint" class="hint"></p>
+        <div class="adjust-row">
+          <button type="button" id="fine-none" class="primary">Continue without fine-tuning</button>
+          <button type="button" id="fine-10" class="secondary">Fine-tune with 10-point</button>
+          <button type="button" id="fine-20" class="secondary">Fine-tune with 20-point</button>
+        </div>
+      </div>
+      <details id="stops-box">
+        <summary>Finished so far</summary>
+        <ul id="stops" class="hint"></ul>
+      </details>
     </div>
 
     <div id="report" hidden></div>

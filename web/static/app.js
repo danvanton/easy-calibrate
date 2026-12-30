@@ -231,11 +231,18 @@ function renderStep() {
   $('eval').hidden = !ev || st.kind === 'done';
   if (ev) renderEval(ev, s.setup.passDE);
 
-  const color = st.kind !== 'done' && st.phase.startsWith('color:') ? st.phase.slice(6) : '';
-  $('skip-row').hidden = !color;
-  $('skip-color').hidden = color === 'White';
-  $('skip-color').textContent = `Leave ${color.toLowerCase()} as it is`;
-  $('skip-color').disabled = $('skip-colors').disabled = busy;
+  const [kind, item] = st.phase.split(':');
+  $('skip-row').hidden = !item;
+  $('skip-one').hidden = item === 'White';
+  $('skip-one').textContent = kind === 'fine' ? `Leave ${item}% as it is` : `Leave ${(item || '').toLowerCase()} as it is`;
+  $('skip-all').textContent = kind === 'fine' ? 'Stop fine-tuning' : 'Skip all remaining colors';
+  $('skip-one').disabled = $('skip-all').disabled = busy;
+
+  // The fine-tuning question, asked after the basic grayscale and again with the report.
+  $('fine-row').hidden = st.kind !== 'choose' && st.kind !== 'done';
+  $('fine-none').hidden = st.kind !== 'choose';
+  $('fine-hint').textContent = (st.kind === 'done' ? 'Want to go further? Adjust each gray step with your TV\'s 10- or 20-point white balance, then measure everything again. ' : '') +
+    (s.setup.step > 5 ? 'Your gray files are 10% apart, so 20-point fine-tuning would only cover every other step. To cover all 20, choose 5% gray steps in Setup and make the files again.' : '');
 
   const sg = st.suggestion;
   $('suggestion').hidden = st.kind !== 'adjust' || !sg;
@@ -253,9 +260,12 @@ function renderStep() {
 
   const stops = Object.entries(state.stopText || {}).map(([k, v]) => {
     const [phase, round] = k.split('/');
-    return phase.startsWith('color:') ? `${phase.slice(6)}: ${v}` : `${phase} round ${round}: ${v}`;
+    if (phase.startsWith('color:')) return `${phase.slice(6)}: ${v}`;
+    if (phase.startsWith('fine:')) return `${phase.slice(5)}% gray: ${v}`;
+    return `${phase} round ${round}: ${v}`;
   });
-  $('stops').textContent = stops.join('  ');
+  $('stops').replaceChildren(...stops.map((t) => el('li', { text: t })));
+  $('stops-box').hidden = !stops.length;
 
   $('report').hidden = st.kind !== 'done';
   if (st.kind === 'done') loadReport();
@@ -311,12 +321,25 @@ async function skip(all) {
   if (busy) return;
   showError(null);
   try {
-    await api('POST', '/api/skip', { color: state.step.phase.slice(6), all });
+    await api('POST', '/api/skip', { phase: state.step.phase, all });
   } catch (e) { showError(e); }
   await refresh();
 }
-$('skip-color').addEventListener('click', () => skip(false));
-$('skip-colors').addEventListener('click', () => skip(true));
+$('skip-one').addEventListener('click', () => skip(false));
+$('skip-all').addEventListener('click', () => skip(true));
+
+async function fine(points) {
+  if (busy) return;
+  showError(null);
+  try {
+    await api('POST', '/api/fine', { points });
+  } catch (e) { showError(e); }
+  await refresh();
+  window.scrollTo(0, 0);
+}
+$('fine-10').addEventListener('click', () => fine(10));
+$('fine-20').addEventListener('click', () => fine(20));
+$('fine-none').addEventListener('click', () => fine(0));
 
 $('read').addEventListener('click', async () => {
   if (busy) return;
@@ -365,7 +388,7 @@ function renderLog() {
   const s = state.session;
   const items = [];
   for (const r of s.readings || []) {
-    items.push({ t: r.time, node: el('li', {}, el('b', { text: r.color ? `${r.color} ${r.level}%` : `${r.level}% gray` }), ` read in ${r.phase.replace(/^color:.*/, 'color')}: error ${fmt(r.eval.de)}, ${fmt(r.xyz.Y, 2)} nits`) });
+    items.push({ t: r.time, node: el('li', {}, el('b', { text: r.color ? `${r.color} ${r.level}%` : `${r.level}% gray` }), ` read in ${r.phase.replace(/^color:.*/, 'color').replace(/^fine:.*/, 'fine-tuning')}: error ${fmt(r.eval.de)}, ${fmt(r.xyz.Y, 2)} nits`) });
   }
   for (const a of s.adjustments || []) {
     items.push({ t: a.time, node: el('li', {}, el('b', { text: a.control }), ` ${a.before} → ${a.after}${a.suggested ? ' (as suggested)' : ''}`) });
@@ -415,10 +438,15 @@ function renderReport(rep) {
   const list = el('ul', { class: 'log all' });
   const value = (c) => `${end[c]}${(start[c] || 0) !== end[c] ? ` (was ${start[c] || 0})` : ''}`;
   const colorControls = COLORS.flatMap((c) => COLOR_PARTS.map((p) => `${c} ${p}`));
-  const known = [...CONTROLS, ...colorControls];
+  const levels = [...new Set(Object.keys(end).map((c) => /^(?:Red|Green|Blue) ([\d.]+)%$/.exec(c)).filter(Boolean).map((m) => m[1]))].sort((a, b) => b - a);
+  const fineControls = levels.flatMap((l) => ['Red', 'Green', 'Blue'].map((c) => `${c} ${l}%`));
+  const known = [...CONTROLS, ...colorControls, ...fineControls];
   const others = Object.keys(end).filter((c) => !known.includes(c)).sort();
   for (const c of [...CONTROLS, ...others]) {
     if (c in end) list.append(el('li', {}, el('b', { text: c }), ` ${value(c)}`));
+  }
+  for (const l of levels) {
+    list.append(el('li', {}, el('b', { text: `${l}% gray` }), ' ' + ['Red', 'Green', 'Blue'].map((c) => `${c} ${`${c} ${l}%` in end ? value(`${c} ${l}%`) : 0}`).join(' · ')));
   }
   for (const c of COLORS) {
     if (!(`${c} Hue` in end)) continue;

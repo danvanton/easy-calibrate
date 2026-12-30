@@ -26,7 +26,7 @@ func TestColorsReachTarget(t *testing.T) {
 			for _, c := range patterns.ColorNames {
 				before, after := colorDE(s, PhaseBefore, c), colorDE(s, PhaseSweep, c)
 				n := len(s.PhaseAdjustments(ColorPhase(c), 1))
-				t.Logf("%s %s %s: %.2f -> %.2f in %d changes (%s)", f, level, c, before, after, n, s.Stops[stopKey(ColorPhase(c))])
+				t.Logf("%s %s %s: %.2f -> %.2f in %d changes (%s)", f, level, c, before, after, n, s.Stops[ColorPhase(c)+"/1"])
 				if after < 0 || after >= 3 || (before >= 3 && after >= before) {
 					t.Errorf("%s %s %s: %.2f -> %.2f", f, level, c, before, after)
 				}
@@ -127,20 +127,20 @@ func TestRestoresBestValues(t *testing.T) {
 	}
 }
 
-func TestSkipColor(t *testing.T) {
+func TestSkip(t *testing.T) {
 	s := session.New(session.Setup{Format: patterns.SDR, Color: true}, "")
 	s.Phase = PhaseGain
-	if SkipColor(s, "Red", false) == nil {
+	if Skip(s, ColorPhase("Red"), false) == nil {
 		t.Fatal("skipped the grayscale")
 	}
 	s.Phase = ColorPhase("Red")
-	if err := SkipColor(s, "Red", false); err != nil || s.Phase != ColorPhase("Green") {
+	if err := Skip(s, ColorPhase("Red"), false); err != nil || s.Phase != ColorPhase("Green") {
 		t.Fatalf("phase %s, %v", s.Phase, err)
 	}
-	if SkipColor(s, "Red", false) == nil {
+	if Skip(s, ColorPhase("Red"), false) == nil {
 		t.Fatal("a repeated skip must be refused")
 	}
-	if err := SkipColor(s, "Green", true); err != nil || s.Phase != PhaseSweep {
+	if err := Skip(s, ColorPhase("Green"), true); err != nil || s.Phase != PhaseSweep {
 		t.Fatalf("phase %s, %v", s.Phase, err)
 	}
 	if s.Stops["color:Yellow/1"] != StopSkipped {

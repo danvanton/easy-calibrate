@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -102,6 +103,12 @@ func ColorControls(color string) []string {
 	return []string{color + " Hue", color + " Saturation", color + " Brightness"}
 }
 
+// FineControls are the multi-point white balance controls for one gray level.
+func FineControls(level float64) []string {
+	l := " " + strconv.FormatFloat(level, 'f', -1, 64) + "%"
+	return []string{"Red" + l, "Green" + l, "Blue" + l}
+}
+
 // Eval is a reading turned into numbers.
 type Eval struct {
 	DE        float64          `json:"de"`        // white balance error, delta E 2000
@@ -179,6 +186,9 @@ type Session struct {
 	Learned     map[int]bool        `json:"learned"`            // adjustment IDs already used for sensitivity
 	Phase       string              `json:"phase"`
 	Cycle       int                 `json:"cycle"`
+	FinePoints  int                 `json:"finePoints,omitempty"` // 10 or 20 while and after fine-tuning
+	FineRound   int                 `json:"fineRound,omitempty"`  // times fine-tuning was started
+	SweepFrom   int                 `json:"sweepFrom,omitempty"`  // readings up to this ID belong to an earlier final sweep
 	Noise       float64             `json:"noise"`
 	Stops       map[string]string   `json:"stops"` // "gain/1" -> reason
 	Cycles      []CycleSummary      `json:"cycles"`

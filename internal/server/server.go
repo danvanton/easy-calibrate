@@ -92,6 +92,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/read", s.handleRead)
 	mux.HandleFunc("POST /api/adjust", s.handleAdjust)
 	mux.HandleFunc("POST /api/skip", s.handleSkip)
+	mux.HandleFunc("POST /api/fine", s.handleFine)
 	mux.HandleFunc("POST /api/meter/test", s.handleMeterTest)
 	mux.HandleFunc("POST /api/patterns", s.handlePatterns)
 	mux.HandleFunc("POST /api/patterns/cancel", s.handlePatternsCancel)
@@ -432,11 +433,11 @@ func (s *Server) handleAdjust(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, a)
 }
 
-// handleSkip leaves the current color as it is, or all remaining colors (a TV
-// may not offer a color tuner in every picture mode).
+// handleSkip leaves the current color or gray step as it is, or all that
+// remain (a TV may not offer every control in every picture mode).
 func (s *Server) handleSkip(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Color string `json:"color"`
+		Phase string `json:"phase"`
 		All   bool   `json:"all"`
 	}
 	if err := decode(r, &req); err != nil {
@@ -449,7 +450,31 @@ func (s *Server) handleSkip(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, errors.New("no session"))
 		return
 	}
-	if err := guide.SkipColor(s.sess, req.Color, req.All); err != nil {
+	if err := guide.Skip(s.sess, req.Phase, req.All); err != nil {
+		fail(w, http.StatusConflict, err)
+		return
+	}
+	s.advanceLocked()
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// handleFine starts fine-tuning the grays with the TV's 10- or 20-point white
+// balance, or with 0 points carries on without it.
+func (s *Server) handleFine(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Points int `json:"points"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sess == nil {
+		fail(w, http.StatusConflict, errors.New("no session"))
+		return
+	}
+	if err := guide.ChooseFine(s.sess, req.Points); err != nil {
 		fail(w, http.StatusConflict, err)
 		return
 	}

@@ -13,6 +13,8 @@
 //	        then back to gain for another round if Gain no longer passes
 //	        (at most MaxCycles rounds, because Gain and Offset interact)
 //	best    if the rounds ran out, set the controls back to the best round
+//	fine?  ask whether to fine-tune each gray step
+//	fine:* (optional) adjust each gray step with 10- or 20-point white balance
 //	color:* (optional) adjust Hue, Saturation and Brightness of each color
 //	sweep   read every gray step (and color) again
 //	done    report
@@ -98,7 +100,7 @@ type Suggestion struct {
 
 // Step is what the UI shows next.
 type Step struct {
-	Kind       string          `json:"kind"` // read, adjust, done
+	Kind       string          `json:"kind"` // read, adjust, choose, done
 	Phase      string          `json:"phase"`
 	Cycle      int             `json:"cycle"`
 	Patch      *patterns.Patch `json:"patch,omitempty"`
@@ -166,7 +168,7 @@ func TargetY(s *session.Session, p patterns.Patch) float64 {
 func measuredY(s *session.Session, level float64) float64 {
 	for i := len(s.Readings) - 1; i >= 0; i-- {
 		r := s.Readings[i]
-		if r.Color == "" && math.Abs(r.Level-level) < 0.01 && (r.Phase == PhaseSweep || r.Phase == PhaseBefore || r.Phase == PhaseWhite) {
+		if r.Color == "" && math.Abs(r.Level-level) < 0.01 && (r.Phase == PhaseSweep || strings.HasPrefix(r.Phase, finePrefix) || r.Phase == PhaseBefore || r.Phase == PhaseWhite) {
 			return r.XYZ.Y
 		}
 	}
@@ -206,6 +208,9 @@ func next(s *session.Session) (Step, bool) {
 	if color, ok := phaseColor(s.Phase); ok {
 		return colorStep(s, color)
 	}
+	if level, ok := phaseLevel(s.Phase); ok {
+		return fineStep(s, level)
+	}
 	switch s.Phase {
 	case "":
 		Begin(s)
@@ -220,6 +225,8 @@ func next(s *session.Session) (Step, bool) {
 		return loopStep(s)
 	case PhaseBest:
 		return bestStep(s)
+	case PhaseFineAsk:
+		return fineAskStep(), false
 	default:
 		if s.End == nil {
 			s.Finish()
@@ -237,7 +244,7 @@ func sweepStep(s *session.Session) (Step, bool) {
 	}
 	done := map[key]bool{}
 	for _, r := range s.Readings {
-		if r.Phase == s.Phase {
+		if r.Phase == s.Phase && (r.Phase != PhaseSweep || r.ID > s.SweepFrom) {
 			done[key{r.Level, r.Color}] = true
 		}
 	}
@@ -351,7 +358,7 @@ func finishPhase(s *session.Session, de float64) {
 	case PhaseGain:
 		if s.Cycle > 1 && len(s.PhaseAdjustments(PhaseGain, s.Cycle)) == 0 {
 			// Gain still held after the Offset round: the loop is done.
-			afterGray(s)
+			offerFine(s)
 			return
 		}
 		s.Phase = PhaseOffset
@@ -390,7 +397,7 @@ func bestCycle(s *session.Session) session.CycleSummary {
 // round, then moves on to the final sweep.
 func bestStep(s *session.Session) (Step, bool) {
 	if len(s.Cycles) == 0 {
-		afterGray(s)
+		offerFine(s)
 		return Step{}, true
 	}
 	best := bestCycle(s)
@@ -415,7 +422,7 @@ func bestStep(s *session.Session) (Step, bool) {
 			Suggestion: &sug,
 		}, false
 	}
-	afterGray(s)
+	offerFine(s)
 	return Step{}, true
 }
 
@@ -478,6 +485,9 @@ func suggest(s *session.Session, phase string, e session.Eval) Suggestion {
 		kind = "Offset"
 	}
 	control := channelName(ch) + " " + kind
+	if level, ok := phaseLevel(phase); ok {
+		control = session.FineControls(level)[ch]
+	}
 	sens := Sensitivity(s, control)
 	clicks := math.Round(math.Abs(dev[ch]) / sens)
 	// One click moves the channel by sens; if that's more than twice what's
@@ -503,6 +513,9 @@ func describeTint(b colorsci.Balance, phase string) string {
 	if phase == PhaseOffset {
 		where = "Dark grays"
 	}
+	if level, ok := phaseLevel(phase); ok {
+		where = fmtNum(level) + "% grays"
+	}
 	type c struct {
 		name string
 		v    float64
@@ -526,7 +539,7 @@ func describeTint(b colorsci.Balance, phase string) string {
 
 // Sensitivity is the learned percent change of a channel per click.
 func Sensitivity(s *session.Session, control string) float64 {
-	if v, ok := s.Sensitivity[control]; ok && v > 0 {
+	if v, ok := s.Sensitivity[sensKey(control)]; ok && v > 0 {
 		return v
 	}
 	if strings.HasSuffix(control, "Offset") {
@@ -550,7 +563,7 @@ func learn(s *session.Session, phase string, cycle int) {
 		obs := math.Abs([3]float64{a.R - b.R, a.G - b.G, a.B - b.B}[i]) / math.Abs(ch.clicks)
 		if obs > 0.05 && obs < 20 {
 			old := Sensitivity(s, ch.control)
-			s.Sensitivity[ch.control] = 0.5*old + 0.5*obs
+			s.Sensitivity[sensKey(ch.control)] = 0.5*old + 0.5*obs
 		}
 	}
 }

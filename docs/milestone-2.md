@@ -1,4 +1,4 @@
-# Milestone 2: guided color
+# Milestone 2: guided color and optional fine-tuning
 
 Goal: after the grayscale, calibrate red, green, blue, cyan, magenta and yellow with the TV's color tuner (Hue, Saturation and Brightness per color), guided one change at a time like the grayscale.
 
@@ -9,9 +9,10 @@ It uses the same USB files, meter and guided flow as [milestone 1](milestone-1.m
 1. **Setup:** "Calibrate colors too" is on by default. Turn it off for a picture mode without a color tuner.
 2. **Before sweep:** the gray steps, then the color files.
 3. **Grayscale,** as in milestone 1. It goes first because white balance shifts every color.
-4. **Color reference:** one reading of the White color file.
-5. **Each color:** read, make the suggested change, read again, until the stop rule ends it. Primaries first, then secondaries, since those are mixes of the primaries. "Leave red as it is" and "Skip all remaining colors" are always there.
-6. **Final sweep and report,** with a chromaticity chart of target, before and after.
+4. **Fine-tuning question:** go further on the grays, or carry on (see [Fine-tuning the grays](#fine-tuning-the-grays)).
+5. **Color reference:** one reading of the White color file.
+6. **Each color:** read, make the suggested change, read again, until the stop rule ends it. Primaries first, then secondaries, since those are mixes of the primaries. "Leave red as it is" and "Skip all remaining colors" are always there.
+7. **Final sweep and report,** with a chromaticity chart of target, before and after. Fine-tuning can also be started from here.
 
 ## Color files
 
@@ -51,7 +52,21 @@ For each control the app keeps what one click does to lightness, chroma and hue.
 
 If an earlier reading was clearly better than the last one, the app first asks for those values back.
 
+## Fine-tuning the grays
+
+The 2-point grayscale tunes one bright and one dark patch, so steps in between or above can still miss. Fine-tuning uses the TV's 10- or 20-point white balance to adjust red, green and blue at each step. It is always the user's choice: asked after the basic grayscale, and offered again with the report.
+
+- It goes from 100 % down, since peak white is what the other steps are scored against.
+- Every step is read. Steps already under 1.0 are left alone; the others are adjusted toward 1.0 whatever the Quick or Thorough setting, with the same stop rule as colors.
+- "Leave this step" and "Stop fine-tuning" are always there. What was already changed is kept and shows in the report.
+- What a click does is learned per channel and carried from step to step.
+- Started from the report, it measures everything again afterwards, but doesn't redo the colors.
+- It covers the steps there are pattern files for. A 20-point menu needs the 5 % gray files; with the 10 % files, the steps in between are left alone, which on some TVs makes them uneven.
+
 ## Known limits
+
+- Neighboring multi-point steps overlap on real TVs. Each is tuned once, so a later step can shift an earlier one a little; the final sweep shows it.
+- Multi-point values are assumed to start at 0. If the TV shows something else, move by the same number of clicks; the report's value is then relative.
 
 - The thresholds and first-guess click sizes are starting points, to tune with real sessions.
 - Quick stops as soon as a patch is under the threshold, so meter noise can put a patch that ended at 2.9 just over it in the final sweep.
@@ -59,4 +74,4 @@ If an earlier reading was clearly better than the last one, the app first asks f
 
 ## Not in this milestone
 
-Saturation steps and a ColorChecker-style set, multi-point white balance, peak brightness and clipping, delta E ITP, and per-TV menu paths.
+Saturation steps and a ColorChecker-style set, peak brightness and clipping, delta E ITP, and per-TV menu paths.

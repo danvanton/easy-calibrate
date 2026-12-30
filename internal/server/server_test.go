@@ -51,6 +51,10 @@ func TestDemoSessionEndToEnd(t *testing.T) {
 	for i := 0; i < 300; i++ {
 		st := state(t, h)
 		switch st.Step.Kind {
+		case "choose":
+			if w := post(t, h, "/api/fine", map[string]any{"points": 10}); w.Code != 200 {
+				t.Fatalf("fine: %d %s", w.Code, w.Body)
+			}
 		case "done":
 			rep := BuildReport(finishedSession(t, dir))
 			if rep.After == nil || rep.Before == nil || rep.After.AvgDE >= rep.Before.AvgDE {

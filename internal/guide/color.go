@@ -45,10 +45,11 @@ func ColorPhase(color string) string { return colorPrefix + color }
 
 func phaseColor(phase string) (string, bool) { return strings.CutPrefix(phase, colorPrefix) }
 
-func stopKey(phase string) string { return phase + "/1" }
+// stopKey is where the current phase and round's stop reason is kept.
+func stopKey(s *session.Session) string { return fmt.Sprintf("%s/%d", s.Phase, s.Cycle) }
 
-// afterGray moves on from the grayscale: to the colors, or the final sweep.
-func afterGray(s *session.Session) {
+// toColors moves on from the grayscale: to the colors, or the final sweep.
+func toColors(s *session.Session) {
 	if s.Setup.Color {
 		s.Phase, s.Cycle = ColorPhase(patterns.ColorWhite), 1
 		return
@@ -70,29 +71,33 @@ func nextColor(s *session.Session, color string) {
 	s.Phase = PhaseSweep
 }
 
-// SkipColor leaves the current color as it is, or all remaining colors. color
-// must name the current one, so a repeated tap can't skip two.
-func SkipColor(s *session.Session, color string, all bool) error {
-	cur, ok := phaseColor(s.Phase)
-	if !ok {
-		return errors.New("only colors can be skipped")
-	}
-	if cur != color {
-		return fmt.Errorf("the app is on %s now, not %s", cur, color)
-	}
-	if cur == patterns.ColorWhite && !all {
+// Skip leaves the current color or gray step as it is, or all that remain of
+// that kind. phase must be the current one, so a repeated tap can't skip two.
+func Skip(s *session.Session, phase string, all bool) error {
+	color, isColor := phaseColor(phase)
+	_, isFine := phaseLevel(phase)
+	switch {
+	case !isColor && !isFine:
+		return errors.New("only colors and fine-tuning steps can be skipped")
+	case s.Phase != phase:
+		return errors.New("the app has already moved on from that step")
+	case color == patterns.ColorWhite && !all:
 		return errors.New("the white reference can't be skipped on its own")
 	}
 	for {
-		cur, ok := phaseColor(s.Phase)
-		if !ok {
-			return nil
+		if key := stopKey(s); s.Phase != ColorPhase(patterns.ColorWhite) && s.Stops[key] == "" {
+			s.Stops[key] = StopSkipped
 		}
-		if cur != patterns.ColorWhite && s.Stops[stopKey(s.Phase)] == "" {
-			s.Stops[stopKey(s.Phase)] = StopSkipped
+		if isColor {
+			nextColor(s, color)
+			color, isColor = phaseColor(s.Phase)
+			if !all || !isColor {
+				return nil
+			}
+			continue
 		}
-		nextColor(s, cur)
-		if !all {
+		nextFine(s)
+		if _, isFine = phaseLevel(s.Phase); !all || !isFine {
 			return nil
 		}
 	}
@@ -166,9 +171,9 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 		}
 	}
 
-	if s.Stops[stopKey(phase)] != "" {
+	if s.Stops[stopKey(s)] != "" {
 		// Finished: if an earlier reading was better, go back to its values.
-		if sug, ok := restore(s, color, rs); ok {
+		if sug, ok := restore(s, color, step.Controls, rs); ok {
 			step.Kind, step.Suggestion = "adjust", &sug
 			step.Title = "Set the best " + strings.ToLower(color)
 			step.Message = "The last changes didn't help, so go back to the values that measured best."
@@ -191,8 +196,8 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 	learnColor(s, phase, p)
 	last := rs[len(rs)-1]
 	sug, gain := suggestColor(s, p, last)
-	if reason := colorStop(s, rs, len(adjs), gain); reason != "" {
-		s.Stops[stopKey(phase)] = reason
+	if reason := tuneStop(s, rs, len(adjs), gain, Goal(s)); reason != "" {
+		s.Stops[stopKey(s)] = reason
 		return Step{}, true
 	}
 	ev := last.Eval
@@ -202,14 +207,14 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 	return step, false
 }
 
-// colorStop applies the stop rule to one color. gain is the predicted drop in
-// error from the best single change.
-func colorStop(s *session.Session, rs []session.Reading, changes int, gain float64) string {
+// tuneStop applies the stop rule to one color or fine-tuned gray step. gain is
+// the predicted drop in error from the best single change.
+func tuneStop(s *session.Session, rs []session.Reading, changes int, gain, goal float64) string {
 	n := len(rs)
 	de := rs[n-1].Eval.DE
 	pass := de < s.Setup.PassDE
 	switch {
-	case de < Goal(s):
+	case de < goal:
 		return StopPass
 	case pass && s.Noise > 0 && de <= s.Noise:
 		return StopNoise
@@ -220,7 +225,7 @@ func colorStop(s *session.Session, rs []session.Reading, changes int, gain float
 	}
 	// Progress: compare the best of the last few changes with the best before
 	// them. One wrong move is normal (it teaches the app which way a control
-	// turns), so allow more of them while the color is still out of target.
+	// turns), so allow more of them while it is still out of target.
 	window, need := 3, minColorGain
 	if pass && s.Setup.Level != session.Thorough {
 		window, need = 2, MinGain
@@ -250,24 +255,23 @@ func best(rs []session.Reading) session.Reading {
 // restore suggests the next change needed to get back to the control values
 // of the best reading, if the last reading was clearly worse. After a skip
 // the controls are left alone.
-func restore(s *session.Session, color string, rs []session.Reading) (Suggestion, bool) {
-	phase := ColorPhase(color)
-	if len(rs) == 0 || s.Stops[stopKey(phase)] == StopSkipped {
+func restore(s *session.Session, name string, controls []string, rs []session.Reading) (Suggestion, bool) {
+	if len(rs) == 0 || s.Stops[stopKey(s)] == StopSkipped {
 		return Suggestion{}, false
 	}
 	b, last := best(rs), rs[len(rs)-1]
 	if last.Eval.DE-b.Eval.DE <= math.Max(minColorGain, s.Noise) {
 		return Suggestion{}, false
 	}
-	for _, control := range session.ColorControls(color) {
-		for _, a := range s.PhaseAdjustments(phase, 1) {
+	for _, control := range controls {
+		for _, a := range s.PhaseAdjustments(s.Phase, s.Cycle) {
 			// The first change after the best reading holds the value it had then.
 			if a.Control != control || a.ReadingBefore < b.ID {
 				continue
 			}
 			if from := s.Controls[control]; from != a.Before {
 				return newSuggestion(control, from, a.Before,
-					fmt.Sprintf("%s measured %.1f with these values and %.1f now.", color, b.Eval.DE, last.Eval.DE)), true
+					fmt.Sprintf("%s measured %.1f with these values and %.1f now.", name, b.Eval.DE, last.Eval.DE)), true
 			}
 			break
 		}

@@ -41,7 +41,8 @@ type SimTV struct {
 	color     string // color on screen, "" for gray
 	rel       colorsci.XYZ
 	colorCtl  map[string][3]float64
-	Noise     float64 // relative noise, e.g. 0.002
+	point     map[int][3]float64 // multi-point clicks by gray level
+	Noise     float64            // relative noise, e.g. 0.002
 	rng       *rand.Rand
 }
 
@@ -75,6 +76,7 @@ func NewSimTV(hdr bool) *SimTV {
 			"Yellow":  simColorStep(-0.5),
 		},
 		colorCtl: map[string][3]float64{},
+		point:    map[int][3]float64{},
 		rng:      rand.New(rand.NewSource(1)),
 	}
 }
@@ -124,7 +126,12 @@ func (t *SimTV) Adjust(control string, delta float64) {
 	if ch < 0 {
 		return
 	}
-	if strings.Contains(c, "gain") {
+	var level int
+	if _, err := fmt.Sscanf(c[strings.Index(c, " ")+1:], "%d%%", &level); err == nil && strings.HasSuffix(c, "%") {
+		v := t.point[level]
+		v[ch] += delta
+		t.point[level] = v
+	} else if strings.Contains(c, "gain") {
 		t.Gain[ch] += delta
 	} else if strings.Contains(c, "offset") {
 		t.Offset[ch] += delta
@@ -152,6 +159,12 @@ func (t *SimTV) XYZ() colorsci.XYZ {
 		g := 1 + (t.GainErr[i]+t.Gain[i]*t.GainStep)/100*wGain
 		o := 1 + (t.OffsetErr[i]+t.Offset[i]*t.OffsetStep)/100*wOff
 		rgb[i] = Y * g * o
+		// Each multi-point control works around its own level and fades out
+		// 10 % away, so neighbors overlap.
+		for level, clicks := range t.point {
+			w := math.Max(0, 1-math.Abs(v*100-float64(level))/10)
+			rgb[i] *= 1 + clicks[i]*0.7/100*w
+		}
 	}
 	// Linear Rec.709 RGB to XYZ (D65).
 	x := 0.4123908*rgb[0] + 0.3575843*rgb[1] + 0.1804808*rgb[2]
