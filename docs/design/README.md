@@ -19,3 +19,4 @@ The notes below win where the design docs say otherwise.
 
 - Milestone 1, grayscale: [../milestone-1.md](../milestone-1.md)
 - Milestone 2, colors: [../milestone-2.md](../milestone-2.md)
+- Menu directions per TV: [../tv-profiles.md](../tv-profiles.md)

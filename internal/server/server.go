@@ -21,6 +21,7 @@ import (
 	"github.com/danvanton/easy-calibrate/internal/meter"
 	"github.com/danvanton/easy-calibrate/internal/patterns"
 	"github.com/danvanton/easy-calibrate/internal/session"
+	"github.com/danvanton/easy-calibrate/internal/tvs"
 )
 
 // Config is fixed at start-up.
@@ -97,6 +98,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/patterns", s.handlePatterns)
 	mux.HandleFunc("POST /api/patterns/cancel", s.handlePatternsCancel)
 	mux.HandleFunc("GET /api/report", s.handleReport)
+	mux.HandleFunc("GET /api/tv", s.handleTV)
 	mux.Handle("/", http.FileServer(http.FS(s.ui)))
 	return securityHeaders(mux)
 }
@@ -585,6 +587,11 @@ func (s *Server) handlePatternsCancel(w http.ResponseWriter, r *http.Request) {
 		s.job.cancel()
 	}
 	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// handleTV returns the menu directions for a TV name, or null without any.
+func (s *Server) handleTV(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, tvs.Find(r.URL.Query().Get("name")))
 }
 
 func (s *Server) handleReport(w http.ResponseWriter, r *http.Request) {

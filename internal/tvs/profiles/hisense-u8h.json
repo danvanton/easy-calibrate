@@ -1,0 +1,44 @@
+{
+  "name": "Hisense U8H (Google TV)",
+  "models": ["U8H", "55U8H", "65U8H", "75U8H"],
+  "open": "Press the settings button on the TV remote.",
+  "finePoints": 20,
+  "places": {
+    "whiteBalance2": {
+      "path": ["Settings", "Display & Sound", "Picture", "Calibration Settings", "White Balance"],
+      "likely": ["2-point"],
+      "pick": "Find {color} {part}. The TV may shorten it to “{c}-{part}”."
+    },
+    "whiteBalance20": {
+      "path": ["Settings", "Display & Sound", "Picture", "Calibration Settings", "White Balance"],
+      "likely": ["20-point"],
+      "pick": "Set the level to {level}%, then change {color}.",
+      "note": "An owner of this TV found that the steps from 30% to 45% hardly react. If a change does nothing, leave that step as it is.",
+      "noteLevels": [30, 45]
+    },
+    "colorTuner": {
+      "path": ["Settings", "Display & Sound", "Picture", "Calibration Settings", "Color Tuner"],
+      "pick": "Set Color to {color}, then change {part}."
+    }
+  },
+  "setupNote": "Play one of the pattern files first, then open the menu. The TV switches to separate picture modes for HDR, so settings made on the home screen may not be the ones the patterns use.",
+  "setup": [
+    {"name": "Picture mode", "path": ["Settings", "Display & Sound", "Picture", "Picture Mode"], "note": "TechRadar's review found FILMMAKER MODE the most accurate before calibration."},
+    {"name": "Color temperature", "path": ["Settings", "Display & Sound", "Picture", "Advanced Settings", "Color Temperature"]},
+    {"name": "Backlight", "path": ["Settings", "Display & Sound", "Picture", "Backlight", "Backlight Level"]},
+    {"name": "Local dimming", "path": ["Settings", "Display & Sound", "Picture", "Backlight"], "note": "Listed as Local Dimming or Dynamic Backlight Control."},
+    {"name": "Light sensor", "path": ["Settings", "Display & Sound", "Picture", "Backlight", "Automatic Light Sensor"], "note": "Turn it off, or the room light changes the readings."},
+    {"name": "Brightness and Contrast", "path": ["Settings", "Display & Sound", "Picture"]},
+    {"name": "Gamma", "path": ["Settings", "Display & Sound", "Picture", "Calibration Settings", "Gamma"]},
+    {"name": "Energy saving", "path": ["Settings", "Display & Sound", "Picture", "Picture Mode"], "note": "On this TV it's a picture mode. Any other mode means it's off."},
+    {"name": "Use on other inputs", "path": ["Settings", "Display & Sound", "Picture", "Apply Picture Settings"], "note": "Chooses whether the picture settings apply to every source or only the current one."}
+  ],
+  "sources": [
+    {"url": "https://assets.hisense-usa.com/assets/ProductDownloads/449/aa9666a84e/U8H-User-manual-1.pdf", "for": "Every name in a path. The manual shows the settings button only as an icon and doesn't describe the menus inside White Balance."},
+    {"url": "https://assets.hisense-usa.com/assets/ProductDownloads/450/aa9666a84e/U8H-User-manual-2.pdf", "for": "The same paths, in the second U8H manual."},
+    {"url": "https://rtings.com/discussions/kRZhIUvJYIzO73_T/impossible-to-20-point-calibrate", "for": "A U8H owner using the 20-point white balance, and the 30% to 45% steps hardly reacting."},
+    {"url": "https://www.soundandvision.com/content/hisense-65h8g-quantum-lcd-ultra-hdtv-review-settings", "for": "Likely names: an earlier Hisense (H8G) with the same Calibration Settings menu has 2-point (Offset, Gain) and 20-point white balance, and a tuner with Hue, Saturation and Brightness for six colors, in SDR and HDR."},
+    {"url": "https://www.avforums.com/threads/hisense-55u7hqtuk-55-calibration.2442455/", "for": "Likely names: an owner's U7K and U7H settings list 2 Point and 20 Point, R-Gain and R-Offset, and a level in 5% steps."},
+    {"url": "https://www.techradar.com/reviews/hisense-u8h-65u8h", "for": "FILMMAKER MODE being the most accurate preset."}
+  ]
+}

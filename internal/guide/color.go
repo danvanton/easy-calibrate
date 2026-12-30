@@ -72,17 +72,21 @@ func nextColor(s *session.Session, color string) {
 }
 
 // Skip leaves the current color or gray step as it is, or all that remain of
-// that kind. phase must be the current one, so a repeated tap can't skip two.
+// that kind. In the 2-point white balance it leaves all of that as it is.
+// phase must be the current one, so a repeated tap can't skip two.
 func Skip(s *session.Session, phase string, all bool) error {
 	color, isColor := phaseColor(phase)
 	_, isFine := phaseLevel(phase)
 	switch {
-	case !isColor && !isFine:
-		return errors.New("only colors and fine-tuning steps can be skipped")
+	case !isColor && !isFine && !isWhiteBalance(phase):
+		return errors.New("only adjustments can be skipped")
 	case s.Phase != phase:
 		return errors.New("the app has already moved on from that step")
 	case color == patterns.ColorWhite && !all:
 		return errors.New("the white reference can't be skipped on its own")
+	case isWhiteBalance(phase):
+		skipWhiteBalance(s)
+		return nil
 	}
 	for {
 		if key := stopKey(s); s.Phase != ColorPhase(patterns.ColorWhite) && s.Stops[key] == "" {

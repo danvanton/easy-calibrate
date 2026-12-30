@@ -74,4 +74,4 @@ The 2-point grayscale tunes one bright and one dark patch, so steps in between o
 
 ## Not in this milestone
 
-Saturation steps and a ColorChecker-style set, peak brightness and clipping, delta E ITP, and per-TV menu paths.
+Saturation steps and a ColorChecker-style set, peak brightness and clipping, and delta E ITP. Per-TV menu paths were added afterwards: see [menu directions per TV](tv-profiles.md).
