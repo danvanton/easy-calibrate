@@ -67,4 +67,4 @@ cp "$tree/tiff/COPYRIGHT" "$out/licenses/libtiff.txt"
 cp "$tree/jpeg/README" "$out/licenses/libjpeg.txt"
 cp "$tree/yajl/COPYING" "$out/licenses/yajl.txt"
 cp "$tree/xml/COPYING" "$out/licenses/mxml.txt"
-ls "$out/argyll/bin" "$out/argyll/usb" 2>/dev/null
+ls -R "$out/argyll"
