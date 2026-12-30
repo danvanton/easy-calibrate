@@ -56,4 +56,5 @@ echo
 wait "$pid" || fail "exit code after Quit"
 pid=
 [ -s "$dir/READ ME FIRST.txt" ] || fail "no directions"
+[ -s "$dir/licenses/Easy-Calibrate-AGPLv3.txt" ] || fail "no license"
 echo OK

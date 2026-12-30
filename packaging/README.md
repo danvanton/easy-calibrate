@@ -13,7 +13,7 @@ The scripts here make downloads that need nothing else installed. CI runs them f
 
 ## Licenses
 
-ArgyllCMS is AGPL, and ffmpeg with x265 is GPL. The app runs them as separate programs. Because the downloads include them, each one carries the license texts, and an `easy-calibrate-sources-…` file with the exact source and these scripts is made next to it. **Always publish the two together.** This is a plain reading of the licenses, not legal advice.
+Easy Calibrate itself is AGPL, version 3 or later ([LICENSE](../LICENSE)). ArgyllCMS is AGPL, and ffmpeg with x265 is GPL. The app runs them as separate programs. Each download carries all the license texts, and an `easy-calibrate-sources-…` file with the exact source of the app and the programs is made next to it. **Always publish the two together.** This is a plain reading of the licenses, not legal advice.
 
 Never add Datacolor's or any other maker's calibration data. Setup has a button that copies it from the user's own Datacolor software.
 
@@ -23,7 +23,6 @@ Push a tag such as `v0.1.0`. CI builds everything and makes a **draft** release,
 
 Before the first public release:
 
-- Choose a license for Easy Calibrate itself and add it to the downloads.
 - Decide on signing. Without it, Windows shows a SmartScreen warning and macOS needs Open Anyway in System Settings. Signing needs a paid Apple developer account and a Windows certificate.
 
 ## Not checked yet

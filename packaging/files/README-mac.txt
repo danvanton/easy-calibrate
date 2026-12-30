@@ -15,3 +15,10 @@ TO REMOVE THE APP
 
 Move it to the Trash. Your sessions are in
 Library/Application Support/easy-calibrate in your home folder.
+
+
+LICENSE
+
+Easy Calibrate is free software under the GNU AGPL, version 3 or later, and
+comes with no warranty. The licenses folder has the full text, and says where
+to get the source code.

@@ -26,3 +26,10 @@ Then log out and back in.
 TO REMOVE THE APP
 
 Delete this folder. Your sessions are in ~/.config/easy-calibrate.
+
+
+LICENSE
+
+Easy Calibrate is free software under the GNU AGPL, version 3 or later, and
+comes with no warranty. The licenses folder has the full text, and says where
+to get the source code.
