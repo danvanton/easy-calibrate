@@ -2,6 +2,8 @@
 
 const $ = (id) => document.getElementById(id);
 const CONTROLS = ['Red Gain', 'Green Gain', 'Blue Gain', 'Red Offset', 'Green Offset', 'Blue Offset'];
+const COLORS = ['Red', 'Green', 'Blue', 'Cyan', 'Magenta', 'Yellow'];
+const COLOR_PARTS = ['Hue', 'Saturation', 'Brightness'];
 let state = null;
 let busy = false;
 let pollTimer = null;
@@ -75,6 +77,12 @@ function renderSetup() {
     for (const c of CONTROLS) {
       grid.append(el('label', {}, c, el('input', { type: 'number', step: '1', value: '0', 'data-control': c })));
     }
+    const cgrid = $('color-controls-grid');
+    for (const c of COLORS) {
+      for (const p of COLOR_PARTS) {
+        cgrid.append(el('label', {}, `${c} ${p}`, el('input', { type: 'number', step: '1', value: '0', 'data-control': `${c} ${p}` })));
+      }
+    }
     f.patternDir.value = state.defaults.patternDir || '';
     f.meterMode.value = state.defaults.spotreadMode || 'session';
     if (!state.local) {
@@ -97,6 +105,7 @@ function updateSetupVisibility() {
   const f = $('setup-form');
   $('spotread-opts').hidden = f.meterKind.value !== 'spotread';
   $('gamma-row').hidden = f.format.value !== 'sdr';
+  $('color-values').hidden = !f.color.checked;
 }
 
 function meterRequest() {
@@ -118,7 +127,7 @@ function setupRequest() {
     if (i > 0) settings[line.slice(0, i).trim()] = line.slice(i + 1).trim();
   }
   const controls = {};
-  for (const inp of document.querySelectorAll('[data-control]')) controls[inp.dataset.control] = Number(inp.value) || 0;
+  for (const inp of document.querySelectorAll(f.color.checked ? '[data-control]' : '#controls-grid [data-control]')) controls[inp.dataset.control] = Number(inp.value) || 0;
   return {
     tv: f.tv.value.trim(),
     input: f.input.value.trim(),
@@ -134,6 +143,7 @@ function setupRequest() {
     gainLevel: Number(f.gainLevel.value) || 80,
     offsetLevel: Number(f.offsetLevel.value) || 20,
     beforeSweep: f.beforeSweep.checked,
+    color: f.color.checked,
   };
 }
 
@@ -172,6 +182,7 @@ $('make-patterns').addEventListener('click', async () => {
       outDir: f.patternDir.value.trim(),
       format: f.format.value,
       step: Number(f.step.value),
+      color: f.color.checked,
       window: Number(f.window.value),
       minutes: Number(f.minutes.value),
     });
@@ -220,6 +231,19 @@ function renderStep() {
   $('eval').hidden = !ev || st.kind === 'done';
   if (ev) renderEval(ev, s.setup.passDE);
 
+  const [kind, item] = st.phase.split(':');
+  $('skip-row').hidden = !item;
+  $('skip-one').hidden = item === 'White';
+  $('skip-one').textContent = kind === 'fine' ? `Leave ${item}% as it is` : `Leave ${(item || '').toLowerCase()} as it is`;
+  $('skip-all').textContent = kind === 'fine' ? 'Stop fine-tuning' : 'Skip all remaining colors';
+  $('skip-one').disabled = $('skip-all').disabled = busy;
+
+  // The fine-tuning question, asked after the basic grayscale and again with the report.
+  $('fine-row').hidden = st.kind !== 'choose' && st.kind !== 'done';
+  $('fine-none').hidden = st.kind !== 'choose';
+  $('fine-hint').textContent = (st.kind === 'done' ? 'Want to go further? Adjust each gray step with your TV\'s 10- or 20-point white balance, then measure everything again. ' : '') +
+    (s.setup.step > 5 ? 'Your gray files are 10% apart, so 20-point fine-tuning would only cover every other step. To cover all 20, choose 5% gray steps in Setup and make the files again.' : '');
+
   const sg = st.suggestion;
   $('suggestion').hidden = st.kind !== 'adjust' || !sg;
   if (st.kind === 'adjust' && sg) {
@@ -227,15 +251,21 @@ function renderStep() {
     $('suggest-why').textContent = sg.why;
     const sel = $('adj-control');
     if (sel.dataset.for !== sg.control + sg.to) {
-      sel.replaceChildren(...CONTROLS.map((c) => el('option', { value: c, text: c })));
+      sel.replaceChildren(...(st.controls || CONTROLS).map((c) => el('option', { value: c, text: c })));
       sel.value = sg.control;
       $('adj-value').value = sg.to;
       sel.dataset.for = sg.control + sg.to;
     }
   }
 
-  const stops = Object.entries(state.stopText || {}).map(([k, v]) => `${k.replace('/', ' round ')}: ${v}`);
-  $('stops').textContent = stops.join('  ');
+  const stops = Object.entries(state.stopText || {}).map(([k, v]) => {
+    const [phase, round] = k.split('/');
+    if (phase.startsWith('color:')) return `${phase.slice(6)}: ${v}`;
+    if (phase.startsWith('fine:')) return `${phase.slice(5)}% gray: ${v}`;
+    return `${phase} round ${round}: ${v}`;
+  });
+  $('stops').replaceChildren(...stops.map((t) => el('li', { text: t })));
+  $('stops-box').hidden = !stops.length;
 
   $('report').hidden = st.kind !== 'done';
   if (st.kind === 'done') loadReport();
@@ -257,6 +287,10 @@ function renderEval(ev, pass) {
   de.className = deClass(ev.de, pass);
   const bars = $('bars');
   bars.replaceChildren();
+  if (ev.targetX) {
+    renderColorEval(ev);
+    return;
+  }
   const span = 10; // ±10 % shown
   for (const [name, v, color] of [['Red', ev.balance.R, 'var(--r)'], ['Green', ev.balance.G, 'var(--g)'], ['Blue', ev.balance.B, 'var(--b)']]) {
     const pos = Math.max(0, Math.min(100, 50 + (v - 100) / span * 50));
@@ -270,13 +304,50 @@ function renderEval(ev, pass) {
   $('eval-detail').textContent = `${fmt(ev.y, 2)} nits${lum} · ${Math.round(ev.cct)} K · x ${fmt(ev.x, 4)} y ${fmt(ev.yc, 4)}`;
 }
 
+// renderColorEval shows how far a color is off in each of the three ways the
+// TV's color tuner can change it.
+function renderColorEval(ev) {
+  const signed = (v, unit) => `${v >= 0 ? '+' : ''}${fmt(v)}${unit}`;
+  for (const [name, v, span, unit] of [['Hue', ev.hueDeg || 0, 15, '°'], ['Saturation', ev.satPct || 0, 20, ' %'], ['Brightness', ev.lumErrPct || 0, 20, ' %']]) {
+    const pos = Math.max(0, Math.min(100, 50 + v / span * 50));
+    $('bars').append(el('div', { class: 'bar wide' }, el('span', { text: name }),
+      el('div', { class: 'track' }, el('div', { class: 'mid' }), el('div', { class: 'dot', style: `left:${pos}%;background:var(--text)` })),
+      el('span', { text: signed(v, unit) })));
+  }
+  $('eval-detail').textContent = `${fmt(ev.y, 2)} nits, target ${fmt(ev.targetY, 2)} · x ${fmt(ev.x, 4)} y ${fmt(ev.yc, 4)}, target x ${fmt(ev.targetX, 4)} y ${fmt(ev.targetYc, 4)}`;
+}
+
+async function skip(all) {
+  if (busy) return;
+  showError(null);
+  try {
+    await api('POST', '/api/skip', { phase: state.step.phase, all });
+  } catch (e) { showError(e); }
+  await refresh();
+}
+$('skip-one').addEventListener('click', () => skip(false));
+$('skip-all').addEventListener('click', () => skip(true));
+
+async function fine(points) {
+  if (busy) return;
+  showError(null);
+  try {
+    await api('POST', '/api/fine', { points });
+  } catch (e) { showError(e); }
+  await refresh();
+  window.scrollTo(0, 0);
+}
+$('fine-10').addEventListener('click', () => fine(10));
+$('fine-20').addEventListener('click', () => fine(20));
+$('fine-none').addEventListener('click', () => fine(0));
+
 $('read').addEventListener('click', async () => {
   if (busy) return;
   busy = true;
   showError(null);
   renderStep();
   try {
-    await api('POST', '/api/read', { level: state.step.patch ? state.step.patch.level : undefined });
+    await api('POST', '/api/read', state.step.patch ? { level: state.step.patch.level, color: state.step.patch.color } : {});
   } catch (e) { showError(e); }
   busy = false;
   await refresh();
@@ -317,7 +388,7 @@ function renderLog() {
   const s = state.session;
   const items = [];
   for (const r of s.readings || []) {
-    items.push({ t: r.time, node: el('li', {}, el('b', { text: `${r.level}% gray` }), ` read in ${r.phase}: error ${fmt(r.eval.de)}, ${fmt(r.xyz.Y, 2)} nits`) });
+    items.push({ t: r.time, node: el('li', {}, el('b', { text: r.color ? `${r.color} ${r.level}%` : `${r.level}% gray` }), ` read in ${r.phase.replace(/^color:.*/, 'color').replace(/^fine:.*/, 'fine-tuning')}: error ${fmt(r.eval.de)}, ${fmt(r.xyz.Y, 2)} nits`) });
   }
   for (const a of s.adjustments || []) {
     items.push({ t: a.time, node: el('li', {}, el('b', { text: a.control }), ` ${a.before} → ${a.after}${a.suggested ? ' (as suggested)' : ''}`) });
@@ -342,16 +413,8 @@ async function loadReport() {
 function renderReport(rep) {
   const box = $('report');
   box.replaceChildren();
-  const card = el('div', { class: 'card' }, el('h3', { text: 'Before and after' }));
-  const sum = el('div', { class: 'summary' });
-  for (const [label, sm] of [['Before', rep.before], ['After', rep.after]]) {
-    if (!sm) continue;
-    sum.append(el('div', {},
-      el('span', { class: 'hint', text: label }),
-      el('b', { class: deClass(sm.avgDE, rep.passDE), text: fmt(sm.avgDE) }),
-      el('span', { class: 'hint', text: `average error · worst ${fmt(sm.maxDE)} · ${sm.passed} of ${sm.count} steps under ${fmt(rep.passDE)}` })));
-  }
-  card.append(sum, chart(rep));
+  const card = el('div', { class: 'card' }, el('h3', { text: 'Grayscale, before and after' }));
+  card.append(summary(rep, rep.before, rep.after, 'steps'), chart(rep));
 
   const table = el('table', {}, el('tr', {},
     ...['Step', 'Error before', 'Error after', 'Color temp', 'Nits', 'Target', 'Luminance'].map((h) => el('th', { text: h }))));
@@ -372,13 +435,118 @@ function renderReport(rep) {
   const changes = el('div', { class: 'card' }, el('h3', { text: 'Settings to keep' }));
   const end = rep.end ? rep.end.controls : {};
   const start = rep.start.controls || {};
-  const list = el('ul', { class: 'log' });
-  for (const c of Object.keys(end).sort()) {
-    const changed = start[c] !== end[c];
-    list.append(el('li', {}, el('b', { text: c }), ` ${end[c]}${changed ? ` (was ${start[c]})` : ''}`));
+  const list = el('ul', { class: 'log all' });
+  const value = (c) => `${end[c]}${(start[c] || 0) !== end[c] ? ` (was ${start[c] || 0})` : ''}`;
+  const colorControls = COLORS.flatMap((c) => COLOR_PARTS.map((p) => `${c} ${p}`));
+  const levels = [...new Set(Object.keys(end).map((c) => /^(?:Red|Green|Blue) ([\d.]+)%$/.exec(c)).filter(Boolean).map((m) => m[1]))].sort((a, b) => b - a);
+  const fineControls = levels.flatMap((l) => ['Red', 'Green', 'Blue'].map((c) => `${c} ${l}%`));
+  const known = [...CONTROLS, ...colorControls, ...fineControls];
+  const others = Object.keys(end).filter((c) => !known.includes(c)).sort();
+  for (const c of [...CONTROLS, ...others]) {
+    if (c in end) list.append(el('li', {}, el('b', { text: c }), ` ${value(c)}`));
+  }
+  for (const l of levels) {
+    list.append(el('li', {}, el('b', { text: `${l}% gray` }), ' ' + ['Red', 'Green', 'Blue'].map((c) => `${c} ${`${c} ${l}%` in end ? value(`${c} ${l}%`) : 0}`).join(' · ')));
+  }
+  for (const c of COLORS) {
+    if (!(`${c} Hue` in end)) continue;
+    list.append(el('li', {}, el('b', { text: c }), ' ' + COLOR_PARTS.map((p) => `${p} ${value(`${c} ${p}`)}`).join(' · ')));
   }
   changes.append(list, el('p', { class: 'hint', text: 'Write these down or take a photo of the TV menu. Each input and picture mode keeps its own settings.' }));
-  box.append(card, changes);
+  box.append(card);
+  if (rep.colorRows) box.append(colorCard(rep));
+  box.append(changes);
+}
+
+function summary(rep, before, after, noun) {
+  const sum = el('div', { class: 'summary' });
+  for (const [label, sm] of [['Before', before], ['After', after]]) {
+    if (!sm) continue;
+    sum.append(el('div', {},
+      el('span', { class: 'hint', text: label }),
+      el('b', { class: deClass(sm.avgDE, rep.passDE), text: fmt(sm.avgDE) }),
+      el('span', { class: 'hint', text: `average error · worst ${fmt(sm.maxDE)} · ${sm.passed} of ${sm.count} ${noun} under ${fmt(rep.passDE)}` })));
+  }
+  return sum;
+}
+
+function colorCard(rep) {
+  const card = el('div', { class: 'card' }, el('h3', { text: 'Colors, before and after' }),
+    summary(rep, rep.colorBefore, rep.colorAfter, 'colors'));
+  const rows = rep.colorRows.filter((r) => r.scored);
+  if (rows.some((r) => r.before || r.after)) card.append(colorChart(rows));
+  const off = (e) => e ? `${fmt(e.hueDeg || 0)}° / ${fmt(e.satPct || 0)} % / ${fmt(e.lumErrPct || 0)} %` : '–';
+  const table = el('table', {}, el('tr', {},
+    ...['Color', 'Error before', 'Error after', 'Off before', 'Off after'].map((h) => el('th', { text: h }))));
+  for (const r of rows) {
+    table.append(el('tr', {},
+      el('td', { text: r.name }),
+      el('td', { class: r.before ? deClass(r.before.de, rep.passDE) : '', text: r.before ? fmt(r.before.de) : '–' }),
+      el('td', { class: r.after ? deClass(r.after.de, rep.passDE) : '', text: r.after ? fmt(r.after.de) : '–' }),
+      el('td', { text: off(r.before) }),
+      el('td', { text: off(r.after) })));
+  }
+  card.append(el('div', { style: 'overflow-x:auto' }, table),
+    el('p', { class: 'hint', text: 'Off: hue / saturation / brightness against the target.' }));
+  return card;
+}
+
+// colorChart plots each color's CIE 1931 x, y: where it should be, where it
+// was, and where it is now.
+function colorChart(rows) {
+  const ns = 'http://www.w3.org/2000/svg';
+  const w = 640, h = 400, pad = 40, x0 = 0.1, x1 = 0.75, y0 = 0, y1 = 0.75;
+  const X = (v) => pad + (v - x0) / (x1 - x0) * (w - pad * 2);
+  const Y = (v) => h - pad - (v - y0) / (y1 - y0) * (h - pad * 1.5);
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  svg.setAttribute('width', '100%');
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', 'Chromaticity of each color before and after, against its target. The table below has the numbers.');
+  const mk = (tag, attrs, text, parent = svg) => {
+    const e = document.createElementNS(ns, tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    if (text) e.textContent = text;
+    parent.append(e);
+    return e;
+  };
+  for (let v = 0.2; v < 0.75; v += 0.2) {
+    mk('line', { x1: X(v), x2: X(v), y1: Y(y0), y2: Y(y1), stroke: 'var(--line)' });
+    mk('text', { x: X(v), y: h - pad + 16, 'text-anchor': 'middle' }, v.toFixed(1));
+    mk('line', { x1: X(x0), x2: X(x1), y1: Y(v), y2: Y(v), stroke: 'var(--line)' });
+    mk('text', { x: pad - 6, y: Y(v) + 4, 'text-anchor': 'end' }, v.toFixed(1));
+  }
+  mk('text', { x: X(x1), y: h - pad + 16, 'text-anchor': 'end' }, 'CIE x');
+  mk('text', { x: pad - 6, y: Y(y1) + 4, 'text-anchor': 'end' }, 'CIE y');
+  const target = (r) => { const e = r.after || r.before; return e && [X(e.targetX), Y(e.targetYc)]; };
+  const tri = ['Red', 'Green', 'Blue'].map((c) => rows.find((r) => r.color === c)).map((r) => r && target(r));
+  if (tri.every(Boolean)) mk('polygon', { points: tri.map((p) => p.join(',')).join(' '), fill: 'none', stroke: 'var(--muted)', 'stroke-width': 1 });
+  const cy = Y(0.329);
+  for (const r of rows) {
+    const t = target(r);
+    if (!t) continue;
+    const g = mk('g', {});
+    const parts = [];
+    const pts = [['before', r.before, '#868d98'], ['after', r.after, '#6aa8ff']].filter((p) => p[1]);
+    if (pts.length === 2) mk('line', { x1: X(r.before.x), y1: Y(r.before.yc), x2: X(r.after.x), y2: Y(r.after.yc), stroke: 'var(--muted)', 'stroke-width': 1 }, '', g);
+    mk('rect', { x: t[0] - 7, y: t[1] - 7, width: 14, height: 14, fill: 'none', stroke: 'var(--text)', 'stroke-width': 1.5 }, '', g);
+    for (const [name, e, fill] of pts) {
+      mk('circle', { cx: X(e.x), cy: Y(e.yc), r: 4.5, fill, stroke: 'var(--panel)', 'stroke-width': 1.5 }, '', g);
+      parts.push(`${name}: error ${fmt(e.de)}, x ${fmt(e.x, 4)} y ${fmt(e.yc, 4)}`);
+    }
+    mk('text', { x: t[0] + 14, y: t[1] + (t[1] < cy ? -10 : 18) }, r.color, g);
+    mk('circle', { cx: t[0], cy: t[1], r: 22, fill: 'transparent' }, '', g);
+    mk('title', {}, `${r.name}, target x ${fmt((r.after || r.before).targetX, 4)} y ${fmt((r.after || r.before).targetYc, 4)}\n${parts.join('\n')}`, g);
+  }
+  // Legend, in the empty corner.
+  const lx = w - pad - 120;
+  [['rect', 'target'], ['#868d98', 'before'], ['#6aa8ff', 'after']].forEach(([k, label], i) => {
+    const ly = Y(y1) + 12 + i * 20;
+    if (k === 'rect') mk('rect', { x: lx - 6, y: ly - 6, width: 12, height: 12, fill: 'none', stroke: 'var(--text)', 'stroke-width': 1.5 });
+    else mk('circle', { cx: lx, cy: ly, r: 4.5, fill: k });
+    mk('text', { x: lx + 14, y: ly + 4 }, label);
+  });
+  return svg;
 }
 
 function chart(rep) {

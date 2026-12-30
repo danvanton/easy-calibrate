@@ -118,6 +118,7 @@ func cmdPatterns(args []string) int {
 	out := fs.String("out", "EasyCalibrate patterns", "output folder (copy it to a USB stick)")
 	format := fs.String("format", "hdr10", "sdr or hdr10")
 	step := fs.Float64("step", 10, "gray step in percent (10 or 5)")
+	color := fs.Bool("color", true, "also make the color patterns")
 	window := fs.Float64("window", 10, "window size in percent of the screen area (100 = full field)")
 	minutes := fs.Float64("minutes", 10, "length of each file in minutes")
 	size := fs.String("size", "3840x2160", "resolution")
@@ -136,7 +137,7 @@ func cmdPatterns(args []string) int {
 		fmt.Fprintln(os.Stderr, "bad -size:", *size)
 		return 2
 	}
-	o := patterns.Options{Format: f, Step: *step, Width: w, Height: h, Window: *window / 100,
+	o := patterns.Options{Format: f, Step: *step, Color: *color, Width: w, Height: h, Window: *window / 100,
 		Duration: time.Duration(*minutes * float64(time.Minute)), OutDir: *out, FFmpeg: *ffmpeg,
 		MaxDML: *maxDML, MaxCLL: *maxCLL, MaxFALL: *maxFALL, Verify: true}
 	_, err = patterns.Generate(context.Background(), o, func(p patterns.Progress) {

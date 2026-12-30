@@ -15,6 +15,7 @@ The notes below win where the design docs say otherwise.
 - **Guidance or charts first (O4):** step-by-step guidance first. Pass threshold delta E 2000 under 3 for now (1.0 as a strict option), plus a diminishing-returns stop rule with Quick and Thorough levels.
 - **Meter:** a real meter is required (no phone-camera mode). First meter: Datacolor Spyder5.
 
-## Milestone 1
+## What is built
 
-What is built now, and how it works: [../milestone-1.md](../milestone-1.md).
+- Milestone 1, grayscale: [../milestone-1.md](../milestone-1.md)
+- Milestone 2, colors: [../milestone-2.md](../milestone-2.md)

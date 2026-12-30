@@ -16,6 +16,13 @@ import (
 func walk(t *testing.T, setup session.Setup, tv *meter.SimTV) (*session.Session, []Step) {
 	t.Helper()
 	s := session.New(setup, "")
+	return s, walkOn(t, s, tv, 0)
+}
+
+// walkOn carries on with a session until it's done. fine is the answer to the
+// fine-tuning question.
+func walkOn(t *testing.T, s *session.Session, tv *meter.SimTV, fine int) []Step {
+	t.Helper()
 	m := &meter.SimMeter{TV: tv}
 	var steps []Step
 	for i := 0; i < 400; i++ {
@@ -23,15 +30,19 @@ func walk(t *testing.T, setup session.Setup, tv *meter.SimTV) (*session.Session,
 		steps = append(steps, st)
 		switch st.Kind {
 		case "done":
-			return s, steps
+			return steps
+		case "choose":
+			if err := ChooseFine(s, fine); err != nil {
+				t.Fatal(err)
+			}
 		case "read":
-			tv.Show(st.Patch.Signal)
+			tv.ShowColor(st.Patch.Signal, st.Patch.Color, st.Patch.Rel)
 			r, err := m.Read(context.Background())
 			if err != nil {
 				t.Fatal(err)
 			}
-			s.AddReading(session.Reading{Level: st.Patch.Level, XYZ: r.XYZ, Raw: r.Raw, Time: r.Time,
-				Eval: Evaluate(s, st.Patch.Level, r.XYZ)})
+			s.AddReading(session.Reading{Phase: st.Phase, Cycle: st.Cycle, Level: st.Patch.Level, Color: st.Patch.Color, XYZ: r.XYZ, Raw: r.Raw, Time: r.Time,
+				Eval: Evaluate(s, *st.Patch, r.XYZ)})
 		case "adjust":
 			sg := st.Suggestion
 			if _, err := s.AddAdjustment(sg.Control, sg.To, true); err != nil {
@@ -43,7 +54,7 @@ func walk(t *testing.T, setup session.Setup, tv *meter.SimTV) (*session.Session,
 		}
 	}
 	t.Fatalf("session did not finish; phase %s", s.Phase)
-	return nil, nil
+	return nil
 }
 
 func finalDE(s *session.Session, level float64) float64 {
@@ -191,8 +202,8 @@ func TestBestSetAfterTradeoff(t *testing.T) {
 	if s.Controls["Blue Gain"] != -3 || s.Controls["Green Offset"] != -2 {
 		t.Fatalf("controls %v, want round 1's", s.Controls)
 	}
-	if st := Next(s); st.Phase != PhaseSweep {
-		t.Fatalf("after the best set: %+v, want the sweep", st)
+	if st := Next(s); st.Phase != PhaseFineAsk {
+		t.Fatalf("after the best set: %+v, want the fine-tuning question", st)
 	}
 }
 

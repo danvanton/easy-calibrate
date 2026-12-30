@@ -29,6 +29,7 @@ type Config struct {
 	Spotread   meter.SpotreadConfig // defaults from flags
 	FFmpeg     string
 	Version    string
+	SimDelay   time.Duration // how long a demo reading takes (default 400 ms)
 }
 
 // Server holds the one active session and meter.
@@ -57,6 +58,9 @@ type patternJob struct {
 
 // New creates the server and resumes the latest session, if any.
 func New(cfg Config, ui fs.FS) *Server {
+	if cfg.SimDelay == 0 {
+		cfg.SimDelay = 400 * time.Millisecond
+	}
 	s := &Server{cfg: cfg, ui: ui}
 	if sess, err := session.Latest(cfg.SessionDir); err == nil && sess != nil && sess.Phase != guide.PhaseDone {
 		s.sess = sess
@@ -87,6 +91,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/session/close", s.handleCloseSession)
 	mux.HandleFunc("POST /api/read", s.handleRead)
 	mux.HandleFunc("POST /api/adjust", s.handleAdjust)
+	mux.HandleFunc("POST /api/skip", s.handleSkip)
+	mux.HandleFunc("POST /api/fine", s.handleFine)
 	mux.HandleFunc("POST /api/meter/test", s.handleMeterTest)
 	mux.HandleFunc("POST /api/patterns", s.handlePatterns)
 	mux.HandleFunc("POST /api/patterns/cancel", s.handlePatternsCancel)
@@ -228,7 +234,7 @@ type newSessionReq struct {
 func (s *Server) openMeter(r *http.Request, req meterReq, format patterns.Format) (meter.Meter, *meter.SimTV, error) {
 	if req.Kind == "sim" {
 		tv := meter.NewSimTV(format == patterns.HDR10)
-		return &meter.SimMeter{TV: tv, Delay: 400 * time.Millisecond}, tv, nil
+		return &meter.SimMeter{TV: tv, Delay: s.cfg.SimDelay}, tv, nil
 	}
 	cfg := s.cfg.Spotread
 	if req.Path != "" || req.Correction != "" {
@@ -313,7 +319,7 @@ func (s *Server) ensureMeterLocked() error {
 		for _, a := range s.sess.Adjustments {
 			s.simTV.Adjust(a.Control, a.After-a.Before)
 		}
-		s.m = &meter.SimMeter{TV: s.simTV, Delay: 400 * time.Millisecond}
+		s.m = &meter.SimMeter{TV: s.simTV, Delay: s.cfg.SimDelay}
 		return nil
 	}
 	cfg := s.cfg.Spotread
@@ -340,6 +346,7 @@ func (s *Server) ensureMeterLocked() error {
 func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Level *float64 `json:"level"`
+		Color string   `json:"color"`
 	}
 	_ = decode(r, &req)
 
@@ -361,7 +368,7 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	patch := *st.Patch
-	if req.Level != nil && math.Abs(*req.Level-patch.Level) > 0.01 {
+	if req.Level != nil && (math.Abs(*req.Level-patch.Level) > 0.01 || req.Color != patch.Color) {
 		s.mu.Unlock()
 		fail(w, http.StatusConflict, fmt.Errorf("expected a reading of %s", patch.Name))
 		return
@@ -371,7 +378,7 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 	s.mu.Unlock()
 
 	if tv != nil {
-		tv.Show(patch.Signal)
+		tv.ShowColor(patch.Signal, patch.Color, patch.Rel)
 	}
 	s.readMu.Lock()
 	rd, err := m.Read(r.Context())
@@ -390,8 +397,8 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	saved := s.sess.AddReading(session.Reading{
-		Phase: phase, Cycle: cycle, Level: patch.Level, XYZ: rd.XYZ, Raw: rd.Raw, Time: rd.Time,
-		Eval: guide.Evaluate(s.sess, patch.Level, rd.XYZ),
+		Phase: phase, Cycle: cycle, Level: patch.Level, Color: patch.Color, XYZ: rd.XYZ, Raw: rd.Raw, Time: rd.Time,
+		Eval: guide.Evaluate(s.sess, patch, rd.XYZ),
 	})
 	s.advanceLocked()
 	writeJSON(w, saved)
@@ -424,6 +431,55 @@ func (s *Server) handleAdjust(w http.ResponseWriter, r *http.Request) {
 	}
 	s.advanceLocked()
 	writeJSON(w, a)
+}
+
+// handleSkip leaves the current color or gray step as it is, or all that
+// remain (a TV may not offer every control in every picture mode).
+func (s *Server) handleSkip(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Phase string `json:"phase"`
+		All   bool   `json:"all"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sess == nil {
+		fail(w, http.StatusConflict, errors.New("no session"))
+		return
+	}
+	if err := guide.Skip(s.sess, req.Phase, req.All); err != nil {
+		fail(w, http.StatusConflict, err)
+		return
+	}
+	s.advanceLocked()
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// handleFine starts fine-tuning the grays with the TV's 10- or 20-point white
+// balance, or with 0 points carries on without it.
+func (s *Server) handleFine(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Points int `json:"points"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sess == nil {
+		fail(w, http.StatusConflict, errors.New("no session"))
+		return
+	}
+	if err := guide.ChooseFine(s.sess, req.Points); err != nil {
+		fail(w, http.StatusConflict, err)
+		return
+	}
+	s.advanceLocked()
+	writeJSON(w, map[string]bool{"ok": true})
 }
 
 func (s *Server) handleMeterTest(w http.ResponseWriter, r *http.Request) {
@@ -467,6 +523,7 @@ func (s *Server) handlePatterns(w http.ResponseWriter, r *http.Request) {
 		OutDir  string  `json:"outDir"`
 		Format  string  `json:"format"`
 		Step    float64 `json:"step"`
+		Color   bool    `json:"color"`
 		Window  float64 `json:"window"` // percent
 		Minutes float64 `json:"minutes"`
 		Width   int     `json:"width"`
@@ -490,7 +547,7 @@ func (s *Server) handlePatterns(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	o := patterns.Options{
-		Format: f, Step: req.Step, Width: req.Width, Height: req.Height,
+		Format: f, Step: req.Step, Color: req.Color, Width: req.Width, Height: req.Height,
 		Window: req.Window / 100, Duration: time.Duration(req.Minutes * float64(time.Minute)),
 		OutDir: req.OutDir, FFmpeg: s.cfg.FFmpeg, Verify: true,
 	}

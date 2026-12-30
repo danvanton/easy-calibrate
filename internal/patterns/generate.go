@@ -22,6 +22,7 @@ import (
 type Options struct {
 	Format   Format
 	Step     float64 // gray step in percent (10 or 5)
+	Color    bool    // also make the color patches
 	Width    int     // default 3840
 	Height   int     // default 2160
 	Window   float64 // window area as a fraction of the screen (0.10 = 10 %); 1 = full field
@@ -124,34 +125,32 @@ func WindowRect(w, h int, area float64) (x0, y0, x1, y1 int) {
 	return x0, y0, x0 + ww, y0 + wh
 }
 
-// RawFrame returns one yuv420p10le frame: a gray window at the given 10-bit
-// code value on a video-black (code 64) background, with neutral chroma.
-func RawFrame(w, h int, area float64, code int) []byte {
+// RawFrame returns one yuv420p10le frame: a window at the given 10-bit code
+// values on a video-black (code 64) background with neutral chroma.
+func RawFrame(w, h int, area float64, y, cb, cr int) []byte {
 	x0, y0, x1, y1 := WindowRect(w, h, area)
-	ySize := w * h
-	cSize := (w / 2) * (h / 2)
-	buf := make([]byte, 2*(ySize+2*cSize))
-	put := func(i int, v uint16) { binary.LittleEndian.PutUint16(buf[2*i:], v) }
-	row := make([]byte, 2*w)
-	inside := make([]byte, 2*w)
-	for x := 0; x < w; x++ {
-		binary.LittleEndian.PutUint16(row[2*x:], 64)
-		v := uint16(64)
-		if x >= x0 && x < x1 {
-			v = uint16(code)
+	buf := make([]byte, 0, 2*(w*h+2*(w/2)*(h/2)))
+	plane := func(w, h, x0, y0, x1, y1, bg, fg int) {
+		row, inside := make([]byte, 2*w), make([]byte, 2*w)
+		for x := 0; x < w; x++ {
+			binary.LittleEndian.PutUint16(row[2*x:], uint16(bg))
+			v := bg
+			if x >= x0 && x < x1 {
+				v = fg
+			}
+			binary.LittleEndian.PutUint16(inside[2*x:], uint16(v))
 		}
-		binary.LittleEndian.PutUint16(inside[2*x:], v)
-	}
-	for y := 0; y < h; y++ {
-		src := row
-		if y >= y0 && y < y1 {
-			src = inside
+		for y := 0; y < h; y++ {
+			if y >= y0 && y < y1 {
+				buf = append(buf, inside...)
+			} else {
+				buf = append(buf, row...)
+			}
 		}
-		copy(buf[2*y*w:], src)
 	}
-	for i := 0; i < 2*cSize; i++ {
-		put(ySize+i, 512)
-	}
+	plane(w, h, x0, y0, x1, y1, 64, y)
+	plane(w/2, h/2, x0/2, y0/2, x1/2, y1/2, 512, cb)
+	plane(w/2, h/2, x0/2, y0/2, x1/2, y1/2, 512, cr)
 	return buf
 }
 
@@ -203,6 +202,9 @@ func Generate(ctx context.Context, o Options, progress func(Progress)) ([]Patch,
 	defer os.RemoveAll(tmp)
 
 	plan := Grayscale(o.Format, o.Step)
+	if o.Color {
+		plan = append(plan, Colors(o.Format, len(plan)+1)...)
+	}
 	var sums bytes.Buffer
 	for i, p := range plan {
 		if err := ctx.Err(); err != nil {
@@ -213,7 +215,7 @@ func Generate(ctx context.Context, o Options, progress func(Progress)) ([]Patch,
 			return nil, fmt.Errorf("%s: %w", p.File, err)
 		}
 		if o.Verify {
-			if err := VerifyFile(ctx, ff, out, o, p.Code10); err != nil {
+			if err := VerifyFile(ctx, ff, out, o, p); err != nil {
 				return nil, fmt.Errorf("%s: %w", p.File, err)
 			}
 		}
@@ -237,17 +239,23 @@ func Generate(ctx context.Context, o Options, progress func(Progress)) ([]Patch,
 
 func encodePatch(ctx context.Context, ff, tmp string, o Options, p Patch, out string) error {
 	raw := filepath.Join(tmp, "frame.yuv")
-	if err := os.WriteFile(raw, RawFrame(o.Width, o.Height, o.Window, p.Code10), 0o644); err != nil {
+	if err := os.WriteFile(raw, RawFrame(o.Width, o.Height, o.Window, p.Code10, p.Cb10, p.Cr10), 0o644); err != nil {
 		return err
 	}
 	// Encode two seconds once, then repeat that segment without re-encoding.
 	// A flat field compresses to almost nothing, so the files stay small.
 	seg := filepath.Join(tmp, "segment.mp4")
-	args := []string{"-hide_banner", "-loglevel", "error", "-y",
+	//
+	// The raw frame is tagged with its color space on the way in as well as
+	// out. Without that, ffmpeg 8 takes it for some other matrix and converts
+	// it, which shifts every color (grays survive).
+	args := []string{"-hide_banner", "-loglevel", "error", "-y"}
+	args = append(args, colorTags(o.Format)...)
+	args = append(args,
 		"-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-s", fmt.Sprintf("%dx%d", o.Width, o.Height),
 		"-r", "24", "-stream_loop", "-1", "-i", raw, "-t", "2",
 		"-c:v", "libx265", "-preset", "ultrafast", "-profile:v", "main10", "-pix_fmt", "yuv420p10le",
-		"-x265-params", x265Params(o)}
+		"-x265-params", x265Params(o))
 	args = append(args, colorTags(o.Format)...)
 	args = append(args, "-tag:v", "hvc1", "-an", seg)
 	if err := run(ctx, ff, args...); err != nil {
@@ -267,7 +275,7 @@ func encodePatch(ctx context.Context, ff, tmp string, o Options, p Patch, out st
 
 // VerifyFile decodes the first frame and checks the window and background
 // code values, so a bad encoder build can't silently shift levels.
-func VerifyFile(ctx context.Context, ff, path string, o Options, code int) error {
+func VerifyFile(ctx context.Context, ff, path string, o Options, p Patch) error {
 	o.defaults()
 	cmd := exec.CommandContext(ctx, ff, "-hide_banner", "-loglevel", "error", "-i", path,
 		"-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-")
@@ -278,21 +286,28 @@ func VerifyFile(ctx context.Context, ff, path string, o Options, code int) error
 	}
 	b := stdout.Bytes()
 	w, h := o.Width, o.Height
-	if len(b) < 2*w*h {
+	if len(b) < 2*(w*h+2*(w/2)*(h/2)) {
 		return fmt.Errorf("decode check: short frame (%d bytes)", len(b))
 	}
 	at := func(x, y int) int { return int(binary.LittleEndian.Uint16(b[2*(y*w+x):])) }
-	if got := at(w/2, h/2); got != code {
-		return fmt.Errorf("decode check: window is C%d, want C%d", got, code)
+	if got := at(w/2, h/2); got != p.Code10 {
+		return fmt.Errorf("decode check: window is C%d, want C%d", got, p.Code10)
 	}
 	if o.Window < 1 {
 		if got := at(2, 2); got != 64 {
 			return fmt.Errorf("decode check: background is C%d, want C64", got)
 		}
 	}
-	cb := int(binary.LittleEndian.Uint16(b[2*(w*h+(h/4)*(w/2)+w/4):]))
-	if cb != 512 {
-		return fmt.Errorf("decode check: chroma is %d, want 512 (neutral)", cb)
+	for i, want := range []int{p.Cb10, p.Cr10} {
+		plane := w*h + i*(w/2)*(h/2)
+		if got := int(binary.LittleEndian.Uint16(b[2*(plane+(h/4)*(w/2)+w/4):])); got != want {
+			return fmt.Errorf("decode check: %s is %d, want %d", [2]string{"Cb", "Cr"}[i], got, want)
+		}
+		if o.Window < 1 {
+			if got := int(binary.LittleEndian.Uint16(b[2*(plane+w/2+1):])); got != 512 {
+				return fmt.Errorf("decode check: background chroma is %d, want 512 (neutral)", got)
+			}
+		}
 	}
 	return nil
 }
@@ -323,7 +338,7 @@ func fileSHA256(path string) (string, error) {
 
 func readme(o Options, plan []Patch) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Easy Calibrate %s grayscale patterns\r\n\r\n", o.Format.Label())
+	fmt.Fprintf(&b, "Easy Calibrate %s patterns\r\n\r\n", o.Format.Label())
 	fmt.Fprintf(&b, "%dx%d, 24 fps, HEVC Main 10, %s window on video black, about %d minutes each.\r\n",
 		o.Width, o.Height, windowLabel(o.Window), int(o.Duration.Minutes()+0.5))
 	if o.Format == HDR10 {

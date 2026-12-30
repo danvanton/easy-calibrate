@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -41,7 +42,8 @@ type Setup struct {
 	GainLevel   float64            `json:"gainLevel"`   // patch used for Gain, default 80
 	OffsetLevel float64            `json:"offsetLevel"` // patch used for Offset, default 20
 	BeforeSweep bool               `json:"beforeSweep"` // measure the full grayscale first
-	Controls    map[string]float64 `json:"controls"`    // starting white balance values
+	Color       bool               `json:"color"`       // calibrate colors after the grayscale
+	Controls    map[string]float64 `json:"controls"`    // starting white balance and color tuner values
 	Meter       string             `json:"meter"`       // filled in by the app
 	MeterKind   string             `json:"meterKind"`   // "spotread" or "sim"
 	MeterPath   string             `json:"meterPath"`   // spotread path, if not the default
@@ -79,7 +81,14 @@ func (s *Setup) Normalize() {
 	if s.Controls == nil {
 		s.Controls = map[string]float64{}
 	}
-	for _, c := range WhiteBalanceControls {
+	names := WhiteBalanceControls
+	if s.Color {
+		names = append([]string{}, names...)
+		for _, c := range patterns.ColorNames {
+			names = append(names, ColorControls(c)...)
+		}
+	}
+	for _, c := range names {
 		if _, ok := s.Controls[c]; !ok {
 			s.Controls[c] = 0
 		}
@@ -88,6 +97,17 @@ func (s *Setup) Normalize() {
 
 // WhiteBalanceControls are the 2-point controls the guidance uses.
 var WhiteBalanceControls = []string{"Red Gain", "Green Gain", "Blue Gain", "Red Offset", "Green Offset", "Blue Offset"}
+
+// ColorControls are the color tuner (CMS) controls for one color.
+func ColorControls(color string) []string {
+	return []string{color + " Hue", color + " Saturation", color + " Brightness"}
+}
+
+// FineControls are the multi-point white balance controls for one gray level.
+func FineControls(level float64) []string {
+	l := " " + strconv.FormatFloat(level, 'f', -1, 64) + "%"
+	return []string{"Red" + l, "Green" + l, "Blue" + l}
+}
 
 // Eval is a reading turned into numbers.
 type Eval struct {
@@ -99,6 +119,13 @@ type Eval struct {
 	LumErrPct float64          `json:"lumErrPct"` // (Y - TargetY) / TargetY, percent
 	X         float64          `json:"x"`
 	Yc        float64          `json:"yc"` // chromaticity y
+
+	// Color patches only. DE is then the whole color error, including
+	// luminance, and Balance and CCT are not set.
+	TargetX  float64 `json:"targetX,omitempty"`
+	TargetYc float64 `json:"targetYc,omitempty"`
+	SatPct   float64 `json:"satPct,omitempty"` // CIELAB chroma against the target, percent
+	HueDeg   float64 `json:"hueDeg,omitempty"` // CIELAB hue angle against the target, degrees
 }
 
 // Reading is one meter reading in the session.
@@ -107,6 +134,7 @@ type Reading struct {
 	Phase string       `json:"phase"`
 	Cycle int          `json:"cycle"`
 	Level float64      `json:"level"`
+	Color string       `json:"color,omitempty"` // "" for gray steps
 	XYZ   colorsci.XYZ `json:"xyz"`
 	Raw   string       `json:"raw"`
 	Time  time.Time    `json:"time"`
@@ -146,25 +174,37 @@ type CycleSummary struct {
 
 // Session is one calibration of one input, picture mode and signal type.
 type Session struct {
-	ID          string             `json:"id"`
-	Created     time.Time          `json:"created"`
-	Updated     time.Time          `json:"updated"`
-	Setup       Setup              `json:"setup"`
-	Start       Snapshot           `json:"start"`
-	End         *Snapshot          `json:"end,omitempty"`
-	Controls    map[string]float64 `json:"controls"` // current values
-	Sensitivity map[string]float64 `json:"sensitivity"`
-	Learned     map[int]bool       `json:"learned"` // adjustment IDs already used for sensitivity
-	Phase       string             `json:"phase"`
-	Cycle       int                `json:"cycle"`
-	Noise       float64            `json:"noise"`
-	Stops       map[string]string  `json:"stops"` // "gain/1" -> reason
-	Cycles      []CycleSummary     `json:"cycles"`
-	Readings    []Reading          `json:"readings"`
-	Adjustments []Adjustment       `json:"adjustments"`
-	Notes       []string           `json:"notes"`
+	ID          string              `json:"id"`
+	Created     time.Time           `json:"created"`
+	Updated     time.Time           `json:"updated"`
+	Setup       Setup               `json:"setup"`
+	Start       Snapshot            `json:"start"`
+	End         *Snapshot           `json:"end,omitempty"`
+	Controls    map[string]float64  `json:"controls"` // current values
+	Sensitivity map[string]float64  `json:"sensitivity"`
+	Response    map[string]Response `json:"response,omitempty"` // learned effect of the color controls
+	Learned     map[int]bool        `json:"learned"`            // adjustment IDs already used for sensitivity
+	Phase       string              `json:"phase"`
+	Cycle       int                 `json:"cycle"`
+	FinePoints  int                 `json:"finePoints,omitempty"` // 10 or 20 while and after fine-tuning
+	FineRound   int                 `json:"fineRound,omitempty"`  // times fine-tuning was started
+	SweepFrom   int                 `json:"sweepFrom,omitempty"`  // readings up to this ID belong to an earlier final sweep
+	Noise       float64             `json:"noise"`
+	Stops       map[string]string   `json:"stops"` // "gain/1" -> reason
+	Cycles      []CycleSummary      `json:"cycles"`
+	Readings    []Reading           `json:"readings"`
+	Adjustments []Adjustment        `json:"adjustments"`
+	Notes       []string            `json:"notes"`
 
 	path string
+}
+
+// Response is what one click of a color control does to its color, in CIELAB
+// lightness, chroma and hue angle (degrees).
+type Response struct {
+	L float64 `json:"l"`
+	C float64 `json:"c"`
+	H float64 `json:"h"`
 }
 
 // New starts a session from a setup.
@@ -181,6 +221,7 @@ func New(setup Setup, dir string) *Session {
 		Setup:       setup,
 		Controls:    controls,
 		Sensitivity: map[string]float64{},
+		Response:    map[string]Response{},
 		Stops:       map[string]string{},
 		Cycle:       1,
 		Start:       Snapshot{Time: now, Preset: setup.Preset, Settings: copyS(setup.Settings), Controls: copyF(controls)},
@@ -203,7 +244,29 @@ func New(setup Setup, dir string) *Session {
 // Plan is the gray plan for this session.
 func (s *Session) Plan() []patterns.Patch { return patterns.Grayscale(s.Setup.Format, s.Setup.Step) }
 
-// Patch returns the plan's patch nearest a level.
+// ColorPlan is the color patches for this session, numbered after the gray
+// steps, or nil when colors aren't being calibrated.
+func (s *Session) ColorPlan() []patterns.Patch {
+	if !s.Setup.Color {
+		return nil
+	}
+	return patterns.Colors(s.Setup.Format, len(s.Plan())+1)
+}
+
+// FullPlan is every patch a sweep reads: the gray steps, then the colors.
+func (s *Session) FullPlan() []patterns.Patch { return append(s.Plan(), s.ColorPlan()...) }
+
+// ColorPatch returns the patch for a color.
+func (s *Session) ColorPatch(color string) (patterns.Patch, bool) {
+	for _, p := range s.ColorPlan() {
+		if p.Color == color {
+			return p, true
+		}
+	}
+	return patterns.Patch{}, false
+}
+
+// Patch returns the gray patch nearest a level.
 func (s *Session) Patch(level float64) patterns.Patch {
 	p, _ := patterns.Find(s.Plan(), level)
 	return p
@@ -330,6 +393,9 @@ func (s *Session) fillMaps() {
 	if s.Sensitivity == nil {
 		s.Sensitivity = map[string]float64{}
 	}
+	if s.Response == nil {
+		s.Response = map[string]Response{}
+	}
 	if s.Stops == nil {
 		s.Stops = map[string]string{}
 	}
@@ -361,7 +427,11 @@ func Latest(dir string) (*Session, error) {
 	}
 	var newest string
 	var newestTime time.Time
-	sort.Strings(files)
+	// Files can share a timestamp (Windows clocks are coarse); the later ID
+	// wins then, so compare without ".json" to put "x" before "x-2".
+	sort.Slice(files, func(i, j int) bool {
+		return strings.TrimSuffix(files[i], ".json") < strings.TrimSuffix(files[j], ".json")
+	})
 	for _, f := range files {
 		fi, err := os.Stat(f)
 		if err != nil {

@@ -30,8 +30,20 @@ type SimTV struct {
 	GainErr, OffsetErr [3]float64
 	// GainStep and OffsetStep are percent change per menu click.
 	GainStep, OffsetStep float64
-	Noise                float64 // relative noise, e.g. 0.002
-	rng                  *rand.Rand
+	// ColorErr is each color's built-in error, and ColorStep what one click of
+	// its Hue, Saturation and Brightness controls does. Hue turns the other
+	// way for some colors, and Saturation also shifts lightness a little, as
+	// on real TVs.
+	ColorErr  map[string]colorsci.LCh
+	ColorStep map[string][3]colorsci.LCh
+	// MaxChroma caps a color's CIELAB chroma: the edge of the panel's gamut.
+	MaxChroma map[string]float64
+	color     string // color on screen, "" for gray
+	rel       colorsci.XYZ
+	colorCtl  map[string][3]float64
+	point     map[int][3]float64 // multi-point clicks by gray level
+	Noise     float64            // relative noise, e.g. 0.002
+	rng       *rand.Rand
 }
 
 // NewSimTV returns a TV that is a little too blue in the highlights and a
@@ -47,18 +59,60 @@ func NewSimTV(hdr bool) *SimTV {
 		OffsetErr: [3]float64{-4, 7, 3},
 		GainStep:  0.8, OffsetStep: 1.6,
 		Noise: 0.002,
-		rng:   rand.New(rand.NewSource(1)),
+		ColorErr: map[string]colorsci.LCh{
+			"Red":     {L: 2, C: 7, H: 5},
+			"Green":   {L: -3, C: -8, H: -5},
+			"Blue":    {L: 2, C: 4, H: -5},
+			"Cyan":    {L: -1, C: -6, H: 6},
+			"Magenta": {L: 3, C: 6, H: -4},
+			"Yellow":  {L: 1, C: -7, H: 4},
+		},
+		ColorStep: map[string][3]colorsci.LCh{
+			"Red":     simColorStep(0.7),
+			"Green":   simColorStep(-0.6),
+			"Blue":    simColorStep(0.5),
+			"Cyan":    simColorStep(-0.8),
+			"Magenta": simColorStep(0.6),
+			"Yellow":  simColorStep(-0.5),
+		},
+		colorCtl: map[string][3]float64{},
+		point:    map[int][3]float64{},
+		rng:      rand.New(rand.NewSource(1)),
 	}
 }
 
-// Show sets the pattern on screen.
-func (t *SimTV) Show(signal float64) { t.mu.Lock(); t.Signal = signal; t.mu.Unlock() }
+func simColorStep(hue float64) [3]colorsci.LCh {
+	return [3]colorsci.LCh{{H: hue}, {C: 0.9, L: -0.15}, {L: 0.5}}
+}
+
+// Show puts a gray pattern on screen.
+func (t *SimTV) Show(signal float64) { t.ShowColor(signal, "", colorsci.XYZ{}) }
+
+// ShowColor puts a color pattern on screen: its signal level, name, and the
+// XYZ it stands for relative to white at that level.
+func (t *SimTV) ShowColor(signal float64, color string, rel colorsci.XYZ) {
+	t.mu.Lock()
+	t.Signal, t.color, t.rel = signal, color, rel
+	t.mu.Unlock()
+}
 
 // Adjust applies a logged menu change, such as ("Blue Gain", -2). Unknown
 // controls are ignored, as a real TV's other menus wouldn't change the sim.
 func (t *SimTV) Adjust(control string, delta float64) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if color, kind, ok := strings.Cut(control, " "); ok {
+		if _, known := t.ColorStep[color]; known {
+			for i, k := range []string{"Hue", "Saturation", "Brightness"} {
+				if kind == k {
+					v := t.colorCtl[color]
+					v[i] += delta
+					t.colorCtl[color] = v
+					return
+				}
+			}
+		}
+	}
 	c := strings.ToLower(control)
 	ch := -1
 	switch {
@@ -72,7 +126,12 @@ func (t *SimTV) Adjust(control string, delta float64) {
 	if ch < 0 {
 		return
 	}
-	if strings.Contains(c, "gain") {
+	var level int
+	if _, err := fmt.Sscanf(c[strings.Index(c, " ")+1:], "%d%%", &level); err == nil && strings.HasSuffix(c, "%") {
+		v := t.point[level]
+		v[ch] += delta
+		t.point[level] = v
+	} else if strings.Contains(c, "gain") {
 		t.Gain[ch] += delta
 	} else if strings.Contains(c, "offset") {
 		t.Offset[ch] += delta
@@ -100,11 +159,35 @@ func (t *SimTV) XYZ() colorsci.XYZ {
 		g := 1 + (t.GainErr[i]+t.Gain[i]*t.GainStep)/100*wGain
 		o := 1 + (t.OffsetErr[i]+t.Offset[i]*t.OffsetStep)/100*wOff
 		rgb[i] = Y * g * o
+		// Each multi-point control works around its own level and fades out
+		// 10 % away, so neighbors overlap.
+		for level, clicks := range t.point {
+			w := math.Max(0, 1-math.Abs(v*100-float64(level))/10)
+			rgb[i] *= 1 + clicks[i]*0.7/100*w
+		}
 	}
 	// Linear Rec.709 RGB to XYZ (D65).
 	x := 0.4123908*rgb[0] + 0.3575843*rgb[1] + 0.1804808*rgb[2]
 	y := 0.2126390*rgb[0] + 0.7151687*rgb[1] + 0.0721923*rgb[2]
 	z := 0.0193308*rgb[0] + 0.1191948*rgb[1] + 0.9505322*rgb[2]
+	if step, ok := t.ColorStep[t.color]; ok {
+		white := colorsci.D65(Y)
+		c := colorsci.ToLab(t.rel.Scale(Y), white).LCh()
+		e := t.ColorErr[t.color]
+		c.L, c.C, c.H = c.L+e.L, c.C+e.C, c.H+e.H
+		for i, clicks := range t.colorCtl[t.color] {
+			c.L += clicks * step[i].L
+			c.C += clicks * step[i].C
+			c.H += clicks * step[i].H
+		}
+		c.C = math.Max(c.C, 0)
+		if m := t.MaxChroma[t.color]; m > 0 {
+			c.C = math.Min(c.C, m)
+		}
+		out := colorsci.FromLab(c.Lab(), white)
+		// The white balance tint carries over to the colors.
+		x, y, z = out.X*x/white.X, out.Y*y/white.Y, math.Max(out.Z, 0)*z/white.Z
+	}
 	n := 1 + t.Noise*t.rng.NormFloat64()
 	nc := func() float64 { return 1 + t.Noise*0.5*t.rng.NormFloat64() }
 	return colorsci.XYZ{X: x * n * nc(), Y: y * n, Z: z * n * nc()}

@@ -1,6 +1,10 @@
 package session
 
-import "testing"
+import (
+	"os"
+	"testing"
+	"time"
+)
 
 func TestNewSessionsDontOverwrite(t *testing.T) {
 	dir := t.TempDir()
@@ -14,6 +18,12 @@ func TestNewSessionsDontOverwrite(t *testing.T) {
 	}
 	if a.Path() == b.Path() {
 		t.Fatalf("both sessions saved to %s", a.Path())
+	}
+	now := time.Now()
+	for _, x := range []*Session{a, b} { // a tie in file times, as on Windows
+		if err := os.Chtimes(x.Path(), now, now); err != nil {
+			t.Fatal(err)
+		}
 	}
 	latest, err := Latest(dir)
 	if err != nil || latest == nil || latest.ID != b.ID {

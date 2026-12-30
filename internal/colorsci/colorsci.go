@@ -158,6 +158,7 @@ type Gamut int
 const (
 	Rec709 Gamut = iota
 	Rec2020
+	P3D65 // RGBToXYZ only: HDR color patterns are P3 colors inside Rec.2020
 )
 
 // XYZ to linear RGB matrices (D65 white).
@@ -236,4 +237,77 @@ func BT1886(v, white, black float64) float64 {
 // display's black and white.
 func PowerGamma(v, gamma, white, black float64) float64 {
 	return black + (white-black)*math.Pow(math.Max(v, 0), gamma)
+}
+
+// FromLab is the inverse of ToLab.
+func FromLab(l Lab, white XYZ) XYZ {
+	inv := func(f float64) float64 {
+		const e = 216.0 / 24389.0
+		const k = 24389.0 / 27.0
+		if t := f * f * f; t > e {
+			return t
+		}
+		return (116*f - 16) / k
+	}
+	fy := (l.L + 16) / 116
+	return XYZ{X: white.X * inv(fy+l.A/500), Y: white.Y * inv(fy), Z: white.Z * inv(fy-l.B/200)}
+}
+
+// LCh is CIELAB in cylindrical form: lightness, chroma and hue angle in
+// degrees (0 to 360).
+type LCh struct{ L, C, H float64 }
+
+// LCh converts to cylindrical form.
+func (l Lab) LCh() LCh {
+	h := math.Atan2(l.B, l.A) * 180 / math.Pi
+	if h < 0 {
+		h += 360
+	}
+	return LCh{L: l.L, C: math.Hypot(l.A, l.B), H: h}
+}
+
+// Lab converts back from cylindrical form.
+func (c LCh) Lab() Lab {
+	r := c.H * math.Pi / 180
+	return Lab{L: c.L, A: c.C * math.Cos(r), B: c.C * math.Sin(r)}
+}
+
+// HueDiff is the signed angle from b to a in degrees, -180 to 180.
+func HueDiff(a, b float64) float64 {
+	d := math.Mod(a-b, 360)
+	if d > 180 {
+		d -= 360
+	} else if d <= -180 {
+		d += 360
+	}
+	return d
+}
+
+// rgbXYZ holds the XYZ of each full-drive primary, scaled so that R+G+B is
+// D65 white at Y = 1.
+var rgbXYZ = map[Gamut][3]XYZ{
+	Rec709:  {FromxyY(0.640, 0.330, 0.2126390), FromxyY(0.300, 0.600, 0.7151687), FromxyY(0.150, 0.060, 0.0721923)},
+	Rec2020: {FromxyY(0.708, 0.292, 0.2627002), FromxyY(0.170, 0.797, 0.6779981), FromxyY(0.131, 0.046, 0.0593017)},
+	P3D65:   {FromxyY(0.680, 0.320, 0.2289746), FromxyY(0.265, 0.690, 0.6917385), FromxyY(0.150, 0.060, 0.0792869)},
+}
+
+// RGBToXYZ converts linear RGB (1,1,1 = D65 white at Y = 1) to XYZ.
+func RGBToXYZ(rgb [3]float64, g Gamut) XYZ {
+	var out XYZ
+	for i, p := range rgbXYZ[g] {
+		out.X += rgb[i] * p.X
+		out.Y += rgb[i] * p.Y
+		out.Z += rgb[i] * p.Z
+	}
+	return out
+}
+
+// XYZToRGB converts XYZ to linear RGB. Only Rec709 and Rec2020 are supported.
+func XYZToRGB(c XYZ, g Gamut) [3]float64 {
+	m := toRGB[g]
+	var out [3]float64
+	for i := range out {
+		out[i] = m[i][0]*c.X + m[i][1]*c.Y + m[i][2]*c.Z
+	}
+	return out
 }
