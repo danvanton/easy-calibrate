@@ -157,7 +157,10 @@ func RawFrame(w, h int, area float64, y, cb, cr int) []byte {
 func x265Params(o Options) string {
 	common := []string{
 		"range=limited", "repeat-headers=1", "keyint=24", "min-keyint=24",
-		"scenecut=0", "aq-mode=0", "qp=1", "log-level=error",
+		"scenecut=0", "aq-mode=0", "log-level=error",
+		// Lossy encoding, even at the best quality, moves flat areas by a few
+		// code values with some x265 versions. Flat frames stay tiny anyway.
+		"lossless=1", "high-tier=0",
 	}
 	if o.Format == HDR10 {
 		// Mastering display: P3-D65 primaries, in units of 0.00002; luminance in 0.0001 nits.
@@ -251,6 +254,9 @@ func encodePatch(ctx context.Context, ff, tmp string, o Options, p Patch, out st
 		"-c:v", "libx265", "-preset", "ultrafast", "-profile:v", "main10", "-pix_fmt", "yuv420p10le",
 		"-x265-params", x265Params(o)}
 	args = append(args, colorTags(o.Format)...)
+	// x265 labels lossless streams "level 8.5" (no limits), which TV decoders
+	// may refuse. These are well inside what 5.1 allows for 4K, so say so.
+	args = append(args, "-bsf:v", "hevc_metadata=level=5.1")
 	args = append(args, "-tag:v", "hvc1", "-an", seg)
 	if err := run(ctx, ff, args...); err != nil {
 		return err
@@ -267,39 +273,31 @@ func encodePatch(ctx context.Context, ff, tmp string, o Options, p Patch, out st
 	return run(ctx, ff, args...)
 }
 
-// VerifyFile decodes the first frame and checks the window and background
-// code values, so a bad encoder build can't silently shift levels.
+// VerifyFile decodes the first two frames and checks every pixel against the
+// intended code values, so an encoder build can't silently shift levels.
 func VerifyFile(ctx context.Context, ff, path string, o Options, p Patch) error {
 	o.defaults()
 	cmd := exec.CommandContext(ctx, ff, "-hide_banner", "-loglevel", "error", "-i", path,
-		"-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-")
+		"-frames:v", "2", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("decode check failed: %v: %s", err, strings.TrimSpace(stderr.String()))
 	}
-	b := stdout.Bytes()
-	w, h := o.Width, o.Height
-	if len(b) < 2*(w*h+2*(w/2)*(h/2)) {
-		return fmt.Errorf("decode check: short frame (%d bytes)", len(b))
+	want := RawFrame(o.Width, o.Height, o.Window, p.Code10, p.Cb10, p.Cr10)
+	got := stdout.Bytes()
+	if len(got) != 2*len(want) {
+		return fmt.Errorf("decode check: got %d bytes, want two frames of %d", len(got), len(want))
 	}
-	at := func(x, y int) int { return int(binary.LittleEndian.Uint16(b[2*(y*w+x):])) }
-	if got := at(w/2, h/2); got != p.Code10 {
-		return fmt.Errorf("decode check: window is C%d, want C%d", got, p.Code10)
-	}
-	if o.Window < 1 {
-		if got := at(2, 2); got != 64 {
-			return fmt.Errorf("decode check: background is C%d, want C64", got)
+	for f := 0; f < 2; f++ {
+		frame := got[f*len(want) : (f+1)*len(want)]
+		if bytes.Equal(frame, want) {
+			continue
 		}
-	}
-	for i, want := range []int{p.Cb10, p.Cr10} {
-		plane := w*h + i*(w/2)*(h/2)
-		if got := int(binary.LittleEndian.Uint16(b[2*(plane+(h/4)*(w/2)+w/4):])); got != want {
-			return fmt.Errorf("decode check: %s is %d, want %d", [2]string{"Cb", "Cr"}[i], got, want)
-		}
-		if o.Window < 1 {
-			if got := int(binary.LittleEndian.Uint16(b[2*(plane+w/2+1):])); got != 512 {
-				return fmt.Errorf("decode check: background chroma is %d, want 512 (neutral)", got)
+		for i := 0; i < len(want); i += 2 {
+			g, w := binary.LittleEndian.Uint16(frame[i:]), binary.LittleEndian.Uint16(want[i:])
+			if g != w {
+				return fmt.Errorf("decode check: frame %d has code value %d where it should be %d", f+1, g, w)
 			}
 		}
 	}
