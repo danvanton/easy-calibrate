@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log"
 	"math"
@@ -31,6 +32,7 @@ type Config struct {
 	FFmpeg     string
 	Version    string
 	SimDelay   time.Duration // how long a demo reading takes (default 400 ms)
+	Quit       func()        // stops the app; no Quit button if nil
 }
 
 // Server holds the one active session and meter.
@@ -87,7 +89,9 @@ func (s *Server) advanceLocked() {
 // Handler returns the HTTP handler.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/hello", handleHello)
 	mux.HandleFunc("GET /api/state", s.handleState)
+	mux.HandleFunc("POST /api/quit", s.handleQuit)
 	mux.HandleFunc("POST /api/session", s.handleNewSession)
 	mux.HandleFunc("POST /api/session/close", s.handleCloseSession)
 	mux.HandleFunc("POST /api/read", s.handleRead)
@@ -95,6 +99,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/skip", s.handleSkip)
 	mux.HandleFunc("POST /api/fine", s.handleFine)
 	mux.HandleFunc("POST /api/meter/test", s.handleMeterTest)
+	mux.HandleFunc("POST /api/meter/driver", s.handleMeterDriver)
+	mux.HandleFunc("POST /api/meter/vendor-data", s.handleVendorData)
 	mux.HandleFunc("POST /api/patterns", s.handlePatterns)
 	mux.HandleFunc("POST /api/patterns/cancel", s.handlePatternsCancel)
 	mux.HandleFunc("GET /api/report", s.handleReport)
@@ -171,6 +177,52 @@ func decode(r *http.Request, v any) error {
 	return json.NewDecoder(r.Body).Decode(v)
 }
 
+// helloApp is how a second copy recognizes that the app is already running.
+const helloApp = "easy-calibrate"
+
+func handleHello(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, map[string]string{"app": helloApp})
+}
+
+// Running reports whether Easy Calibrate already answers at addr (host:port).
+func Running(addr string) bool {
+	// No proxy: this only ever asks this computer.
+	c := http.Client{Timeout: 2 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}}
+	resp, err := c.Get("http://" + addr + "/api/hello")
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	var v struct {
+		App string `json:"app"`
+	}
+	return json.NewDecoder(io.LimitReader(resp.Body, 1024)).Decode(&v) == nil && v.App == helloApp
+}
+
+// handleQuit stops the app. Everything is already saved after each step.
+func (s *Server) handleQuit(w http.ResponseWriter, r *http.Request) {
+	if !isLocal(r) || s.cfg.Quit == nil {
+		fail(w, http.StatusForbidden, errors.New("quit Easy Calibrate on the computer running it"))
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+	s.cfg.Quit()
+}
+
+// Close stops a pattern job in progress and lets go of the meter.
+func (s *Server) Close() {
+	s.mu.Lock()
+	m := s.m
+	s.m = nil
+	if s.job != nil && s.job.cancel != nil {
+		s.job.cancel()
+	}
+	s.mu.Unlock()
+	if m != nil {
+		_ = m.Close()
+	}
+}
+
 type stateResp struct {
 	Version    string            `json:"version"`
 	Session    *session.Session  `json:"session"`
@@ -179,6 +231,7 @@ type stateResp struct {
 	MeterError string            `json:"meterError,omitempty"`
 	Job        *patternJob       `json:"job"`
 	Local      bool              `json:"local"`
+	CanQuit    bool              `json:"canQuit"`
 	Tools      map[string]string `json:"tools"`
 	Defaults   map[string]any    `json:"defaults"`
 	StopText   map[string]string `json:"stopText"`
@@ -187,13 +240,16 @@ type stateResp struct {
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	resp := stateResp{Version: s.cfg.Version, Job: s.job, Local: isLocal(r), MeterError: s.meterOK,
+	resp := stateResp{Version: s.cfg.Version, Job: s.job, Local: isLocal(r), CanQuit: isLocal(r) && s.cfg.Quit != nil, MeterError: s.meterOK,
 		Tools: map[string]string{}, StopText: map[string]string{}}
 	if p, err := meter.FindSpotread(s.cfg.Spotread.Path); err == nil {
 		resp.Tools["spotread"] = p
 	}
 	if p, err := patterns.FindFFmpeg(s.cfg.FFmpeg); err == nil {
 		resp.Tools["ffmpeg"] = p
+	}
+	if p := meter.DriverInstaller(); p != "" {
+		resp.Tools["driver"] = p
 	}
 	home, _ := os.UserHomeDir()
 	resp.Defaults = map[string]any{
@@ -258,6 +314,44 @@ func (s *Server) openMeter(r *http.Request, req meterReq, format patterns.Format
 	}
 	m, err := meter.NewSpotread(cfg)
 	return m, nil, err
+}
+
+var errLocalOnly = errors.New("meter setup can only be done on the computer running Easy Calibrate")
+
+func (s *Server) handleMeterDriver(w http.ResponseWriter, r *http.Request) {
+	if !isLocal(r) {
+		fail(w, http.StatusForbidden, errLocalOnly)
+		return
+	}
+	if err := meter.InstallDriver(); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+func (s *Server) handleVendorData(w http.ResponseWriter, r *http.Request) {
+	if !isLocal(r) {
+		fail(w, http.StatusForbidden, errLocalOnly)
+		return
+	}
+	var req struct {
+		File string `json:"file"`
+		Path string `json:"path"` // spotread, if set in Setup
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	hint := s.cfg.Spotread.Path
+	if req.Path != "" {
+		hint = req.Path
+	}
+	if err := meter.InstallVendorData(r.Context(), hint, req.File); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	writeJSON(w, map[string]bool{"ok": true})
 }
 
 func (s *Server) handleNewSession(w http.ResponseWriter, r *http.Request) {

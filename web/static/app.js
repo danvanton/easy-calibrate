@@ -51,6 +51,7 @@ async function refresh() {
 
 function render() {
   $('version').textContent = 'Easy Calibrate ' + state.version;
+  $('quit').hidden = !state.canQuit;
   const s = state.session;
   $('setup').hidden = !!s;
   $('guided').hidden = !s;
@@ -65,6 +66,17 @@ function render() {
   }
   renderJob();
 }
+
+$('quit').addEventListener('click', async () => {
+  try {
+    await api('POST', '/api/quit');
+    clearTimeout(pollTimer);
+    document.querySelector('main').replaceChildren(el('div', { class: 'card' },
+      el('h2', { text: 'Easy Calibrate has quit' }),
+      el('p', { text: 'Your session is saved. Open the app again to carry on. You can close this page.' })));
+    $('quit').hidden = true;
+  } catch (e) { showError(e); }
+});
 
 // ---------- Setup ----------
 
@@ -91,16 +103,18 @@ function renderSetup() {
         f[n].placeholder = 'set this on the computer running Easy Calibrate';
       }
       $('make-patterns').disabled = true;
+      $('meter-setup').hidden = true; // only works on the computer itself
     }
     f.addEventListener('change', updateSetupVisibility);
     f.tv.addEventListener('input', updateTV);
     updateSetupVisibility();
     updateTV();
   }
+  $('driver-setup').hidden = !state.tools.driver;
   const sp = state.tools.spotread;
   $('spotread-found').textContent = sp
     ? 'Found ArgyllCMS spotread at ' + sp
-    : 'ArgyllCMS spotread was not found. Install ArgyllCMS from argyllcms.com, or set its path under Meter options.';
+    : 'ArgyllCMS, which reads the meter, was not found. The ready-made downloads include it. Otherwise install it from argyllcms.com, or set its path under Meter options.';
 }
 
 function updateSetupVisibility() {
@@ -240,6 +254,33 @@ $('test-meter').addEventListener('click', async () => {
   }
 });
 
+async function meterSetup(button, path, body, working, done) {
+  const out = $('setup-result');
+  showError(null);
+  out.textContent = working;
+  button.disabled = true;
+  try {
+    await api('POST', path, body);
+    out.textContent = done;
+  } catch (e) {
+    out.textContent = '';
+    showError(e);
+  } finally {
+    button.disabled = false;
+  }
+}
+
+$('install-driver').addEventListener('click', (ev) => meterSetup(ev.target, '/api/meter/driver', {},
+  'Windows is asking for permission. Its window may be behind this one.',
+  'The driver installer is open. When it finishes, unplug the meter, plug it back in, then press Test meter.'));
+
+$('vendor-data').addEventListener('click', (ev) => {
+  const f = $('setup-form');
+  meterSetup(ev.target, '/api/meter/vendor-data',
+    { file: f.vendorFile.value.trim().replace(/^"(.*)"$/, '$1'), path: f.spotreadPath.value.trim() },
+    'Looking for the display types…', 'Added. The display types are ready to use.');
+});
+
 $('make-patterns').addEventListener('click', async () => {
   const f = $('setup-form');
   showError(null);
@@ -262,7 +303,7 @@ function renderJob() {
   const j = state.job;
   const box = $('job');
   $('cancel-patterns').hidden = !(j && j.running);
-  if (!j) { box.textContent = state.tools.ffmpeg ? '' : 'ffmpeg (with libx265) is needed to make pattern files and was not found.'; return; }
+  if (!j) { box.textContent = state.tools.ffmpeg ? '' : 'ffmpeg, which makes the pattern files, was not found. The ready-made downloads include it. Otherwise install ffmpeg with libx265.'; return; }
   if (j.running) {
     box.textContent = `Making files… ${j.progress.done} of ${j.progress.total || '?'} ${j.progress.file ? '(' + j.progress.file + ')' : ''}`;
     schedulePoll(1500);

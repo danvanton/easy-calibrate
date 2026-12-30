@@ -1,0 +1,17 @@
+EASY CALIBRATE FOR MAC
+
+1. Drag Easy Calibrate to your Applications folder and open it.
+2. macOS may refuse the first time, because the app is not signed with an Apple
+   developer account yet. If you got it from
+   github.com/danvanton/easy-calibrate: open System Settings, Privacy &
+   Security, scroll down, and choose Open Anyway.
+3. The app opens in your browser. To stop, press Quit at the bottom of the
+   page. If you close the page, open Easy Calibrate again to get it back.
+
+Everything the app needs is inside it. There is nothing else to install.
+
+
+TO REMOVE THE APP
+
+Move it to the Trash. Your sessions are in
+Library/Application Support/easy-calibrate in your home folder.

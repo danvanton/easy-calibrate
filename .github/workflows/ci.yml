@@ -32,11 +32,97 @@ jobs:
         if: runner.os == 'Linux'
         run: GOOS=darwin GOARCH=arm64 go vet ./...
 
+  # Each download has the app, ffmpeg and ArgyllCMS in it: see packaging/.
+  # Debian 12 so the Linux programs also run on current Raspberry Pi OS.
+  package:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: windows-amd64, runner: ubuntu-latest }
+          - { target: linux-amd64, runner: ubuntu-latest }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    container: debian:12
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install build programs
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git unzip zip \
+            gcc g++ make cmake nasm pkg-config jam autotools-dev \
+            libx11-dev libxext-dev libxxf86vm-dev libxinerama-dev libxrandr-dev libxss-dev \
+            ${{ matrix.target == 'windows-amd64' && 'g++-mingw-w64-x86-64' || '' }}
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+          cache: false
+      - uses: actions/cache@v4
+        id: tools
+        with:
+          path: tools
+          key: tools-${{ matrix.target }}-${{ hashFiles('packaging/versions.env', 'packaging/fetch.sh', 'packaging/build-*.sh', 'packaging/get-argyll.sh') }}
+      - name: Build ffmpeg and get ArgyllCMS
+        if: steps.tools.outputs.cache-hit != 'true'
+        run: |
+          packaging/get-argyll.sh ${{ matrix.target }} tools
+          packaging/build-ffmpeg.sh ${{ matrix.target }} tools
+      - name: Package
+        run: |
+          git config --global --add safe.directory "$PWD"
+          version="${GITHUB_REF_NAME}"
+          [ "${GITHUB_REF_TYPE}" = "tag" ] || version="dev-${GITHUB_SHA::7}"
+          packaging/package.sh ${{ matrix.target }} "$version" tools dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: easy-calibrate-${{ matrix.target }}
+          path: |
+            dist/
+            !dist/*sources*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sources-${{ matrix.target }}
+          path: dist/*sources*
+
+  # The downloads, unpacked and run on a clean machine of the right kind.
+  try-package:
+    needs: package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: windows-amd64, runner: windows-latest }
+          - { target: linux-amd64, runner: ubuntu-latest }
+          - { target: linux-arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: easy-calibrate-${{ matrix.target }}
+          path: dist
+      - name: Unpack (Windows, as Explorer would)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Expand-Archive (Get-Item dist/easy-calibrate-*-windows-amd64.zip) unpacked
+      - name: Unpack
+        if: runner.os != 'Windows'
+        run: mkdir unpacked && tar -xzf dist/easy-calibrate-*.tar.gz -C unpacked
+      - run: packaging/smoke-test.sh unpacked/*/
+
   # GitHub often has no Mac free and fails the job after 15 minutes without
-  # running it. So Mac tests run on main and release tags, not on every pull
-  # request push, and don't hold up the builds.
-  test-mac:
-    if: github.event_name == 'push'
+  # running it. So the Mac tests and downloads run on main and release tags, not
+  # on every pull request push, and don't hold up the rest. Give a pull request
+  # the label "test-mac" to run them on its next push.
+  mac:
+    if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'test-mac')
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
@@ -46,32 +132,62 @@ jobs:
           cache: false
       - run: go vet ./...
       - run: go test ./...
-
-  build:
-    needs: test
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-go@v5
+      - uses: actions/cache@v4
+        id: tools
         with:
-          # Go 1.24+: older toolchains produce macOS binaries that newer macOS refuses (missing LC_UUID).
-          go-version: "1.24"
-          cache: false
-      - name: Cross-compile
+          path: tools
+          key: tools-darwin-${{ hashFiles('packaging/versions.env', 'packaging/fetch.sh', 'packaging/build-*.sh', 'packaging/get-argyll.sh') }}
+      - name: Build ffmpeg and get ArgyllCMS
+        if: steps.tools.outputs.cache-hit != 'true'
         run: |
-          set -e
+          for p in cmake nasm pkg-config; do command -v $p || brew install $p; done
+          for t in darwin-arm64 darwin-amd64; do
+            packaging/get-argyll.sh $t tools/$t
+            packaging/build-ffmpeg.sh $t tools/$t
+          done
+      - name: Package
+        run: |
           version="${GITHUB_REF_NAME}"
           [ "${GITHUB_REF_TYPE}" = "tag" ] || version="dev-${GITHUB_SHA::7}"
-          mkdir -p dist
-          for target in windows/amd64 windows/arm64 darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
-            os="${target%/*}"; arch="${target#*/}"
-            ext=""; [ "$os" = "windows" ] && ext=".exe"
-            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
-              -ldflags "-s -w -X main.version=${version}" \
-              -o "dist/easycal-${os}-${arch}${ext}" ./cmd/easycal
-          done
-          ls -la dist
+          for t in darwin-arm64 darwin-amd64; do packaging/package.sh $t "$version" tools/$t dist; done
+          mkdir unpacked && ditto -x -k dist/easy-calibrate-"$version"-darwin-arm64.zip unpacked
       - uses: actions/upload-artifact@v4
         with:
-          name: easycal-binaries
-          path: dist/
+          name: easy-calibrate-darwin
+          path: |
+            dist/
+            !dist/*sources*
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sources-darwin
+          path: dist/*sources*
+      - run: packaging/smoke-test.sh "unpacked/Easy Calibrate"
+      - name: Open the app the way Finder does, twice, then quit it
+        run: |
+          app="unpacked/Easy Calibrate/Easy Calibrate.app"
+          url=http://127.0.0.1:8642
+          open "$app"
+          for i in $(seq 40); do curl -fs $url/api/hello && break; sleep 0.5; done
+          curl -fsS $url/api/hello
+          sleep 2
+          open "$app"
+          sleep 3
+          grep "already running" ~/Library/Logs/"Easy Calibrate.log"
+          curl -fsS -X POST $url/api/quit
+
+  # A release tag makes a draft release with every download and its source.
+  # Nobody else sees it until it is published by hand on GitHub.
+  draft-release:
+    if: github.ref_type == 'tag'
+    needs: [try-package, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Easy Calibrate $GITHUB_REF_NAME" --generate-notes dist/*

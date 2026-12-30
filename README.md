@@ -8,19 +8,30 @@ Easy Calibrate makes the test patterns, reads your meter, and tells you which TV
 
 ## Try it
 
-You need:
+There is no public release yet. Until then, each build on the [Actions page](https://github.com/danvanton/easy-calibrate/actions/workflows/ci.yml?query=branch%3Amain) has ready-made downloads at the bottom of its page (GitHub asks you to sign in):
 
-- [Go](https://go.dev/dl/) 1.24 or newer, to build it (prebuilt downloads come later).
-- [ArgyllCMS](https://www.argyllcms.com/) for the meter (`spotread`).
-- [ffmpeg](https://ffmpeg.org/) with libx265, to make the pattern files.
+| Download | For |
+|---|---|
+| `easy-calibrate-windows-amd64` | Windows 10 and 11 |
+| `easy-calibrate-darwin` | Mac: `arm64` for Apple silicon, `amd64` for Intel |
+| `easy-calibrate-linux-amd64` | Linux on a PC |
+| `easy-calibrate-linux-arm64` | Raspberry Pi with a 64-bit system |
+
+Unpack it and follow `READ ME FIRST.txt`. ArgyllCMS (reads the meter) and ffmpeg (makes the pattern files) are inside, so there is nothing else to install. (Their source code is in the matching `sources-…` download.) On Windows, the app also sets up the driver a Spyder needs.
+
+The downloads aren't signed yet, so Windows and macOS warn before opening them the first time.
+
+No meter yet? Pick **Demo** in Setup to walk through a simulated TV.
+
+### Build it yourself
+
+You need [Go](https://go.dev/dl/) 1.24 or newer. A copy you build yourself uses the [ArgyllCMS](https://www.argyllcms.com/) and [ffmpeg](https://ffmpeg.org/) (with libx265) installed on your computer. [packaging](packaging/README.md) has the scripts that make the ready-made downloads.
 
 ```sh
 go build ./cmd/easycal
 ./easycal            # opens the app in your browser
 ./easycal -lan       # also reachable from a phone on your home network
 ```
-
-No meter yet? Pick **Demo** in Setup to walk through a simulated TV.
 
 Other commands:
 
@@ -49,7 +60,9 @@ internal/guide      step-by-step guidance and the stop rule
 internal/tvs        where settings are in each TV's menus
 internal/session    session records
 internal/server     HTTP API and report
+internal/tools      finds the programs that come with the downloads
 web/static          the browser UI
+packaging           makes the ready-made downloads
 docs/               milestone notes and the original design docs
 ```
 
@@ -59,7 +72,7 @@ The original design notes are in [docs/design](docs/design/README.md), with a li
 
 ## Third-party tools
 
-Easy Calibrate runs ArgyllCMS (AGPL) and ffmpeg/x265 (GPL) as separate programs. Their code is not included in this repository or linked into Easy Calibrate. Vendor calibration data, such as Datacolor's Spyder files, is never shipped; you extract it from the installer you already own.
+Easy Calibrate runs ArgyllCMS (AGPL) and ffmpeg/x265 (GPL) as separate programs. Their code is not included in this repository or linked into Easy Calibrate. The ready-made downloads include the programs with their licenses, and their exact source is offered next to each download. Vendor calibration data, such as Datacolor's Spyder files, is never shipped; you extract it from the installer you already own.
 
 Easy Calibrate isn't affiliated with or endorsed by any TV or meter maker. Brand names only say what it works with.
 
