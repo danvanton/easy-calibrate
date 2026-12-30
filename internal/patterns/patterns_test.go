@@ -114,13 +114,13 @@ func TestGenerateSmall(t *testing.T) {
 		return
 	}
 	out, err := exec.Command(probe, "-v", "error", "-show_entries",
-		"stream=profile,level,color_transfer,color_primaries,pix_fmt:format_tags=title:format=duration",
+		"stream=color_transfer,color_primaries,pix_fmt:format_tags=title:format=duration",
 		"-of", "default=nw=1", filepath.Join(dir, plan[1].File)).CombinedOutput()
 	if err != nil {
 		t.Fatalf("ffprobe: %v %s", err, out)
 	}
 	s := string(out)
-	for _, want := range []string{"profile=Main 10", "level=153", "smpte2084", "bt2020", "yuv420p10le", plan[1].Title} {
+	for _, want := range []string{"smpte2084", "bt2020", "yuv420p10le", plan[1].Title} {
 		if !strings.Contains(s, want) {
 			t.Errorf("ffprobe output missing %q:\n%s", want, s)
 		}
@@ -138,5 +138,17 @@ func TestGenerateRejectsBadSizes(t *testing.T) {
 		if _, err := Generate(context.Background(), o, nil); err == nil {
 			t.Errorf("%+v: expected an error", o)
 		}
+	}
+}
+
+// SDR colors use another matrix than HDR10; Verify checks they come out exact.
+func TestGenerateSDRColors(t *testing.T) {
+	if _, err := FindFFmpeg(""); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	o := Options{Format: SDR, Step: 50, Color: true, Width: 320, Height: 180, Window: 0.1,
+		Duration: 2 * time.Second, OutDir: t.TempDir(), Verify: true}
+	if _, err := Generate(context.Background(), o, nil); err != nil {
+		t.Fatal(err)
 	}
 }

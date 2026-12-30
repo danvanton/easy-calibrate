@@ -417,7 +417,11 @@ func Latest(dir string) (*Session, error) {
 	}
 	var newest string
 	var newestTime time.Time
-	sort.Strings(files)
+	// Files can share a timestamp (Windows clocks are coarse); the later ID
+	// wins then, so compare without ".json" to put "x" before "x-2".
+	sort.Slice(files, func(i, j int) bool {
+		return strings.TrimSuffix(files[i], ".json") < strings.TrimSuffix(files[j], ".json")
+	})
 	for _, f := range files {
 		fi, err := os.Stat(f)
 		if err != nil {

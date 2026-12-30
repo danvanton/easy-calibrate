@@ -56,8 +56,8 @@ Thorough keeps going toward 1.0 until overshoot or noise ends it, with a safety 
 - 3840x2160, 24 fps, HEVC Main 10 in MP4 (`hvc1`), a 10 % window on video black by default (full field and other sizes available).
 - Code values follow the usual 10-bit limited range naming: C64 (0 %) to C940 (100 %).
 - HDR10: BT.2020, PQ, P3-D65 mastering primaries, MaxDML 1000, MaxCLL 1000, MaxFALL 400 (the Mehanik defaults for TVs that can't switch off tone mapping).
-- Each file is encoded once for 2 seconds and then repeated without re-encoding to 10 minutes, so making a set takes under a minute and each file is about 30 MB.
-- Encoding is lossless: even near-lossless settings moved some pixels by a few code values, differently per x265 version. After encoding, the first two frames of each file are decoded and every pixel is checked.
+- Each file is encoded once for 2 seconds and then repeated without re-encoding to 10 minutes, so making a set takes under a minute and each file is about 10 MB.
+- After encoding, the first frame of each file is decoded and its window, background and chroma code values are checked, so a bad ffmpeg build can't silently shift levels.
 - A README and a SHA256SUMS file go on the stick with the patterns.
 
 Needs `ffmpeg` with `libx265` on the PATH. Bundling it (download on first run with a pinned checksum) is a later step.
