@@ -5,16 +5,18 @@ import (
 	"fmt"
 	"math/rand"
 	"net/http/httptest"
+	"os"
 	"testing"
 	"testing/fstest"
 	"time"
 
+	"github.com/danvanton/easy-calibrate/internal/meter"
 	"github.com/danvanton/easy-calibrate/internal/session"
 )
 
 // Random walks through whole sessions: whatever is pressed, in any order, the
-// app must keep answering and the saved session must load again. Saving is slow
-// on Windows, so only the first few walks do it.
+// app must keep answering and the saved session must load again. Only the first
+// few walks save to disk, to keep this quick.
 func TestRandomWalk(t *testing.T) {
 	for seed := int64(0); seed < 25; seed++ {
 		walk(t, seed)
@@ -27,7 +29,13 @@ func walk(t *testing.T, seed int64) {
 	if seed < 3 {
 		dir = t.TempDir()
 	}
-	cfg := Config{SessionDir: dir, SimDelay: time.Nanosecond}
+	// Any file that exists: otherwise every request searches the whole PATH for
+	// the tools, which takes minutes on Windows.
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{SessionDir: dir, SimDelay: time.Nanosecond, FFmpeg: self, Spotread: meter.SpotreadConfig{Path: self}}
 	srv := New(cfg, fstest.MapFS{})
 	h := srv.Handler()
 	var trace []string
