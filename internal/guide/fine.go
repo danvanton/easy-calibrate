@@ -80,7 +80,7 @@ func ChooseFine(s *session.Session, points int) error {
 	s.FineRound++
 	s.Cycle = s.FineRound
 	s.End = nil
-	s.SweepFrom = len(s.Readings) // the final sweep is measured again afterwards
+	s.SweepFrom = s.LastID() // the final sweep is measured again afterwards
 	s.Phase = FinePhase(fineLevels(s)[0])
 	return nil
 }

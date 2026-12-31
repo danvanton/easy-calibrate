@@ -346,6 +346,8 @@ function renderStep() {
   $('skip-all').textContent = whiteBalance ? 'Skip the rest of this white balance' : kind === 'fine' ? 'Stop fine-tuning' : 'Skip all remaining colors';
   $('skip-one').disabled = $('skip-all').disabled = busy;
 
+  renderRedo();
+
   // The fine-tuning question, asked after the basic grayscale and again with the report.
   $('fine-row').hidden = st.kind !== 'choose' && st.kind !== 'done';
   $('fine-none').hidden = st.kind !== 'choose';
@@ -438,6 +440,37 @@ async function skip(all) {
 $('skip-one').addEventListener('click', () => skip(false));
 $('skip-all').addEventListener('click', () => skip(true));
 
+const readingName = (r) => r.color ? `${r.color} ${r.level}%` : `${r.level}% gray`;
+
+// renderRedo offers to redo the newest reading, more loudly if it looks wrong.
+// Other readings that can be redone have a button in the log.
+function renderRedo() {
+  const id = (state.redo || [])[0];
+  const r = id && state.session.readings.find((x) => x.id === id);
+  $('redo-row').hidden = !r || !!r.warning;
+  $('warning').hidden = !r || !r.warning;
+  if (!r) return;
+  $('warning-text').textContent = r.warning || '';
+  for (const b of [$('redo'), $('warning-redo')]) {
+    b.textContent = `Redo the last reading (${readingName(r)})`;
+    b.disabled = busy;
+    b.dataset.id = id;
+  }
+}
+
+async function redo(ev) {
+  // The second click of a double-click would redo the reading before, too.
+  if (busy || ev.detail > 1) return;
+  showError(null);
+  try {
+    await api('POST', '/api/redo', { id: Number(ev.currentTarget.dataset.id) });
+  } catch (e) { showError(e); }
+  await refresh();
+  $('guided').scrollIntoView();
+}
+$('redo').addEventListener('click', redo);
+$('warning-redo').addEventListener('click', redo);
+
 async function fine(points) {
   if (busy) return;
   showError(null);
@@ -498,7 +531,13 @@ function renderLog() {
   const s = state.session;
   const items = [];
   for (const r of s.readings || []) {
-    items.push({ t: r.time, node: el('li', {}, el('b', { text: r.color ? `${r.color} ${r.level}%` : `${r.level}% gray` }), ` read in ${r.phase.replace(/^color:.*/, 'color').replace(/^fine:.*/, 'fine-tuning')}: error ${fmt(r.eval.de)}, ${fmt(r.xyz.Y, 2)} nits`) });
+    const li = el('li', {}, el('b', { text: readingName(r) }), ` read in ${r.phase.replace(/^color:.*/, 'color').replace(/^fine:.*/, 'fine-tuning')}: error ${fmt(r.eval.de)}, ${fmt(r.xyz.Y, 2)} nits`);
+    if ((state.redo || []).includes(r.id)) {
+      const b = el('button', { type: 'button', class: 'secondary small', 'data-id': r.id, 'aria-label': `Redo ${readingName(r)}`, text: 'Redo' });
+      b.addEventListener('click', redo);
+      li.append(b);
+    }
+    items.push({ t: r.time, node: li });
   }
   for (const a of s.adjustments || []) {
     items.push({ t: a.time, node: el('li', {}, el('b', { text: a.control }), ` ${a.before} → ${a.after}${a.suggested ? ' (as suggested)' : ''}`) });
@@ -512,7 +551,7 @@ function renderLog() {
 let reportFor = '';
 async function loadReport() {
   const s = state.session;
-  const key = s.id + ':' + s.readings.length;
+  const key = s.id + ':' + s.readings.map((r) => r.id).join();
   if (reportFor === key) return;
   reportFor = key;
   try {

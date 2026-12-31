@@ -50,6 +50,8 @@ Other commands:
 3. Follow the steps: play the file it names, press Read, change the setting it suggests, read again.
 4. It stops when the error is under the target (delta E 2000 under 3 by default), or when more tweaking isn't worth it, then shows a before and after report.
 
+Pressed Read while the TV was still on the wrong pattern? Press **Redo the last reading** and read again. It works at every step and undoes anything the app concluded from that reading. In the before and final measurements, you can also redo any single step from the log. The app asks when a reading looks like the previous pattern was still playing.
+
 Everything is saved after every step, so you can stop and resume.
 
 ## Repository layout

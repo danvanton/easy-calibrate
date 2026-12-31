@@ -215,3 +215,28 @@ func TestMeterSetupOnlyFromThisComputer(t *testing.T) {
 		}
 	}
 }
+
+func TestRedo(t *testing.T) {
+	dir := t.TempDir()
+	h := New(Config{SessionDir: dir, SimDelay: time.Millisecond}, fstest.MapFS{}).Handler()
+	if w := post(t, h, "/api/session", map[string]any{"setup": map[string]any{"format": "hdr10", "beforeSweep": true}, "meter": map[string]any{"kind": "sim"}}); w.Code != 200 {
+		t.Fatalf("new session: %d %s", w.Code, w.Body)
+	}
+	for i := 0; i < 3; i++ {
+		if w := post(t, h, "/api/read", nil); w.Code != 200 {
+			t.Fatalf("read: %d %s", w.Code, w.Body)
+		}
+	}
+	if w := post(t, h, "/api/redo", map[string]any{"id": 2}); w.Code != 200 {
+		t.Fatalf("redo: %d %s", w.Code, w.Body)
+	}
+	// Saved, so it holds after a restart too; and a repeated tap does nothing.
+	h = New(Config{SessionDir: dir, SimDelay: time.Millisecond}, fstest.MapFS{}).Handler()
+	if w := post(t, h, "/api/redo", map[string]any{"id": 2}); w.Code != http.StatusConflict {
+		t.Fatalf("second redo of the same reading: %d", w.Code)
+	}
+	st := state(t, h)
+	if st.Step.Patch.Level != 10 || len(st.Session.Readings) != 2 || len(st.Redo) != 2 {
+		t.Fatalf("after redo: %+v, %d readings, redo %v", st.Step, len(st.Session.Readings), st.Redo)
+	}
+}

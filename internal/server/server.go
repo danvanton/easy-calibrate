@@ -95,6 +95,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/session", s.handleNewSession)
 	mux.HandleFunc("POST /api/session/close", s.handleCloseSession)
 	mux.HandleFunc("POST /api/read", s.handleRead)
+	mux.HandleFunc("POST /api/redo", s.handleRedo)
 	mux.HandleFunc("POST /api/adjust", s.handleAdjust)
 	mux.HandleFunc("POST /api/skip", s.handleSkip)
 	mux.HandleFunc("POST /api/fine", s.handleFine)
@@ -235,6 +236,7 @@ type stateResp struct {
 	Tools      map[string]string `json:"tools"`
 	Defaults   map[string]any    `json:"defaults"`
 	StopText   map[string]string `json:"stopText"`
+	Redo       []int             `json:"redo"` // IDs of the readings that can be redone, newest first
 }
 
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
@@ -265,7 +267,8 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		st := guide.Next(view)
-		resp.Session, resp.Step = view, &st
+		resp.Session, resp.Step, resp.Redo = view, &st, guide.Redoable(view)
+		view.Undo = nil // only needed here
 		for k, v := range view.Stops {
 			resp.StopText[k] = guide.StopMessage(v)
 		}
@@ -494,10 +497,34 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 	}
 	saved := s.sess.AddReading(session.Reading{
 		Phase: phase, Cycle: cycle, Level: patch.Level, Color: patch.Color, XYZ: rd.XYZ, Raw: rd.Raw, Time: rd.Time,
-		Eval: guide.Evaluate(s.sess, patch, rd.XYZ),
+		Eval:    guide.Evaluate(s.sess, patch, rd.XYZ),
+		Warning: guide.PatternWarning(s.sess, patch, rd.XYZ),
 	})
 	s.advanceLocked()
 	writeJSON(w, saved)
+}
+
+// handleRedo discards a reading, so that it is the next step again.
+func (s *Server) handleRedo(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		ID int `json:"id"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sess == nil {
+		fail(w, http.StatusConflict, errors.New("no session"))
+		return
+	}
+	if err := guide.Redo(s.sess, req.ID); err != nil {
+		fail(w, http.StatusConflict, err)
+		return
+	}
+	s.advanceLocked()
+	writeJSON(w, map[string]bool{"ok": true})
 }
 
 func (s *Server) handleAdjust(w http.ResponseWriter, r *http.Request) {
