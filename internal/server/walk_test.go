@@ -1,0 +1,94 @@
+package server
+
+import (
+	"encoding/json"
+	"fmt"
+	"math/rand"
+	"net/http/httptest"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/danvanton/easy-calibrate/internal/session"
+)
+
+// Random walks through whole sessions: whatever is pressed, in any order, the
+// app must keep answering and the saved session must load again.
+func TestRandomWalk(t *testing.T) {
+	for seed := int64(0); seed < 25; seed++ {
+		walk(t, seed)
+	}
+}
+
+func walk(t *testing.T, seed int64) {
+	rng := rand.New(rand.NewSource(seed))
+	dir := t.TempDir()
+	cfg := Config{SessionDir: dir, SimDelay: time.Nanosecond}
+	srv := New(cfg, fstest.MapFS{})
+	h := srv.Handler()
+	var trace []string
+	defer func() {
+		if r := recover(); r != nil {
+			n := max(0, len(trace)-14)
+			t.Errorf("seed %d: panic: %v\n%v", seed, r, trace[n:])
+		}
+	}()
+	do := func(path string, body any) int {
+		b, _ := json.Marshal(body)
+		trace = append(trace, fmt.Sprintf("%s %s", path, b))
+		return post(t, h, path, body).Code
+	}
+	format := []string{"hdr10", "sdr"}[rng.Intn(2)]
+	do("/api/session", map[string]any{"setup": map[string]any{"tv": "Hisense 55U8H", "format": format, "brightness": rng.Intn(4) > 0,
+		"beforeSweep": rng.Intn(3) == 0, "color": rng.Intn(3) == 0}, "meter": map[string]any{"kind": "sim"}})
+	// Clips, and Setup left Brightness and Contrast empty.
+	srv.simTV.Contrast += float64(rng.Intn(25))
+	srv.simTV.Ceil[0] = []float64{0, srv.simTV.Peak * 0.5}[rng.Intn(2)]
+	if rng.Intn(2) == 0 {
+		delete(srv.sess.Controls, session.Brightness)
+		delete(srv.sess.Controls, session.Contrast)
+	}
+	free := []string{"Brightness", "Contrast", "Backlight", "Red Gain", "Blue Offset", "Red 90%"}
+	for i := 0; i < 220; i++ {
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1/api/state", nil))
+		var st stateResp
+		if err := json.Unmarshal(w.Body.Bytes(), &st); err != nil {
+			t.Errorf("seed %d: state: %v %v", seed, err, trace[max(0, len(trace)-8):])
+			return
+		}
+		switch x := rng.Float64(); {
+		case x < 0.07 && len(st.Redo) > 0:
+			do("/api/redo", map[string]any{"id": st.Redo[rng.Intn(len(st.Redo))]})
+			continue
+		case x < 0.11:
+			do("/api/adjust", map[string]any{"control": free[rng.Intn(len(free))], "value": 30 + rng.Intn(20), "correction": rng.Intn(2) == 0})
+			continue
+		case x < 0.12:
+			do("/api/skip", map[string]any{"phase": st.Step.Phase, "all": rng.Intn(2) == 0})
+			continue
+		case x < 0.13:
+			h = New(cfg, fstest.MapFS{}).Handler()
+			if st.Step.Kind == "done" {
+				return
+			}
+			continue
+		}
+		switch st.Step.Kind {
+		case "read":
+			do("/api/read", nil)
+		case "adjust":
+			var cs []change
+			for _, c := range st.Step.Changes {
+				cs = append(cs, change{c.Control, c.To})
+			}
+			do("/api/adjust", map[string]any{"changes": cs})
+		case "enter":
+			do("/api/adjust", map[string]any{"changes": []change{{st.Step.Controls[0], 50}}, "correction": true})
+		case "choose":
+			do("/api/fine", map[string]any{"points": []int{0, 10}[rng.Intn(2)]})
+		case "done":
+			return
+		}
+	}
+}

@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -163,6 +165,7 @@ type Adjustment struct {
 	ReadingAfter  int       `json:"readingAfter"`       // filled in by the next reading
 	Suggested     bool      `json:"suggested"`          // matched the app's suggestion
 	Recorded      *float64  `json:"recorded,omitempty"` // the value first entered, if it was corrected later
+	New           bool      `json:"new,omitempty"`      // the value before wasn't known, so Before means nothing
 	Time          time.Time `json:"time"`
 }
 
@@ -332,16 +335,37 @@ func (s *Session) LastID() int {
 	return id
 }
 
+// ControlName is the name a control is kept under. Names can be typed by hand,
+// and "brightness" is the same control as "Brightness".
+func (s *Session) ControlName(name string) string {
+	name = strings.TrimSpace(name)
+	for _, c := range []string{Brightness, Contrast} {
+		if strings.EqualFold(c, name) {
+			return c
+		}
+	}
+	if _, ok := s.Controls[name]; ok {
+		return name
+	}
+	for _, c := range slices.Sorted(maps.Keys(s.Controls)) {
+		if strings.EqualFold(c, name) {
+			return c
+		}
+	}
+	return name
+}
+
 // AddAdjustment logs a menu change and updates the current values.
 func (s *Session) AddAdjustment(control string, after float64, suggested bool) (Adjustment, error) {
-	control = strings.TrimSpace(control)
+	control = s.ControlName(control)
 	if control == "" {
 		return Adjustment{}, errors.New("control name is empty")
 	}
-	before := s.Controls[control]
+	before, had := s.Controls[control]
 	a := Adjustment{
 		ID: len(s.Adjustments) + 1, Phase: s.Phase, Cycle: s.Cycle, Control: control,
 		Before: before, After: after, Suggested: suggested, Time: time.Now(),
+		New: !had && (control == Brightness || control == Contrast), // the others are taken to start at 0
 	}
 	if last := s.LastReading(s.Phase, s.Cycle); last != nil {
 		a.ReadingBefore = last.ID
@@ -356,7 +380,7 @@ func (s *Session) AddAdjustment(control string, after float64, suggested bool) (
 // instead the entry that was wrong is fixed, which is the control's last
 // change, or its starting value if it wasn't changed yet.
 func (s *Session) Correct(control string, value float64) error {
-	control = strings.TrimSpace(control)
+	control = s.ControlName(control)
 	if control == "" {
 		return errors.New("control name is empty")
 	}
@@ -383,6 +407,12 @@ func (s *Session) Correct(control string, value float64) error {
 			delete(s.Sensitivity, SensName(control))
 			delete(s.Response, control)
 		}
+		for _, u := range s.Undo { // a redo mustn't bring it back
+			if u.Learned[a.ID] {
+				delete(u.Sensitivity, SensName(control))
+				delete(u.Response, control)
+			}
+		}
 	} else {
 		if s.Start.Controls == nil {
 			s.Start.Controls = map[string]float64{}
@@ -390,6 +420,12 @@ func (s *Session) Correct(control string, value float64) error {
 		s.Start.Controls[control] = value
 	}
 	delete(s.Limits, control) // they were in terms of the old numbers
+	for _, u := range s.Undo {
+		delete(u.Limits, control)
+	}
+	if s.End != nil && had && s.End.Controls[control] == old {
+		s.End.Controls[control] = value // the final sweep measured this value
+	}
 	for _, c := range s.Cycles {
 		if c.Cycle >= since && had && c.Controls[control] == old {
 			c.Controls[control] = value
