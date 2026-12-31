@@ -1,31 +1,20 @@
 package meter
 
 import (
+	"errors"
 	"fmt"
-	"syscall"
-	"unsafe"
+
+	"github.com/danvanton/easy-calibrate/internal/winshell"
 )
 
-// runElevated opens a program through the Windows shell, which shows the
-// permission prompt. A plain exec can't start a program that needs one.
+// runElevated opens a program that needs the Windows permission prompt.
 func runElevated(path string) error {
-	verb, err := syscall.UTF16PtrFromString("runas")
+	err := winshell.OpenElevated(path)
+	if errors.Is(err, winshell.ErrAccessDenied) {
+		return errors.New("the driver was not installed: Windows permission was not given")
+	}
 	if err != nil {
-		return err
+		return fmt.Errorf("could not open the driver installer (%w)", err)
 	}
-	file, err := syscall.UTF16PtrFromString(path)
-	if err != nil {
-		return err
-	}
-	const showNormal = 1
-	r, _, _ := syscall.NewLazyDLL("shell32.dll").NewProc("ShellExecuteW").Call(0,
-		uintptr(unsafe.Pointer(verb)), uintptr(unsafe.Pointer(file)), 0, 0, showNormal)
-	switch {
-	case r > 32: // ShellExecute's documented success range
-		return nil
-	case r == 5: // SE_ERR_ACCESSDENIED
-		return fmt.Errorf("the driver was not installed: Windows permission was not given")
-	default:
-		return fmt.Errorf("could not open the driver installer (Windows error %d)", r)
-	}
+	return nil
 }

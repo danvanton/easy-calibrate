@@ -14,13 +14,27 @@ out=$(cd "$4" && pwd)
 here=$(cd "$(dirname "$0")" && pwd)
 . "$here/versions.env"
 work=$(mktemp -d)
-trap 'rm -rf "${work:?}"' EXIT
+syso=$here/../cmd/easycal/details_windows_amd64.syso
+trap 'rm -rf "${work:?}"; rm -f "$syso"' EXIT
 base=easy-calibrate-$version-$target
 sources=easy-calibrate-sources-$version-$target.zip
 
 for f in "$out/$base.zip" "$out/$base.tar.gz" "$out/$sources"; do
   [ ! -e "$f" ] || { echo "$f already exists" >&2; exit 1; }
 done
+
+# Apple and Windows want plain numbers; the full version is in the app.
+number=$(printf '%s' "${version#v}" | grep -oE '^[0-9]+(\.[0-9]+){0,2}' || echo 0.0.0)
+
+# Says in the .exe itself what it is and who made it (Properties, Details).
+# Go picks up a .syso file next to main.go, and git ignores it.
+windows_details() {
+  local n
+  IFS=. read -r -a n <<<"$number"
+  x86_64-w64-mingw32-windres --codepage=65001 -O coff \
+    -D "VERSION_NUMBERS=${n[0]},${n[1]:-0},${n[2]:-0},0" -D "VERSION_TEXT=\\\"$version\\\"" \
+    -I "$here/files" "$here/files/windows.rc" "$syso"
+}
 
 build() { # output file
   (cd "$here/.." && CGO_ENABLED=0 GOOS=${target%-*} GOARCH=${target#*-} go build -trimpath \
@@ -57,6 +71,7 @@ case $target in
   windows-*)
     dir=$work/EasyCalibrate
     mkdir "$dir"
+    windows_details
     build "$dir/EasyCalibrate.exe"
     put_tools "$dir/tools" ffmpeg.exe
     put_licenses "$dir/licenses"
@@ -71,8 +86,6 @@ case $target in
     build "$app/Contents/MacOS/easycal"
     put_tools "$app/Contents/Resources/tools" ffmpeg
     put_licenses "$app/Contents/Resources/licenses"
-    # Apple wants plain numbers here; the full version is in the app.
-    number=$(printf '%s' "${version#v}" | grep -oE '^[0-9]+(\.[0-9]+){0,2}' || echo 0.0.0)
     sed "s/@NUMBER@/$number/" "$here/files/Info.plist" >"$app/Contents/Info.plist"
     cp "$here/files/README-mac.txt" "$dir/READ ME FIRST.txt"
     cp -R "$app/Contents/Resources/licenses" "$dir/licenses"
