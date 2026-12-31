@@ -200,6 +200,9 @@ func Next(s *session.Session) Step {
 		st, advanced := next(s)
 		if !advanced {
 			st.Where = where(s, st)
+			if st.Kind == "read" && s.Redoing == st.Phase {
+				st.Message = redoMessage(s, st.Patch)
+			}
 			return st
 		}
 	}

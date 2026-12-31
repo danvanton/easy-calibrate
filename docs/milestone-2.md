@@ -75,3 +75,14 @@ The 2-point grayscale tunes one bright and one dark patch, so steps in between o
 ## Not in this milestone
 
 Saturation steps and a ColorChecker-style set, peak brightness and clipping, and delta E ITP. Per-TV menu paths were added afterwards: see [menu directions per TV](tv-profiles.md).
+
+## Redoing a reading
+
+Added after the first session on a real TV, where Read was pressed before the next pattern was playing.
+
+- The app keeps the state of the guidance before each of the last 40 readings. Redo goes back to it, so stop decisions and learned click effects from the bad reading are gone. Redoing repeatedly goes further back.
+- Menu changes entered after the bad reading are kept, since the TV still has them. They count as changes made before the new reading.
+- Steps of a sweep don't build on each other, so any of them can be redone alone while that sweep is the newest thing measured, including from the report.
+- Discarded readings stay in the session file under `discarded`.
+- Sessions started in v0.1.0 have no saved states, so in those only sweep readings can be redone until new readings are made.
+- The "was the TV still playing…" question compares a reading with the one before it. It doesn't ask when the two patterns can look the same: near black (5 % and below), and above an HDR TV's peak. Until the peak has been measured it assumes 250 nits, so in the first HDR10 sweep it can't notice a missed change above 60 %.

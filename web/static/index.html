@@ -139,6 +139,10 @@ Light sensor: Off</textarea></label>
 
   <!-- Guided session -->
   <section id="guided" hidden>
+    <div class="card notice" id="warning" role="alert" hidden>
+      <p id="warning-text"></p>
+      <button type="button" id="warning-redo" class="primary"></button>
+    </div>
     <div class="card step">
       <div class="step-head">
         <h2 id="step-title"></h2>
@@ -167,6 +171,10 @@ Light sensor: Off</textarea></label>
 
       <div id="read-row" hidden>
         <button id="read" class="primary big">Read</button>
+      </div>
+      <div id="redo-row" class="adjust-row" hidden>
+        <button type="button" id="redo" class="secondary"></button>
+        <span class="hint">Wrong pattern playing, or the meter moved?</span>
       </div>
       <div id="skip-row" class="adjust-row" hidden>
         <button type="button" id="skip-one" class="secondary"></button>

@@ -139,6 +139,8 @@ type Reading struct {
 	Raw   string       `json:"raw"`
 	Time  time.Time    `json:"time"`
 	Eval  Eval         `json:"eval"`
+	// Warning says why the reading looks wrong, if it does.
+	Warning string `json:"warning,omitempty"`
 }
 
 // Adjustment is one menu change, tied to the readings around it.
@@ -195,6 +197,9 @@ type Session struct {
 	Readings    []Reading           `json:"readings"`
 	Adjustments []Adjustment        `json:"adjustments"`
 	Notes       []string            `json:"notes"`
+	Undo        []UndoPoint         `json:"undo,omitempty"`      // state before each of the newest readings
+	Discarded   []Reading           `json:"discarded,omitempty"` // readings that were redone
+	Redoing     string              `json:"redoing,omitempty"`   // phase of a reading being redone
 
 	path string
 }
@@ -272,9 +277,10 @@ func (s *Session) Patch(level float64) patterns.Patch {
 	return p
 }
 
-// AddReading stores a reading and links it to a pending adjustment.
+// AddReading stores a reading, with the state before it so that it can be
+// redone, and links it to a pending adjustment.
 func (s *Session) AddReading(r Reading) Reading {
-	r.ID = len(s.Readings) + 1
+	r.ID = s.LastID() + 1
 	if r.Phase == "" {
 		r.Phase = s.Phase
 	}
@@ -287,8 +293,25 @@ func (s *Session) AddReading(r Reading) Reading {
 			a.ReadingAfter = r.ID
 		}
 	}
+	s.Undo = append(s.Undo, s.MarkUndo(r.ID))
+	if n := len(s.Undo) - maxUndo; n > 0 {
+		s.Undo = append([]UndoPoint(nil), s.Undo[n:]...)
+	}
+	s.Redoing = ""
 	s.Readings = append(s.Readings, r)
 	return r
+}
+
+// LastID is the highest reading ID used so far, 0 if none. IDs of discarded
+// readings aren't used again.
+func (s *Session) LastID() int {
+	id := 0
+	for _, rs := range [][]Reading{s.Readings, s.Discarded} {
+		for _, r := range rs {
+			id = max(id, r.ID)
+		}
+	}
+	return id
 }
 
 // AddAdjustment logs a menu change and updates the current values.
@@ -345,10 +368,12 @@ func (s *Session) PhaseAdjustments(phase string, cycle int) []Adjustment {
 
 // Reading returns a reading by ID.
 func (s *Session) Reading(id int) *Reading {
-	if id <= 0 || id > len(s.Readings) {
-		return nil
+	for i := range s.Readings {
+		if s.Readings[i].ID == id {
+			return &s.Readings[i]
+		}
 	}
-	return &s.Readings[id-1]
+	return nil
 }
 
 // Save writes the session to its file, atomically.
