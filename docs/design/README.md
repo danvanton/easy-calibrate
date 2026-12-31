@@ -14,6 +14,7 @@ The notes below win where the design docs say otherwise.
 - **Stack (P5, P6):** Go controller plus a web UI usable from a phone.
 - **Guidance or charts first (O4):** step-by-step guidance first. Pass threshold delta E 2000 under 3 for now (1.0 as a strict option), plus a diminishing-returns stop rule with Quick and Thorough levels.
 - **Bundled tools (D4, P7):** ArgyllCMS and a small ffmpeg ship inside each download, instead of being fetched on first run, so the app works offline and its source is offered next to it.
+- **License (part of O5):** free and open source under the GNU AGPL, version 3 or later. People who share a changed version, or let others use one over a network, have to offer its source. Donations are still open.
 - **Meter:** a real meter is required (no phone-camera mode). First meter: Datacolor Spyder5.
 
 ## What is built

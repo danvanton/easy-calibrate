@@ -17,7 +17,12 @@ which is offered for free in the same place as this download:
   https://github.com/danvanton/easy-calibrate/releases
 You may use, change and share these programs under their licenses.
 
-Easy Calibrate itself is written in Go and contains the Go runtime (Go.txt).
+EASY CALIBRATE ITSELF
+
+Copyright (C) 2026 danvanton. Free software under the GNU AGPL, version 3 or
+later (Easy-Calibrate-AGPLv3.txt), with no warranty. Its source is in the same
+file as above, and at https://github.com/danvanton/easy-calibrate
+It is written in Go and contains the Go runtime (Go.txt).
 
 Datacolor's calibration data is not included. Easy Calibrate isn't affiliated
 with or endorsed by any TV or meter maker.

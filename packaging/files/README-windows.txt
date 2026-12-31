@@ -33,3 +33,10 @@ Center) are known to get in the way of meters. Close them if readings fail.
 TO REMOVE THE APP
 
 Delete this folder. Your sessions are in %AppData%\easy-calibrate.
+
+
+LICENSE
+
+Easy Calibrate is free software under the GNU AGPL, version 3 or later, and
+comes with no warranty. The licenses folder has the full text, and says where
+to get the source code.

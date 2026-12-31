@@ -35,6 +35,7 @@ put_licenses() { # folder
   local driver= text
   mkdir -p "$1"
   cp "$tools"/licenses/* "$1/"
+  cp "$here/../LICENSE" "$1/Easy-Calibrate-AGPLv3.txt"
   cp "$(go env GOROOT)/LICENSE" "$1/Go.txt"
   if [ "$target" = windows-amd64 ]; then
     driver="
@@ -95,9 +96,11 @@ case $target in
   *) echo "unknown target $target" >&2; exit 2 ;;
 esac
 
-# The licenses ask for the exact source next to the programs, build scripts included.
-mkdir "$work/src"
+# The licenses ask for the exact source next to the programs, build scripts
+# included. The app's own files are the ones git knows, as they are now.
+mkdir -p "$work/src/easy-calibrate"
 cp "$tools"/sources/* "$work/src/"
-cp -R "$here" "$work/src/packaging"
+(cd "$here/.." && git ls-files -z >"$work/files" && tar --null -T "$work/files" -cf "$work/app.tar")
+tar -xf "$work/app.tar" -C "$work/src/easy-calibrate"
 (cd "$work/src" && zip -qr "$out/$sources" .)
 ls -lh "$out"

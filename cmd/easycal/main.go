@@ -44,6 +44,8 @@ func main() {
 			os.Exit(cmdRead(os.Args[2:]))
 		case "version", "--version", "-version":
 			fmt.Println("easycal", version)
+			fmt.Println("Copyright (C) 2026 danvanton. Free software under the GNU AGPL, version 3 or later, with no warranty.")
+			fmt.Println("Source code: https://github.com/danvanton/easy-calibrate")
 			return
 		case "serve":
 			os.Args = append(os.Args[:1], os.Args[2:]...)

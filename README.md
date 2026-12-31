@@ -78,4 +78,8 @@ Easy Calibrate isn't affiliated with or endorsed by any TV or meter maker. Brand
 
 ## License
 
-Not chosen yet.
+Copyright (C) 2026 danvanton
+
+Easy Calibrate is free software: you can redistribute it and/or modify it under the terms of the GNU Affero General Public License as published by the Free Software Foundation, either version 3 of the License, or (at your option) any later version. It comes with no warranty. The full text is in [LICENSE](LICENSE).
+
+In short: use it, change it and share it. If you share a changed version, or let other people use one over a network, you have to offer them its source code under the same license.
