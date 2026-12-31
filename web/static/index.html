@@ -11,15 +11,20 @@
 <header>
   <h1>Easy Calibrate</h1>
   <span id="badge" class="badge"></span>
+  <a id="profiles-link" href="#profiles">Saved profiles</a>
 </header>
 
 <main>
   <div id="error" class="error" hidden></div>
 
+  <!-- Saved profiles: the list, one profile, or its form (see profiles.js) -->
+  <section id="profiles" hidden></section>
+
   <!-- Setup: shown when there is no session -->
   <section id="setup" hidden>
     <p class="lead">Calibrate your TV's grayscale and colors one step at a time. Answer a few questions, make the pattern files for a USB stick, then follow the steps.</p>
 
+    <div id="setup-profile" hidden></div>
     <form id="setup-form" autocomplete="off">
       <fieldset>
         <legend>1. Your TV</legend>
@@ -162,6 +167,8 @@ Light sensor: Off</textarea></label>
         <p class="hint" id="eval-detail"></p>
       </div>
 
+      <p id="try-result" class="try-result" role="status" hidden></p>
+
       <div id="suggestion" hidden>
         <div class="suggest" id="suggest-text"></div>
         <p class="hint" id="suggest-why"></p>
@@ -198,6 +205,22 @@ Light sensor: Off</textarea></label>
       </details>
     </div>
 
+    <div class="card" id="graphs" hidden>
+      <div id="tries">
+        <h3 id="tries-title"></h3>
+        <div id="tries-plots"></div>
+        <details><summary>Show the numbers</summary><div id="tries-numbers" class="scroll"></div></details>
+      </div>
+      <details id="steps-graph">
+        <summary id="steps-title"></summary>
+        <div id="steps-plots" class="plots"></div>
+        <p id="steps-note" class="hint"></p>
+        <details><summary>Show the numbers</summary><div id="steps-numbers" class="scroll"></div></details>
+      </details>
+    </div>
+
+    <div id="save-profile" class="card" hidden></div>
+
     <div id="report" hidden></div>
 
     <div class="card">
@@ -223,6 +246,8 @@ Light sensor: Off</textarea></label>
   Free software under the GNU AGPL, with no warranty: <a href="https://github.com/danvanton/easy-calibrate" target="_blank" rel="noopener">source code and license</a>.
   <button type="button" id="quit" class="secondary small" hidden>Quit</button>
 </footer>
+<script src="graphs.js"></script>
+<script src="profiles.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

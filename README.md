@@ -52,6 +52,10 @@ Other commands:
 
 Pressed Read while the TV was still on the wrong pattern? Press **Redo the last reading** and read again. It works at every step and undoes anything the app concluded from that reading. In the before and final measurements, you can also redo any single step from the log. The app asks when a reading looks like the previous pattern was still playing.
 
+While you measure, graphs show the red, green and blue balance and the brightness of every gray step against the target. While you adjust, they show the last few readings, and whether the last change helped.
+
+When you're done, save the settings as a profile. It keeps every value with the before and after results, so you can look them up, print them, correct them by hand, or start the next calibration from them. Profiles are in a `profiles` folder inside the sessions folder.
+
 Everything is saved after every step, so you can stop and resume.
 
 ## Repository layout
