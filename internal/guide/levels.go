@@ -72,14 +72,16 @@ func enterStep(s *session.Session, title, control string) Step {
 		Message: fmt.Sprintf("What does the TV's %s setting say now? Enter it here without changing it, so the app can count from there.", control)}
 }
 
-// valueAt is what a control was set to when a reading of this phase was taken.
-func valueAt(s *session.Session, control string, r session.Reading) float64 {
+// valueAt is what a control was set to when a reading of this phase was taken,
+// and whether that is known.
+func valueAt(s *session.Session, control string, r session.Reading) (float64, bool) {
 	for _, a := range s.PhaseAdjustments(r.Phase, r.Cycle) {
 		if a.Control == control && a.ReadingBefore >= r.ID {
-			return a.Before
+			return a.Before, !a.New
 		}
 	}
-	return s.Controls[control]
+	v, ok := s.Controls[control]
+	return v, ok
 }
 
 func logNits(y float64) float64 { return math.Log(math.Max(y, floorNits)) }
@@ -112,11 +114,12 @@ func brightnessStep(s *session.Session) (Step, bool) {
 		if s.Stops[stopKey(s)] != StopSkipped && len(rs) > 0 {
 			b := rs[len(rs)-1]
 			for _, r := range rs {
-				if math.Abs(off(r)) < math.Abs(off(b))-0.02 {
+				if _, known := valueAt(s, session.Brightness, r); known && math.Abs(off(r)) < math.Abs(off(b))-0.02 {
 					b = r
 				}
 			}
-			if from, to := s.Controls[session.Brightness], valueAt(s, session.Brightness, b); from != to {
+			from := s.Controls[session.Brightness]
+			if to, known := valueAt(s, session.Brightness, b); known && from != to {
 				step.Kind, step.Title = "adjust", "Set the best Brightness"
 				step.Message = "Go back to the value that measured closest."
 				step.Changes = []Suggestion{newSuggestion(session.Brightness, from, to, fmt.Sprintf("It measured %s nits there, and the target is %s.", nits(b.XYZ.Y), nits(target)))}
@@ -141,8 +144,9 @@ func brightnessStep(s *session.Session) (Step, bool) {
 	perClick, most, tried := defaultBrightLog, brightProbe, false
 	nearest := math.Inf(1)
 	for _, r := range rs {
-		d := from - valueAt(s, session.Brightness, r)
-		if d != 0 && math.Abs(d) < nearest {
+		v, known := valueAt(s, session.Brightness, r)
+		d := from - v
+		if known && d != 0 && math.Abs(d) < nearest {
 			nearest = math.Abs(d)
 			perClick, most, tried = (logNits(last.XYZ.Y)-logNits(r.XYZ.Y))/d, brightMax, true
 		}
@@ -154,7 +158,7 @@ func brightnessStep(s *session.Session) (Step, bool) {
 	delta := math.Round(-off(last) / perClick)
 	delta = math.Max(-most, math.Min(most, delta))
 	for _, r := range rs {
-		if valueAt(s, session.Brightness, r) == from+delta { // also when delta is 0
+		if v, known := valueAt(s, session.Brightness, r); known && v == from+delta { // also when delta is 0
 			s.Stops[stopKey(s)] = StopOvershoot
 			return Step{}, true
 		}
@@ -212,10 +216,12 @@ func contrastStep(s *session.Session) (Step, bool) {
 	if key := stopKey(s); s.Stops[key] != "" || !ok {
 		if s.Stops[key] == StopReach {
 			// Lowering it didn't help, so put it back.
-			if adjs := s.PhaseAdjustments(s.Phase, s.Cycle); len(adjs) > 0 && s.Controls[session.Contrast] != adjs[0].Before {
+			adjs := s.PhaseAdjustments(s.Phase, s.Cycle)
+			i := slices.IndexFunc(adjs, func(a session.Adjustment) bool { return a.Control == session.Contrast })
+			if i >= 0 && !adjs[i].New && s.Controls[session.Contrast] != adjs[i].Before {
 				return Step{Kind: "adjust", Phase: s.Phase, Cycle: s.Cycle, Title: "Set Contrast back", Controls: []string{session.Contrast},
 					Message: "Lowering Contrast didn't bring the brightest steps apart, so it isn't the cause.",
-					Changes: []Suggestion{newSuggestion(session.Contrast, s.Controls[session.Contrast], adjs[0].Before, "This is where it was before.")}}, false
+					Changes: []Suggestion{newSuggestion(session.Contrast, s.Controls[session.Contrast], adjs[i].Before, "This is where it was before.")}}, false
 			}
 		}
 		nextLevels(s)
@@ -263,6 +269,9 @@ func contrastStep(s *session.Session) (Step, bool) {
 		start = end
 	}
 	now := pairs[len(pairs)-1]
+	// A pair is incomplete when a change came between its readings, or one of
+	// them was redone after a change.
+	pairs = slices.DeleteFunc(pairs, func(p pair) bool { return p.hi == nil || p.lo == nil })
 	step := Step{Phase: s.Phase, Cycle: s.Cycle, Title: "Check Contrast", Controls: []string{session.Contrast}}
 	if now.hi == nil || now.lo == nil {
 		p := hi

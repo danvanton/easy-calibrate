@@ -644,7 +644,7 @@ function renderLog() {
     items.push({ t: r.time, node: li });
   }
   for (const a of s.adjustments || []) {
-    items.push({ t: a.time, node: el('li', {}, el('b', { text: a.control }), ` ${a.before} → ${a.after}${a.suggested ? ' (as suggested)' : ''}${a.recorded !== undefined ? ` (corrected from ${a.recorded})` : ''}`) });
+    items.push({ t: a.time, node: el('li', {}, el('b', { text: a.control }), ` ${a.new ? 'set to ' : `${a.before} → `}${a.after}${a.suggested ? ' (as suggested)' : ''}${a.recorded !== undefined ? ` (corrected from ${a.recorded})` : ''}`) });
   }
   items.sort((a, b) => (a.t < b.t ? 1 : -1));
   $('log').replaceChildren(...items.slice(0, 60).map((i) => i.node));
@@ -655,7 +655,7 @@ function renderLog() {
 let reportFor = '';
 async function loadReport() {
   const s = state.session;
-  const key = s.id + ':' + s.readings.map((r) => r.id).join();
+  const key = s.id + ':' + s.readings.map((r) => r.id).join() + JSON.stringify([s.start, s.end]);
   if (reportFor === key) return;
   reportFor = key;
   try {

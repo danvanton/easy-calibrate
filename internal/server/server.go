@@ -576,7 +576,7 @@ func (s *Server) handleAdjust(w http.ResponseWriter, r *http.Request) {
 		changes = []change{{req.Control, req.Value}}
 	}
 	for i := range changes {
-		if changes[i].Control = strings.TrimSpace(changes[i].Control); changes[i].Control == "" {
+		if changes[i].Control = s.sess.ControlName(changes[i].Control); changes[i].Control == "" {
 			fail(w, http.StatusBadRequest, errors.New("control name is empty"))
 			return
 		}
@@ -601,11 +601,11 @@ func (s *Server) handleAdjust(w http.ResponseWriter, r *http.Request) {
 		if req.Correction {
 			err = s.sess.Correct(c.Control, c.Value)
 		} else {
-			before := s.sess.Controls[c.Control]
 			to, ok := suggested[c.Control]
-			_, err = s.sess.AddAdjustment(c.Control, c.Value, ok && to == c.Value)
+			var a session.Adjustment
+			a, err = s.sess.AddAdjustment(c.Control, c.Value, ok && to == c.Value)
 			if s.simTV != nil {
-				s.simTV.Adjust(c.Control, c.Value-before)
+				s.simTV.Adjust(c.Control, c.Value-a.Before)
 			}
 		}
 		if err != nil {
