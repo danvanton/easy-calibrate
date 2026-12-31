@@ -118,11 +118,11 @@ jobs:
       - run: packaging/smoke-test.sh unpacked/*/
 
   # GitHub often has no Mac free and fails the job after 15 minutes without
-  # running it. So the Mac tests and downloads run on main and release tags, not
-  # on every pull request push, and don't hold up the rest. Give a pull request
-  # the label "test-mac" to run them on its next push.
+  # running it. So the Mac tests and downloads run on release tags only. Give a
+  # pull request the label "test-mac" to run them on its next push, which is
+  # worth doing before a release: a failure there is easier to fix than on a tag.
   mac:
-    if: github.event_name == 'push' || contains(github.event.pull_request.labels.*.name, 'test-mac')
+    if: github.ref_type == 'tag' || contains(github.event.pull_request.labels.*.name, 'test-mac')
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
