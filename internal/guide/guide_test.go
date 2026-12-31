@@ -46,6 +46,23 @@ func walkOn(t *testing.T, s *session.Session, tv *meter.SimTV, fine int) []Step 
 				Eval: Evaluate(s, *st.Patch, r.XYZ)})
 		case "adjust":
 			apply(t, s, tv, st)
+		case "pick":
+			c := st.Changes[0].Choice
+			for _, x := range []string{"2.2", "2.4", "2.6"} { // the next in the menu
+				if c == "" && (s.Choice(session.Gamma) == "BT.1886" && len(s.PhaseAdjustments(PhaseGamma, 1)) == 0 || x > s.Choice(session.Gamma)) {
+					c = x
+				}
+			}
+			if c == "" { // the end of the menu
+				if err := Skip(s, st.Phase, false); err != nil {
+					t.Fatal(err)
+				}
+				continue
+			}
+			if _, err := s.AddChoice(session.Gamma, c, true); err != nil {
+				t.Fatal(err)
+			}
+			tv.Choose(session.Gamma, c)
 		case "enter":
 			v := map[string]float64{session.Brightness: tv.Bright, session.Contrast: tv.Contrast}[st.Controls[0]]
 			if err := s.Correct(st.Controls[0], v); err != nil {

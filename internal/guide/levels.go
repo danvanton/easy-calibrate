@@ -14,6 +14,7 @@ import (
 // how light every gray is, which the white balance controls can't fix.
 //
 // Brightness is set so that a dark gray is as light as the standard asks.
+// In SDR, Gamma comes before Brightness, see gamma.go.
 // Contrast is left alone unless the brightest steps can't be told apart, which
 // means detail is lost there; then it is lowered until they can.
 
@@ -32,6 +33,7 @@ const (
 	brightProbe      = 3.0  // most clicks before the effect is known
 	brightMax        = 10.0
 	maxBrightChanges = 8
+	maxBrightTotal   = 5.0   // SDR: clicks from the starting value; needing more means something else is wrong
 	floorNits        = 0.003 // black as far as the meter can tell
 
 	clipShare       = 0.92 // a step this close to the one above it is clipped
@@ -40,7 +42,9 @@ const (
 	maxContrastDown = 4
 )
 
-func isLevels(phase string) bool { return phase == PhaseBrightness || phase == PhaseContrast }
+func isLevels(phase string) bool {
+	return phase == PhaseBrightness || phase == PhaseContrast || phase == PhaseGamma
+}
 
 // toLevels starts the brightness and contrast part, or the white balance if
 // it is turned off.
@@ -53,13 +57,15 @@ func toLevels(s *session.Session) {
 	s.Phase = PhaseContrast
 }
 
-// nextLevels moves on from Contrast to Brightness, and on to the white
-// balance. Contrast goes first because SDR targets depend on white.
+// nextLevels moves on from Contrast to Gamma (SDR only) to Brightness, and on
+// to the white balance. Contrast goes first because SDR targets depend on white.
 func nextLevels(s *session.Session) {
 	switch {
-	case s.Phase == PhaseContrast:
+	case s.Phase == PhaseContrast && s.Setup.Format != patterns.HDR10:
+		s.Phase = PhaseGamma
+	case s.Phase != PhaseBrightness:
 		s.Phase = PhaseBrightness
-	case len(s.PhaseAdjustments(PhaseBrightness, 1))+len(s.PhaseAdjustments(PhaseContrast, 1)) > 0:
+	case len(s.PhaseAdjustments(PhaseBrightness, 1))+len(s.PhaseAdjustments(PhaseContrast, 1))+len(s.PhaseAdjustments(PhaseGamma, 1)) > 0:
 		s.Phase = PhasePeak
 	default:
 		toNoise(s)
@@ -157,9 +163,23 @@ func brightnessStep(s *session.Session) (Step, bool) {
 	}
 	delta := math.Round(-off(last) / perClick)
 	delta = math.Max(-most, math.Min(most, delta))
+	repeat := StopOvershoot
+	if s.Setup.Format != patterns.HDR10 {
+		start, known := valueAt(s, session.Brightness, rs[0])
+		if !known {
+			start = from
+		}
+		if to := math.Max(start-maxBrightTotal, math.Min(start+maxBrightTotal, from+delta)); to != from+delta {
+			if (to-from)*delta <= 0 {
+				s.Stops[stopKey(s)] = StopFar
+				return Step{}, true
+			}
+			delta, repeat = to-from, StopFar
+		}
+	}
 	for _, r := range rs {
 		if v, known := valueAt(s, session.Brightness, r); known && v == from+delta { // also when delta is 0
-			s.Stops[stopKey(s)] = StopOvershoot
+			s.Stops[stopKey(s)] = repeat
 			return Step{}, true
 		}
 	}
@@ -306,7 +326,7 @@ func contrastStep(s *session.Session) (Step, bool) {
 	return step, false
 }
 
-// peakStep reads white (and for SDR black) again after Brightness or Contrast
+// peakStep reads white (and for SDR black) again after Brightness, Contrast or Gamma
 // changed, because everything else is scored against them.
 func peakStep(s *session.Session) (Step, bool) {
 	levels := []float64{100}
@@ -320,6 +340,6 @@ func peakStep(s *session.Session) (Step, bool) {
 	}
 	p := s.Patch(levels[n])
 	return Step{Kind: "read", Phase: PhasePeak, Cycle: s.Cycle, Patch: &p, Title: "Measure white again",
-		Message:  fmt.Sprintf("Brightness and Contrast are set. Play “%s”, then press Read, so that the white balance is scored against the picture as it is now.", p.File),
+		Message:  fmt.Sprintf("The picture settings have changed. Play “%s”, then press Read, so that the white balance is scored against the picture as it is now.", p.File),
 		Progress: fmt.Sprintf("%d of %d", n+1, len(levels))}, false
 }

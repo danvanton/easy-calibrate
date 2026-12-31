@@ -74,7 +74,7 @@ func nextColor(s *session.Session, color string) {
 }
 
 // Skip leaves the current color or gray step as it is, or all that remain of
-// that kind. In the 2-point white balance it leaves all of that as it is.
+// that kind. For Gamma, one means that there is no other choice to try. In the 2-point white balance it leaves all of that as it is.
 // phase must be the current one, so a repeated tap can't skip two.
 func Skip(s *session.Session, phase string, all bool) error {
 	color, isColor := phaseColor(phase)
@@ -86,6 +86,10 @@ func Skip(s *session.Session, phase string, all bool) error {
 		return errors.New("the app has already moved on from that step")
 	case color == patterns.ColorWhite && !all:
 		return errors.New("the white reference can't be skipped on its own")
+	case phase == PhaseGamma && !all:
+		// No other choice is left to try: the best one so far is set again.
+		s.Stops[stopKey(s)] = StopReach
+		return nil
 	case isLevels(phase):
 		s.Stops[stopKey(s)] = StopSkipped
 		nextLevels(s)

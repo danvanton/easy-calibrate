@@ -8,6 +8,8 @@
 //	white   (if there was no before sweep) read 100 % once, for the
 //	        reference white that delta E is scored against
 //	contrast    (optional) check that the brightest steps aren't clipped
+//	gamma       (optional, SDR) try other Gamma choices if the middle grays
+//	            are off, see gamma.go
 //	brightness  (optional) set Brightness on the 10 % patch, see levels.go
 //	peak    after such a change, read white again
 //	noise   read the Gain patch three times to learn the meter's noise
@@ -72,6 +74,8 @@ const (
 	StopTradeoff  = "tradeoff"
 	StopLimit     = "limit"
 	StopDark      = "dark"
+	StopNotGamma  = "notgamma"
+	StopFar       = "far"
 )
 
 // StopMessage is the plain-words explanation of a stop reason.
@@ -93,6 +97,10 @@ func StopMessage(reason string) string {
 		return "Skipped."
 	case StopDark:
 		return "Left as it is: this gray is too dark for the meter to judge its color."
+	case StopNotGamma:
+		return "Left as it is: the grays aren't off in the way Gamma would change them."
+	case StopFar:
+		return fmt.Sprintf("Stopped %.0f from where it started. Needing more than that usually means another setting is the cause, such as Gamma, and it can hide detail in dark scenes.", maxBrightTotal)
 	case StopLimit:
 		return "Stopped after many adjustments on this patch."
 	}
@@ -106,12 +114,13 @@ type Suggestion struct {
 	To      float64 `json:"to"`
 	Delta   float64 `json:"delta"`
 	Why     string  `json:"why"`
-	Text    string  `json:"text"` // "Lower Blue Gain by 2 (from 0 to -2)."
+	Text    string  `json:"text"`             // "Lower Blue Gain by 2 (from 0 to -2)."
+	Choice  string  `json:"choice,omitempty"` // for settings picked by name; "" leaves the pick to the user
 }
 
 // Step is what the UI shows next.
 type Step struct {
-	Kind       string          `json:"kind"` // read, adjust, choose, done
+	Kind       string          `json:"kind"` // read, adjust, pick (a setting by name), enter, choose, done
 	Phase      string          `json:"phase"`
 	Cycle      int             `json:"cycle"`
 	Patch      *patterns.Patch `json:"patch,omitempty"`
@@ -192,7 +201,7 @@ func measuredY(s *session.Session, level float64) float64 {
 // other readings are scored against.
 func isReference(phase string) bool {
 	switch phase {
-	case PhaseBefore, PhaseWhite, PhaseContrast, PhasePeak, PhaseSweep:
+	case PhaseBefore, PhaseWhite, PhaseContrast, PhaseGamma, PhasePeak, PhaseSweep:
 		return true
 	}
 	return strings.HasPrefix(phase, finePrefix)
@@ -255,6 +264,8 @@ func next(s *session.Session) (Step, bool) {
 		return brightnessStep(s)
 	case PhaseContrast:
 		return contrastStep(s)
+	case PhaseGamma:
+		return gammaStep(s)
 	case PhasePeak:
 		return peakStep(s)
 	case PhaseNoise:

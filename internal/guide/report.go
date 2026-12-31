@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	tintLimit  = 15.0 // percent a channel may be off before a passing step is flagged
-	lightLimit = 25.0 // percent the darker grays may be off on average
+	tintLimit  = 15.0  // percent a channel may be off before a passing step is flagged
+	lightLimit = 25.0  // percent the darker grays may be off on average
+	brightSDR  = 300.0 // nits; brighter than SDR usually is
 )
 
 // TintNote says what a passing score hides about a gray step. Errors are
@@ -38,6 +39,20 @@ func TintNote(e session.Eval, pass float64) string {
 	return "Passes because it is dark, but it has a tint: " + strings.Join(off, ", ") + "."
 }
 
+// BrightNote mentions a very bright SDR white right after it was first read,
+// while it is still easy to change. How bright to go is the user's choice, so
+// this is only a note and nothing waits for it.
+func BrightNote(s *session.Session) string {
+	if s.Setup.Format == patterns.HDR10 || len(s.Readings) == 0 {
+		return ""
+	}
+	r := s.Readings[len(s.Readings)-1]
+	if r.Level != 100 || r.Color != "" || r.XYZ.Y <= brightSDR || (r.Phase != PhaseBefore && r.Phase != PhaseWhite) {
+		return ""
+	}
+	return fmt.Sprintf("White measures %s nits. That is brighter than SDR usually is (100 to 200 in a dark room), and fine if you like it that way: everything is measured against your own white. If you'd rather have it dimmer, lower the TV's Backlight now, not Brightness, and redo this reading.", nits(r.XYZ.Y))
+}
+
 // ReportAdvice explains what is left after the final sweep that the white
 // balance controls can't fix.
 func ReportAdvice(s *session.Session, final map[float64]session.Eval) []string {
@@ -49,7 +64,7 @@ func ReportAdvice(s *session.Session, final map[float64]session.Eval) []string {
 	if s.Setup.Format == patterns.HDR10 {
 		out = append(out, fmt.Sprintf("Peak white measures %s nits. HDR steps that ask for more than that are shown at the TV's own maximum.", nits(peak.Y)))
 	} else {
-		out = append(out, fmt.Sprintf("White measures %s nits. For SDR in a dark room, 100 to 200 is usual. The TV's Backlight setting changes it.", nits(peak.Y)))
+		out = append(out, fmt.Sprintf("White measures %s nits. For SDR in a dark room, 100 to 200 is usual, but how bright is up to you. The TV's Backlight setting changes it.", nits(peak.Y)))
 	}
 	sum, n := 0.0, 0
 	for _, p := range s.Plan() {

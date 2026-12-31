@@ -8,6 +8,10 @@
       "path": ["Settings", "Display & Sound", "Picture"],
       "pick": "Find {color}. It is separate from Backlight."
     },
+    "gamma": {
+      "path": ["Settings", "Display & Sound", "Picture", "Calibration Settings", "Gamma"],
+      "pick": "Pick another choice in the list."
+    },
     "whiteBalance2": {
       "path": ["Settings", "Display & Sound", "Picture", "Calibration Settings", "White Balance"],
       "likely": ["2-point"],

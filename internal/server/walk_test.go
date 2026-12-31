@@ -56,11 +56,12 @@ func walk(t *testing.T, seed int64) {
 	// Clips, and Setup left Brightness and Contrast empty.
 	srv.simTV.Contrast += float64(rng.Intn(25))
 	srv.simTV.Ceil[0] = []float64{0, srv.simTV.Peak * 0.5}[rng.Intn(2)]
+	srv.simTV.Gammas = map[string]float64{"": 1.6 + rng.Float64(), "1.8": 1.8, "2.0": 2, "2.2": 2.1, "2.4": 2.2 + 0.2*rng.Float64()}
 	if rng.Intn(2) == 0 {
 		delete(srv.sess.Controls, session.Brightness)
 		delete(srv.sess.Controls, session.Contrast)
 	}
-	free := []string{"Brightness", "Contrast", "Backlight", "Red Gain", "Blue Offset", "Red 90%"}
+	free := []string{"Brightness", "Contrast", "Backlight", "gamma", "Red Gain", "Blue Offset", "Red 90%"}
 	for i := 0; i < 220; i++ {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, httptest.NewRequest("GET", "http://127.0.0.1/api/state", nil))
@@ -92,11 +93,13 @@ func walk(t *testing.T, seed int64) {
 		case "adjust":
 			var cs []change
 			for _, c := range st.Step.Changes {
-				cs = append(cs, change{c.Control, c.To})
+				cs = append(cs, change{Control: c.Control, Value: c.To})
 			}
 			do("/api/adjust", map[string]any{"changes": cs})
+		case "pick":
+			do("/api/adjust", map[string]any{"changes": []change{{Control: "Gamma", Choice: []string{"1.8", "2.0", "2.2", "2.4", ""}[rng.Intn(5)]}}})
 		case "enter":
-			do("/api/adjust", map[string]any{"changes": []change{{st.Step.Controls[0], 50}}, "correction": true})
+			do("/api/adjust", map[string]any{"changes": []change{{Control: st.Step.Controls[0], Value: 50}}, "correction": true})
 		case "choose":
 			do("/api/fine", map[string]any{"points": []int{0, 10}[rng.Intn(2)]})
 		case "done":
