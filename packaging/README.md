@@ -19,11 +19,11 @@ Never add Datacolor's or any other maker's calibration data. Setup has a button 
 
 ## Making a release
 
-Push a tag such as `v0.1.0`. CI builds everything and makes a **draft** release, which only people with write access see. Check it, then publish it on GitHub.
+1. Write the notes in `docs/releases/`, named after the tag, such as `v0.1.0.md`, and merge them to main.
+2. Push the tag. CI builds everything and makes a **draft** release with those notes, marked as a pre-release. Only people with write access see the draft, but the tag itself is public.
+3. Check the draft, then publish it on GitHub.
 
-Before the first public release:
-
-- Decide on signing. Without it, Windows shows a SmartScreen warning and macOS needs Open Anyway in System Settings. Signing needs a paid Apple developer account and a Windows certificate.
+The downloads aren't signed. Without signing, Windows shows a SmartScreen warning and macOS needs Open Anyway in System Settings. Signing needs a paid Apple developer account and a Windows certificate.
 
 ## Not checked yet
 

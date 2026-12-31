@@ -8,18 +8,21 @@ Easy Calibrate makes the test patterns, reads your meter, and tells you which TV
 
 ## Try it
 
-There is no public release yet. Until then, each build on the [Actions page](https://github.com/danvanton/easy-calibrate/actions/workflows/ci.yml?query=branch%3Amain) has ready-made downloads at the bottom of its page (GitHub asks you to sign in):
+Get the early preview from the [Releases page](https://github.com/danvanton/easy-calibrate/releases). Pick the file that starts with `easy-calibrate-v` and ends with:
 
-| Download | For |
+| Ending | For |
 |---|---|
-| `easy-calibrate-windows-amd64` | Windows 10 and 11 |
-| `easy-calibrate-darwin` | Mac: `arm64` for Apple silicon, `amd64` for Intel |
-| `easy-calibrate-linux-amd64` | Linux on a PC |
-| `easy-calibrate-linux-arm64` | Raspberry Pi with a 64-bit system |
+| `windows-amd64.zip` | Windows 10 and 11 |
+| `darwin-arm64.zip` | Mac with Apple silicon (M1 or later) |
+| `darwin-amd64.zip` | Mac with an Intel processor |
+| `linux-amd64.tar.gz` | Linux on a PC |
+| `linux-arm64.tar.gz` | Raspberry Pi with a 64-bit system |
 
-Unpack it and follow `READ ME FIRST.txt`. ArgyllCMS (reads the meter) and ffmpeg (makes the pattern files) are inside, so there is nothing else to install. (Their source code is in the matching `sources-…` download.) On Windows, the app also sets up the driver a Spyder needs.
+Unpack it and follow `READ ME FIRST.txt`. ArgyllCMS (reads the meter) and ffmpeg (makes the pattern files) are inside, so there is nothing else to install. (Their source code is in the matching `easy-calibrate-sources-…` file, which you can ignore.) On Windows, the app also sets up the driver a Spyder needs.
 
 The downloads aren't signed yet, so Windows and macOS warn before opening them the first time.
+
+If you try it on a real TV, please [say how it went](https://github.com/danvanton/easy-calibrate/issues), whether it worked or not.
 
 No meter yet? Pick **Demo** in Setup to walk through a simulated TV.
 
