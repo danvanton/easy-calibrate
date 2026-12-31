@@ -53,11 +53,13 @@ function render() {
   $('version').textContent = 'Easy Calibrate ' + state.version;
   $('quit').hidden = !state.canQuit;
   const s = state.session;
-  $('setup').hidden = !!s;
-  $('guided').hidden = !s;
+  const page = renderProfiles();
+  $('setup').hidden = !!s || page;
+  $('guided').hidden = !s || page;
   if (!s) {
     $('badge').textContent = '';
     renderSetup();
+    renderSetupProfile();
   } else {
     const su = s.setup;
     $('badge').textContent = [su.tv, su.pictureMode, su.format.toUpperCase()].filter(Boolean).join(' · ');
@@ -215,7 +217,7 @@ function setupRequest() {
     format: f.format.value,
     preset: f.preset.value.trim(),
     settings,
-    controls,
+    controls: { ...profileControls(), ...controls },
     level: f.level.value,
     passDE: Number(f.passDE.value) || 3,
     sdrGamma: f.sdrGamma.value,
@@ -232,6 +234,7 @@ $('setup-form').addEventListener('submit', async (ev) => {
   showError(null);
   try {
     await api('POST', '/api/session', { setup: setupRequest(), meter: meterRequest() });
+    startProfile = null;
     await refresh();
     window.scrollTo(0, 0);
   } catch (e) { showError(e); }
@@ -370,6 +373,7 @@ function renderStep() {
 
   renderWhere(st);
   renderGraphs(state.graph);
+  renderSaveProfile(st.kind === 'done');
 
   const stops = Object.entries(state.stopText || {}).map(([k, v]) => {
     const [phase, round] = k.split('/');

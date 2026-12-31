@@ -171,7 +171,7 @@ function renderTries(g, later) {
   $('try-result').className = 'try-result ' + ({ better: 'good', worse: 'bad', same: 'warn' }[g.result] || '');
 
   // As many of the newest tries as fit, with room for the label under each.
-  const width = $('graphs').clientWidth - 36;
+  const width = ($('graphs').clientWidth || 360) - 36;
   const each = width > 640 && !g.color ? width / 2 : width;
   const from = Math.max(0, g.tries.length - Math.max(3, Math.min(8, Math.floor((each - 90) / 58) + 1)));
   const shown = g.tries.slice(from);
@@ -234,9 +234,9 @@ function renderSteps(g, later) {
     { name: 'Your TV', color: 'var(--text)', shape: 'circle', values: pts.map((p) => (p.level > 0 ? pos(p.y) : null)) },
   ].map((s) => ({ ...s, values: s.values.map((v, i) => (pts[i].level > 0 ? v : null)) }));
   const all = bright.flatMap((s) => s.values).filter((v) => v !== null);
-  const lo = Math.max(-2, Math.floor(Math.log10(Math.min(...all, 1)))), hi = Math.ceil(Math.log10(Math.max(...all, 100) / 1.2));
+  const hi = Math.max(...all, 100) * 1.15;
   const ticks = [];
-  for (let e = lo; e <= hi; e++) ticks.push(Number((10 ** e).toPrecision(1)));
+  for (let e = Math.max(-2, Math.floor(Math.log10(Math.min(...all, 1)))); 10 ** e <= hi; e++) ticks.push(Number((10 ** e).toPrecision(1)));
   const drawn = bright.filter((s) => s.values.some((v) => v !== null));
 
   $('steps-plots').replaceChildren(
@@ -246,7 +246,7 @@ function renderSteps(g, later) {
     }, later),
     figure('Brightness, nits', drawn, {
       label: 'Brightness at each gray step against the target. The numbers are in the table below.',
-      xs, series: drawn, tip, y: { lo: ticks[0], hi: ticks[ticks.length - 1], ticks, log: true, text: (v) => String(v) },
+      xs, series: drawn, tip, y: { lo: ticks[0], hi, ticks, log: true, text: (v) => String(v) },
     }, later));
   $('steps-note').textContent = pts.some((p) => p.targetY > 0) ? '' : 'The brightness target appears once 100% white has been read.';
   $('steps-numbers').replaceChildren(numbers(['Step', ...RGB.map((c) => c.name), 'Nits', 'Target'],
