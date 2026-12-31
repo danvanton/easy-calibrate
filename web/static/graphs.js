@@ -166,7 +166,7 @@ function renderGraphs(graph) {
 }
 
 function renderTries(g, later) {
-  const mark = { better: '✓ ', worse: '✗ ', same: '= ' }[g.result] || '';
+  const mark = { better: '✓ ', worse: '✗ ', same: '≈ ' }[g.result] || '';
   $('try-result').textContent = g.message ? mark + g.message : '';
   $('try-result').className = 'try-result ' + ({ better: 'good', worse: 'bad', same: 'warn' }[g.result] || '');
 
@@ -229,12 +229,12 @@ function renderSteps(g, later) {
   // scale has no zero, so black is only in the table.
   const pos = (v) => (v > 0 ? v : null);
   const bright = [
-    { ...TARGET, values: pts.map((p) => pos(p.targetY)) },
     { name: 'Before', color: 'var(--chart-before)', values: pts.map((p) => pos(p.beforeY)) },
+    { ...TARGET, values: pts.map((p) => pos(p.targetY)) },
     { name: 'Your TV', color: 'var(--text)', shape: 'circle', values: pts.map((p) => (p.level > 0 ? pos(p.y) : null)) },
   ].map((s) => ({ ...s, values: s.values.map((v, i) => (pts[i].level > 0 ? v : null)) }));
   const all = bright.flatMap((s) => s.values).filter((v) => v !== null);
-  const lo = Math.max(-2, Math.floor(Math.log10(Math.min(...all, 1)))), hi = Math.ceil(Math.log10(Math.max(...all, 100)));
+  const lo = Math.max(-2, Math.floor(Math.log10(Math.min(...all, 1)))), hi = Math.ceil(Math.log10(Math.max(...all, 100) / 1.2));
   const ticks = [];
   for (let e = lo; e <= hi; e++) ticks.push(Number((10 ** e).toPrecision(1)));
   const drawn = bright.filter((s) => s.values.some((v) => v !== null));
