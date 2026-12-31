@@ -38,6 +38,17 @@ type SimTV struct {
 	ColorStep map[string][3]colorsci.LCh
 	// MaxChroma caps a color's CIELAB chroma: the edge of the panel's gamut.
 	MaxChroma map[string]float64
+	// Bright and Contrast are menu values. Bright is right at BrightOK; each
+	// click above it lifts the dark grays by BrightStep (natural log, at 10 %).
+	// Above ContrastOK each click clips another 2 % of the signal range.
+	Bright, BrightOK, BrightStep float64
+	Contrast, ContrastOK         float64
+	// Ceil is the most light each channel can give, in nits; 0 for no limit.
+	Ceil [3]float64
+	// OffsetLift is how much of an Offset change also shows on bright grays.
+	OffsetLift float64
+	// BlindBlue is the light level in nits below which the meter misses most blue.
+	BlindBlue float64
 	color     string // color on screen, "" for gray
 	rel       colorsci.XYZ
 	colorCtl  map[string][3]float64
@@ -58,7 +69,9 @@ func NewSimTV(hdr bool) *SimTV {
 		GainErr:   [3]float64{-6, 2, 9},
 		OffsetErr: [3]float64{-4, 7, 3},
 		GainStep:  0.8, OffsetStep: 1.6,
-		Noise: 0.002,
+		Noise:  0.002,
+		Bright: 50, BrightOK: 47, BrightStep: 0.45,
+		Contrast: 50, ContrastOK: 50,
 		ColorErr: map[string]colorsci.LCh{
 			"Red":     {L: 2, C: 7, H: 5},
 			"Green":   {L: -3, C: -8, H: -5},
@@ -113,6 +126,12 @@ func (t *SimTV) Adjust(control string, delta float64) {
 			}
 		}
 	}
+	switch control {
+	case "Brightness":
+		t.Bright += delta
+	case "Contrast":
+		t.Contrast += delta
+	}
 	c := strings.ToLower(control)
 	ch := -1
 	switch {
@@ -149,11 +168,14 @@ func (t *SimTV) luminance(v float64) float64 {
 func (t *SimTV) XYZ() colorsci.XYZ {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	v := t.Signal
+	v := math.Min(t.Signal, 1-math.Max(0, t.Contrast-t.ContrastOK)*0.02)
 	Y := t.luminance(v)
 	// Gain errors weigh in toward white, offset errors toward black.
 	wGain := math.Min(1, v)
-	wOff := math.Max(0, 1-v/0.4)
+	wOff := math.Max(t.OffsetLift, 1-v/0.4)
+	if t.color == "" && v > 0 {
+		Y *= math.Exp((t.Bright - t.BrightOK) * t.BrightStep * math.Min(1, math.Pow(0.1/v, 1.7)))
+	}
 	var rgb [3]float64
 	for i := 0; i < 3; i++ {
 		g := 1 + (t.GainErr[i]+t.Gain[i]*t.GainStep)/100*wGain
@@ -164,6 +186,12 @@ func (t *SimTV) XYZ() colorsci.XYZ {
 		for level, clicks := range t.point {
 			w := math.Max(0, 1-math.Abs(v*100-float64(level))/10)
 			rgb[i] *= 1 + clicks[i]*0.7/100*w
+		}
+		if t.Ceil[i] > 0 {
+			rgb[i] = math.Min(rgb[i], t.Ceil[i])
+		}
+		if i == 2 && Y < t.BlindBlue {
+			rgb[i] *= 0.1
 		}
 	}
 	// Linear Rec.709 RGB to XYZ (D65).

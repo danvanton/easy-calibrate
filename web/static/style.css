@@ -102,3 +102,7 @@ button.small { padding: 4px 12px; font-size: 13px; float: right; }
 .adjust-row .hint { align-self: center; margin: 0; }
 .notice { border-color: var(--warn); }
 .notice p { margin-top: 0; }
+#adj-fields { margin: 12px 0 4px; }
+#adj-fields .change { color: var(--text); font-weight: 600; }
+#adj-fields .change input { border-color: var(--accent); }
+#adj-fields .hint { font-weight: 400; }

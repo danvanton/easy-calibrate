@@ -24,6 +24,8 @@ type UndoPoint struct {
 	Sensitivity map[string]float64  `json:"sensitivity,omitempty"`
 	Response    map[string]Response `json:"response,omitempty"`
 	Learned     map[int]bool        `json:"learned,omitempty"`
+	Limits      map[string]Limit    `json:"limits,omitempty"`
+	GainLevel   float64             `json:"gainLevel,omitempty"`
 	Stops       map[string]string   `json:"stops,omitempty"`
 	Cycles      int                 `json:"cycles"`
 	Notes       int                 `json:"notes"`
@@ -37,6 +39,7 @@ func (s *Session) MarkUndo(reading int) UndoPoint {
 		FinePoints: s.FinePoints, FineRound: s.FineRound, SweepFrom: s.SweepFrom, Noise: s.Noise,
 		Sensitivity: maps.Clone(s.Sensitivity), Response: maps.Clone(s.Response),
 		Learned: maps.Clone(s.Learned), Stops: maps.Clone(s.Stops),
+		Limits: maps.Clone(s.Limits), GainLevel: s.GainLevel,
 		Cycles: len(s.Cycles), Notes: len(s.Notes), Adjustments: len(s.Adjustments),
 	}
 }
@@ -69,6 +72,7 @@ func (s *Session) Discard(id int, u UndoPoint) error {
 	s.FinePoints, s.FineRound, s.SweepFrom, s.Noise = u.FinePoints, u.FineRound, u.SweepFrom, u.Noise
 	s.Sensitivity, s.Response = maps.Clone(u.Sensitivity), maps.Clone(u.Response)
 	s.Learned, s.Stops = maps.Clone(u.Learned), maps.Clone(u.Stops)
+	s.Limits, s.GainLevel = maps.Clone(u.Limits), u.GainLevel
 	s.fillMaps()
 	s.Cycles, s.Notes = s.Cycles[:u.Cycles], s.Notes[:u.Notes]
 	s.End = nil

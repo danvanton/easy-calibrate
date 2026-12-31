@@ -33,7 +33,7 @@ func TestProfilesAreComplete(t *testing.T) {
 		}
 		for k, pl := range p.Places {
 			switch k {
-			case WhiteBalance2, WhiteBalance10, WhiteBalance20, ColorTuner:
+			case Picture, WhiteBalance2, WhiteBalance10, WhiteBalance20, ColorTuner:
 			default:
 				t.Errorf("%s: unknown place %q", p.Name, k)
 			}
