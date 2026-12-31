@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -240,7 +241,8 @@ type stateResp struct {
 	Tools      map[string]string `json:"tools"`
 	Defaults   map[string]any    `json:"defaults"`
 	StopText   map[string]string `json:"stopText"`
-	Redo       []int             `json:"redo"` // IDs of the readings that can be redone, newest first
+	Redo       []int             `json:"redo"`           // IDs of the readings that can be redone, newest first
+	Note       string            `json:"note,omitempty"` // worth knowing about the newest reading; nothing waits for it
 	Graph      *Graph            `json:"graph,omitempty"`
 }
 
@@ -272,7 +274,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		st := guide.Next(view)
-		resp.Session, resp.Step, resp.Redo = view, &st, guide.Redoable(view)
+		resp.Session, resp.Step, resp.Redo, resp.Note = view, &st, guide.Redoable(view), guide.BrightNote(view)
 		view.Undo = nil // only needed here
 		resp.Graph = BuildGraph(view)
 		for k, v := range view.Stops {
@@ -430,6 +432,10 @@ func (s *Server) ensureMeterLocked() error {
 	if su.MeterKind == "sim" {
 		s.simTV = meter.NewSimTV(su.Format == patterns.HDR10)
 		for _, a := range s.sess.Adjustments {
+			if a.ChoiceAfter != "" {
+				s.simTV.Choose(a.Control, a.ChoiceAfter)
+				continue
+			}
 			after := a.After
 			if a.Recorded != nil { // corrected later, but this is what the simulation was told
 				after = *a.Recorded
@@ -549,6 +555,7 @@ func (s *Server) handleRedo(w http.ResponseWriter, r *http.Request) {
 type change struct {
 	Control string  `json:"control"`
 	Value   float64 `json:"value"`
+	Choice  string  `json:"choice"` // for settings picked by name, instead of Value
 }
 
 // handleAdjust logs menu changes the user made, or corrects recorded values.
@@ -573,12 +580,18 @@ func (s *Server) handleAdjust(w http.ResponseWriter, r *http.Request) {
 	}
 	changes := req.Changes
 	if len(changes) == 0 {
-		changes = []change{{req.Control, req.Value}}
+		changes = []change{{Control: req.Control, Value: req.Value}}
 	}
 	for i := range changes {
 		if changes[i].Control = s.sess.ControlName(changes[i].Control); changes[i].Control == "" {
 			fail(w, http.StatusBadRequest, errors.New("control name is empty"))
 			return
+		}
+		if c := &changes[i]; s.sess.Setup.Format != patterns.HDR10 && strings.EqualFold(c.Control, session.Gamma) {
+			c.Control = session.Gamma
+			if c.Choice == "" && len(req.Changes) == 0 { // logged by hand, as a number
+				c.Choice = strconv.FormatFloat(c.Value, 'f', -1, 64)
+			}
 		}
 	}
 	view, err := s.sess.Clone()
@@ -586,9 +599,9 @@ func (s *Server) handleAdjust(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	suggested := map[string]float64{}
+	suggested, choices := map[string]float64{}, map[string]string{}
 	for _, sg := range guide.Next(view).Changes {
-		suggested[sg.Control] = sg.To
+		suggested[sg.Control], choices[sg.Control] = sg.To, sg.Choice
 	}
 	// The simulated TV needs the meter open to follow the changes.
 	if s.sess.Setup.MeterKind == "sim" {
@@ -598,7 +611,13 @@ func (s *Server) handleAdjust(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, c := range changes {
-		if req.Correction {
+		if c.Control == session.Gamma && s.sess.Setup.Format != patterns.HDR10 {
+			if req.Correction {
+				err = s.sess.CorrectChoice(c.Control, c.Choice)
+			} else if _, err = s.sess.AddChoice(c.Control, c.Choice, choices[c.Control] != "" && choices[c.Control] == strings.TrimSpace(c.Choice)); err == nil && s.simTV != nil {
+				s.simTV.Choose(c.Control, strings.TrimSpace(c.Choice))
+			}
+		} else if req.Correction {
 			err = s.sess.Correct(c.Control, c.Value)
 		} else {
 			to, ok := suggested[c.Control]

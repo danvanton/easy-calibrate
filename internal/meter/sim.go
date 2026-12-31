@@ -43,6 +43,10 @@ type SimTV struct {
 	// Above ContrastOK each click clips another 2 % of the signal range.
 	Bright, BrightOK, BrightStep float64
 	Contrast, ContrastOK         float64
+	// Gammas is what each choice in the TV's Gamma menu does, and Gamma the
+	// one picked. A choice that isn't listed is right.
+	Gammas map[string]float64
+	Gamma  string
 	// Ceil is the most light each channel can give, in nits; 0 for no limit.
 	Ceil [3]float64
 	// OffsetLift is how much of an Offset change also shows on bright grays.
@@ -157,9 +161,21 @@ func (t *SimTV) Adjust(control string, delta float64) {
 	}
 }
 
+// Choose applies a logged change of a setting that is picked by name.
+func (t *SimTV) Choose(setting, choice string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if setting == "Gamma" {
+		t.Gamma = choice
+	}
+}
+
 func (t *SimTV) luminance(v float64) float64 {
 	if t.HDR {
 		return math.Min(colorsci.PQToNits(v), t.Peak)
+	}
+	if g, ok := t.Gammas[t.Gamma]; ok {
+		return colorsci.PowerGamma(v, g, t.Peak, t.Black)
 	}
 	return colorsci.BT1886(v, t.Peak, t.Black)
 }

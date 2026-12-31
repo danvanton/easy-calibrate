@@ -106,6 +106,7 @@ var WhiteBalanceControls = []string{"Red Gain", "Green Gain", "Blue Gain", "Red 
 const (
 	Brightness = "Brightness"
 	Contrast   = "Contrast"
+	Gamma      = "Gamma" // picked by name, so its value is kept with the text settings
 )
 
 // ColorControls are the color tuner (CMS) controls for one color.
@@ -161,11 +162,13 @@ type Adjustment struct {
 	Control       string    `json:"control"`
 	Before        float64   `json:"before"`
 	After         float64   `json:"after"`
-	ReadingBefore int       `json:"readingBefore"`      // reading ID, 0 if none
-	ReadingAfter  int       `json:"readingAfter"`       // filled in by the next reading
-	Suggested     bool      `json:"suggested"`          // matched the app's suggestion
-	Recorded      *float64  `json:"recorded,omitempty"` // the value first entered, if it was corrected later
-	New           bool      `json:"new,omitempty"`      // the value before wasn't known, so Before means nothing
+	ReadingBefore int       `json:"readingBefore"`          // reading ID, 0 if none
+	ReadingAfter  int       `json:"readingAfter"`           // filled in by the next reading
+	Suggested     bool      `json:"suggested"`              // matched the app's suggestion
+	Recorded      *float64  `json:"recorded,omitempty"`     // the value first entered, if it was corrected later
+	ChoiceBefore  string    `json:"choiceBefore,omitempty"` // for settings picked by name
+	ChoiceAfter   string    `json:"choiceAfter,omitempty"`
+	New           bool      `json:"new,omitempty"` // the value before wasn't known, so Before means nothing
 	Time          time.Time `json:"time"`
 }
 
@@ -373,6 +376,74 @@ func (s *Session) AddAdjustment(control string, after float64, suggested bool) (
 	s.Controls[control] = after
 	s.Adjustments = append(s.Adjustments, a)
 	return a, nil
+}
+
+// settingKey is the name a setting is noted under in Setup, which can be
+// longer: "Gamma / ST.2084" is Gamma.
+func (s *Session) settingKey(name string) string {
+	for _, k := range slices.Sorted(maps.Keys(s.Setup.Settings)) {
+		first, _, _ := strings.Cut(k, "/")
+		if strings.EqualFold(strings.TrimSpace(first), name) {
+			return k
+		}
+	}
+	return name
+}
+
+// Choice is what a setting that is picked by name is set to, "" if not known.
+func (s *Session) Choice(name string) string {
+	return strings.TrimSpace(s.Setup.Settings[s.settingKey(name)])
+}
+
+// AddChoice logs a change of a setting that is picked by name.
+func (s *Session) AddChoice(name, choice string, suggested bool) (Adjustment, error) {
+	if choice = strings.TrimSpace(choice); choice == "" {
+		return Adjustment{}, errors.New("enter what the TV shows now")
+	}
+	a := Adjustment{
+		ID: len(s.Adjustments) + 1, Phase: s.Phase, Cycle: s.Cycle, Control: name,
+		ChoiceBefore: s.Choice(name), ChoiceAfter: choice, Suggested: suggested, Time: time.Now(),
+	}
+	if last := s.LastReading(s.Phase, s.Cycle); last != nil {
+		a.ReadingBefore = last.ID
+	}
+	s.setChoice(name, choice)
+	s.Adjustments = append(s.Adjustments, a)
+	return a, nil
+}
+
+// CorrectChoice fixes the recorded choice without a change on the TV.
+func (s *Session) CorrectChoice(name, choice string) error {
+	if choice = strings.TrimSpace(choice); choice == "" {
+		return errors.New("enter what the TV shows now")
+	}
+	key := s.settingKey(name)
+	s.setChoice(name, choice)
+	if s.End != nil {
+		if s.End.Settings == nil {
+			s.End.Settings = map[string]string{}
+		}
+		s.End.Settings[key] = choice
+	}
+	for i := len(s.Adjustments) - 1; i >= 0; i-- {
+		if a := &s.Adjustments[i]; a.Control == name && a.ChoiceAfter != "" {
+			a.ChoiceAfter, a.Suggested = choice, false
+			return nil
+		}
+	}
+	if s.Start.Settings == nil {
+		s.Start.Settings = map[string]string{}
+	}
+	s.Start.Settings[key] = choice
+	return nil
+}
+
+func (s *Session) setChoice(name, choice string) {
+	key := s.settingKey(name)
+	if s.Setup.Settings == nil {
+		s.Setup.Settings = map[string]string{}
+	}
+	s.Setup.Settings[key] = choice
 }
 
 // Correct fixes the recorded value of a control that the TV already shows

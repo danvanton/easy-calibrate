@@ -387,15 +387,19 @@ function renderStep() {
 
   const [kind, item] = st.phase.split(':');
   const whiteBalance = ['gain', 'offset', 'best'].includes(kind);
-  const levels = ['brightness', 'contrast'].includes(kind);
+  const levels = ['brightness', 'contrast', 'gamma'].includes(kind);
+  // Gamma: once something was tried, the TV may have no other choice left.
+  const lastChoice = st.kind === 'pick' && !st.changes[0].choice && (s.adjustments || []).some((a) => a.phase === 'gamma');
   if (levels) $('eval').hidden = true; // the step's text has the light level; color comes later
   $('skip-row').hidden = !item && !whiteBalance && !levels;
-  $('skip-one').hidden = item === 'White' || whiteBalance || levels;
-  $('skip-one').textContent = kind === 'fine' ? `Leave ${item}% as it is` : `Leave ${(item || '').toLowerCase()} as it is`;
-  $('skip-all').textContent = levels ? `Leave ${kind === 'brightness' ? 'Brightness' : 'Contrast'} as it is` : whiteBalance ? 'Skip the rest of this white balance' : kind === 'fine' ? 'Stop fine-tuning' : 'Skip all remaining colors';
+  $('skip-one').hidden = item === 'White' || whiteBalance || (levels && !lastChoice);
+  $('skip-one').textContent = lastChoice ? 'There is no other choice to try' : kind === 'fine' ? `Leave ${item}% as it is` : `Leave ${(item || '').toLowerCase()} as it is`;
+  $('skip-all').textContent = levels ? `Leave ${kind[0].toUpperCase() + kind.slice(1)} as it is` : whiteBalance ? 'Skip the rest of this white balance' : kind === 'fine' ? 'Stop fine-tuning' : 'Skip all remaining colors';
   $('skip-one').disabled = $('skip-all').disabled = busy;
 
   renderRedo();
+  $('note').hidden = !state.note || noteSeen();
+  $('note-text').textContent = state.note || '';
 
   // The fine-tuning question, asked after the basic grayscale and again with the report.
   $('fine-row').hidden = st.kind !== 'choose' && st.kind !== 'done';
@@ -411,7 +415,7 @@ function renderStep() {
   const stops = Object.entries(state.stopText || {}).map(([k, v]) => {
     const [phase, round] = k.split('/');
     if (phase.startsWith('color:')) return `${phase.slice(6)}: ${v}`;
-    if (phase === 'brightness' || phase === 'contrast') return `${phase}: ${v}`;
+    if (['brightness', 'contrast', 'gamma'].includes(phase)) return `${phase}: ${v}`;
     if (phase.startsWith('fine:')) return `${phase.slice(5)}% gray: ${v}`;
     return `${phase} round ${round}: ${v}`;
   });
@@ -427,13 +431,15 @@ function renderStep() {
 // this step, so that any other change made on the way is recorded too.
 function renderChanges(st) {
   const enter = st.kind === 'enter';
-  $('suggestion').hidden = st.kind !== 'adjust' && !enter;
+  const pick = st.kind === 'pick'; // a setting picked by name
+  $('suggestion').hidden = st.kind !== 'adjust' && !enter && !pick;
   if ($('suggestion').hidden) return;
   const changes = st.changes || [];
   const now = state.session.controls;
   $('suggest-text').replaceChildren(...changes.map((c) => el('div', { text: c.text })));
   $('suggest-why').textContent = [...new Set(changes.map((c) => c.why))].join(' ');
   $('close-menu').hidden = $('adj-fix-row').hidden = enter;
+  if (pick) $('adj-fix-row').hidden = true;
   const box = $('adj-fields');
   // Keep what was typed when the page refreshes in the middle of a step.
   const key = JSON.stringify([state.session.id, st.phase, st.cycle, (state.session.readings || []).length, changes, st.controls.map((c) => now[c])]);
@@ -442,6 +448,7 @@ function renderChanges(st) {
     $('adj-fix').checked = false;
     box.replaceChildren(...st.controls.map((c) => {
       const to = changes.find((x) => x.control === c);
+      if (pick) return el('label', { class: 'change' }, `${c} now says`, el('input', { type: 'text', 'data-adjust': c, value: to.choice || '', placeholder: 'for example 2.4' }));
       const inp = el('input', { type: 'number', step: '1', 'data-adjust': c, value: to ? to.to : now[c] ?? '' });
       return el('label', { class: to ? 'change' : '' }, c, inp,
         el('span', { class: 'hint', text: now[c] === undefined ? '' : to ? `was ${now[c]}` : `still ${now[c]}?` }));
@@ -538,6 +545,18 @@ function renderRedo() {
   }
 }
 
+// How bright white is, is a preference, so once answered it isn't asked about
+// again on this computer.
+let noteDone = false;
+function noteSeen() {
+  try { return noteDone || localStorage.getItem('bright-white-ok') === '1'; } catch { return noteDone; }
+}
+$('note-ok').addEventListener('click', () => {
+  noteDone = true;
+  try { localStorage.setItem('bright-white-ok', '1'); } catch { /* private window */ }
+  $('note').hidden = true;
+});
+
 async function redo(ev) {
   // The second click of a double-click would redo the reading before, too.
   if (busy || ev.detail > 1) return;
@@ -585,6 +604,11 @@ $('adj-save').addEventListener('click', async () => {
   const changes = [];
   for (const inp of document.querySelectorAll('[data-adjust]')) {
     const control = inp.dataset.adjust;
+    if (state.step.kind === 'pick') {
+      if (!inp.value.trim()) { showError(new Error(`Enter what the TV's ${control} setting says now.`)); return; }
+      changes.push({ control, choice: inp.value.trim() });
+      continue;
+    }
     if (inp.value.trim() === '' || !Number.isFinite(Number(inp.value))) {
       if (now[control] === undefined && state.step.kind !== 'enter') continue;
       showError(new Error(`Enter a number for ${control}.`));
@@ -620,11 +644,21 @@ $('free-save').addEventListener('click', async () => {
 $('end').addEventListener('click', async () => {
   try {
     // Start the next session from where this one left the TV.
-    const { controls } = state.session;
+    const { controls, setup } = state.session;
     await api('POST', '/api/session/close');
     await refresh();
     for (const inp of document.querySelectorAll('#setup-form [data-control]')) {
       if (controls[inp.dataset.control] !== undefined) inp.value = controls[inp.dataset.control];
+    }
+    const f = $('setup-form').elements;
+    const gamma = /^\s*gamma\s*(\/[^:]*)?:/i;
+    const [, now] = Object.entries(setup.settings || {}).find(([k]) => gamma.test(k + ':')) || [];
+    if (now) {
+      const lines = f.settings.value.split('\n');
+      const i = lines.findIndex((l) => gamma.test(l));
+      if (i < 0) lines.push(`Gamma: ${now}`);
+      else lines[i] = `${lines[i].slice(0, lines[i].indexOf(':'))}: ${now}`;
+      f.settings.value = lines.join('\n');
     }
     $('kept-values').hidden = false;
     $('start-values').open = true;
@@ -644,7 +678,7 @@ function renderLog() {
     items.push({ t: r.time, node: li });
   }
   for (const a of s.adjustments || []) {
-    items.push({ t: a.time, node: el('li', {}, el('b', { text: a.control }), ` ${a.new ? 'set to ' : `${a.before} → `}${a.after}${a.suggested ? ' (as suggested)' : ''}${a.recorded !== undefined ? ` (corrected from ${a.recorded})` : ''}`) });
+    items.push({ t: a.time, node: el('li', {}, el('b', { text: a.control }), ` ${a.choiceAfter ? `${a.choiceBefore ? a.choiceBefore + ' → ' : 'set to '}${a.choiceAfter}` : `${a.new ? 'set to ' : `${a.before} → `}${a.after}`}${a.suggested ? ' (as suggested)' : ''}${a.recorded !== undefined ? ` (corrected from ${a.recorded})` : ''}`) });
   }
   items.sort((a, b) => (a.t < b.t ? 1 : -1));
   $('log').replaceChildren(...items.slice(0, 60).map((i) => i.node));
@@ -700,6 +734,10 @@ function renderReport(rep) {
   const others = Object.keys(end).filter((c) => !known.includes(c)).sort();
   for (const c of [...PICTURE, ...CONTROLS, ...others]) {
     if (c in end) list.append(el('li', {}, el('b', { text: c }), ` ${value(c)}`));
+  }
+  const was = rep.start.settings || {};
+  for (const [k, v] of Object.entries((rep.end && rep.end.settings) || {})) {
+    if (v !== (was[k] || '')) list.prepend(el('li', {}, el('b', { text: k }), ` ${v}${was[k] ? ` (was ${was[k]})` : ''}`));
   }
   for (const l of levels) {
     list.append(el('li', {}, el('b', { text: `${l}% gray` }), ' ' + ['Red', 'Green', 'Blue'].map((c) => `${c} ${`${c} ${l}%` in end ? value(`${c} ${l}%`) : 0}`).join(' · ')));
