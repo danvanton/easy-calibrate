@@ -24,6 +24,7 @@ Used once on a real 55U8H: the White Balance menu was where the app said. The re
 | What | Status |
 |---|---|
 | Settings › Display & Sound › Picture › Calibration Settings › White Balance, and Color Tuner | In both U8H manuals |
+| Calibration Settings › Gamma | In both U8H manuals. The choices in the list aren't recorded yet. |
 | The settings listed in Setup | In both U8H manuals |
 | Which button opens the menu | The manual shows only an icon, so the app says "the settings button" |
 | A 20-point white balance | An owner of a U8H describes using it. Not in the manual. |

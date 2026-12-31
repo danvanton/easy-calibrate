@@ -8,6 +8,11 @@
       "path": ["Settings", "Display & Sound", "Picture"],
       "pick": "Find {color}. It is separate from Backlight."
     },
+    "gamma": {
+      "path": ["Settings", "Display & Sound", "Picture", "Calibration Settings", "Gamma"],
+      "pick": "Pick another choice in the list.",
+      "note": "On one 55U8H the BT.1886 choice measured lighter in SDR than BT.1886 should be."
+    },
     "whiteBalance2": {
       "path": ["Settings", "Display & Sound", "Picture", "Calibration Settings", "White Balance"],
       "likely": ["2-point"],

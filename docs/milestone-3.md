@@ -7,8 +7,11 @@ What the first sessions on a real TV (Hisense 55U8H, HDR10, Spyder5) changed. Te
 These decide how light every gray is, which white balance can't fix, so they come right after the first measurements. Both can be skipped, or turned off in Setup.
 
 1. **Contrast** is only changed if bright detail is lost: when a channel gives almost as much light (92 % or more) at one bright step as at the next one up. It then goes down 5 at a time. If that doesn't help, it is put back. SDR compares 100 % with the step below; HDR compares two steps well under the TV's peak, because closer to it a TV compresses the picture on purpose. With a before sweep this uses the readings already taken.
-2. **Brightness** is set on the 10 % patch, to within 15 % of the target or as near as whole clicks get. The first change is at most 3 clicks; after that the measured effect is used.
-3. **White again,** if either was changed, because everything is scored against it. SDR also reads black.
+2. **Gamma** (SDR only) is checked on the 50 % patch. If that is more than 15 % off, and 30 % is off the way a wrong gamma would make it rather than a wrong Brightness, the app asks for another Gamma choice and measures it. Choices are recorded by name, and the closest one is kept. It comes before Brightness because on the first SDR session (gamma about 2.0 on a setting called BT.1886) the app tried to fix it with Brightness, going from 50 to 47 to 37.
+3. **Brightness** is set on the 10 % patch, to within 15 % of the target or as near as whole clicks get. The first change is at most 3 clicks; after that the measured effect is used. In SDR it stays within 5 clicks of where it started: needing more points to another setting.
+4. **White again,** if any of them was changed, because everything is scored against it. SDR also reads black.
+
+An SDR white over 300 nits gets a note, once. How bright to go is the user's choice, so it can be dismissed for good and nothing waits for it.
 
 If Setup has no starting value, the app asks what the TV shows when it needs it.
 
@@ -35,6 +38,7 @@ This replaces the rules in [milestone 1](milestone-1.md) for Gain, Offset and fi
 ## Known limits
 
 - All the thresholds come from one TV and one meter.
-- Brightness aims at the 10 % step only. On the U8H, 20 % stayed 60 % too light at the best setting; the report says so but the app doesn't guide the Gamma setting.
+- Brightness aims at the 10 % step only. On the U8H in HDR, 20 % stayed 60 % too light at the best setting; the report says so but the app only guides Gamma in SDR.
+- The Gamma step has the first SDR session's readings as a test, but hasn't been used on a real TV.
 - Offsets are tuned on 20 %, and what that does to the color at 10 % in HDR is below what the meter can judge.
 - The Backlight isn't guided. The report gives the measured white and the usual range for SDR.

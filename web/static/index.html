@@ -55,7 +55,7 @@ Light sensor: Off</textarea></label>
           <p class="hint" id="kept-values" hidden>Filled in from the session you just ended. Check them against the TV, above all if you changed the picture mode or input.</p>
           <div class="grid3" id="controls-grid"></div>
         </details>
-        <label class="inline"><input type="checkbox" name="brightness" checked> Set Brightness and check Contrast first</label>
+        <label class="inline"><input type="checkbox" name="brightness" checked> Set Brightness and check Contrast (and Gamma in SDR) first</label>
         <p class="hint">They decide how light every gray is, so they come before the white balance. Contrast is only changed if bright detail is being lost.</p>
         <label class="inline"><input type="checkbox" name="color" checked> Calibrate colors too, with the TV's color tuner</label>
         <p class="hint">After the grayscale, the app also guides Hue, Saturation and Brightness for red, green, blue, cyan, magenta and yellow. Turn this off if this picture mode has no color tuner.</p>
@@ -152,6 +152,10 @@ Light sensor: Off</textarea></label>
     <div class="card notice" id="warning" role="alert" hidden>
       <p id="warning-text"></p>
       <button type="button" id="warning-redo" class="primary"></button>
+    </div>
+    <div class="card" id="note" role="status" hidden>
+      <p id="note-text"></p>
+      <button type="button" id="note-ok" class="secondary">Keep it this bright</button>
     </div>
     <div class="card step">
       <div class="step-head">
