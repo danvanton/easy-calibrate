@@ -20,7 +20,7 @@ func readWith(s *session.Session, st Step, c colorsci.XYZ) session.Reading {
 // nothing behind, also when the user already made the change it suggested.
 func TestRedoInEveryPhase(t *testing.T) {
 	tv := meter.NewSimTV(false)
-	s := session.New(session.Setup{Format: patterns.SDR, BeforeSweep: true, Color: true}, "")
+	s := session.New(session.Setup{Format: patterns.SDR, BeforeSweep: true, Brightness: true, Color: true}, "")
 	phases, followed := map[string]bool{}, map[string]bool{}
 	asked := false
 	for i := 0; ; i++ {
@@ -37,24 +37,22 @@ func TestRedoInEveryPhase(t *testing.T) {
 			if err := ChooseFine(s, points); err != nil {
 				t.Fatal(err)
 			}
-		case "adjust":
-			if _, err := s.AddAdjustment(st.Suggestion.Control, st.Suggestion.To, true); err != nil {
+		case "enter":
+			if err := s.Correct(st.Controls[0], 50); err != nil {
 				t.Fatal(err)
 			}
-			tv.Adjust(st.Suggestion.Control, st.Suggestion.Delta)
+		case "adjust":
+			apply(t, s, tv, st)
 		case "read":
 			before := s.MarkUndo(0)
 			bad := readWith(s, st, colorsci.XYZ{X: 3, Y: 2, Z: 9})
-			adjusted := false
+			adjusted := 0
 			// Follow the wrong suggestion once per round; after every reading,
 			// no session could converge.
 			if after := Next(s); after.Kind == "adjust" && !followed[stopKey(s)] {
 				followed[stopKey(s)] = true
-				if _, err := s.AddAdjustment(after.Suggestion.Control, after.Suggestion.To, true); err != nil {
-					t.Fatal(err)
-				}
-				tv.Adjust(after.Suggestion.Control, after.Suggestion.Delta)
-				adjusted = true
+				apply(t, s, tv, after)
+				adjusted = len(after.Changes)
 				Next(s)
 			}
 			if err := Redo(s, bad.ID); err != nil {
@@ -65,9 +63,7 @@ func TestRedoInEveryPhase(t *testing.T) {
 				t.Fatalf("after redo in %s: %+v", st.Phase, again)
 			}
 			got := s.MarkUndo(0)
-			if adjusted {
-				got.Adjustments-- // the change is still set on the TV
-			}
+			got.Adjustments -= adjusted // the changes are still set on the TV
 			if !reflect.DeepEqual(got, before) {
 				t.Fatalf("%s: redo left something behind\n got %+v\nwant %+v", st.Phase, got, before)
 			}
@@ -82,7 +78,7 @@ func TestRedoInEveryPhase(t *testing.T) {
 			}
 			phases[strings.SplitN(st.Phase, ":", 2)[0]] = true
 		case "done":
-			for _, p := range []string{"before", "noise", "gain", "offset", "fine", "color", "sweep"} {
+			for _, p := range []string{"before", "brightness", "peak", "noise", "gain", "offset", "fine", "color", "sweep"} {
 				if !phases[p] {
 					t.Errorf("never redid a reading in %s", p)
 				}
@@ -148,8 +144,8 @@ func TestRedoOldSession(t *testing.T) {
 	if err := Redo(s, 2); err != nil {
 		t.Fatal(err)
 	}
-	if st := Next(s); st.Patch.Level != 10 {
-		t.Fatalf("got %+v, want the 10%% gray again", st)
+	if st := Next(s); st.Patch.Level != 0 {
+		t.Fatalf("got %+v, want black again", st)
 	}
 	s.AddReading(session.Reading{Phase: PhaseGain, Cycle: 1, Level: 80})
 	s.Undo = nil

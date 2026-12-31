@@ -30,6 +30,12 @@ Programs that control keyboard or PC lights (Logitech, Gigabyte RGB Fusion, MSI
 Center) are known to get in the way of meters. Close them if readings fail.
 
 
+THE USB STICK
+
+Format the stick for the pattern files as FAT32 or NTFS. Many TVs can't read
+exFAT, which larger sticks often come with, and say the stick is damaged.
+
+
 TO REMOVE THE APP
 
 Delete this folder. Your sessions are in %AppData%\easy-calibrate.

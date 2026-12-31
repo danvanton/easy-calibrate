@@ -23,6 +23,12 @@ once, then unplug the meter and plug it back in:
 Then log out and back in.
 
 
+THE USB STICK
+
+Format the stick for the pattern files as FAT32 or NTFS. Many TVs can't read
+exFAT, which larger sticks often come with, and say the stick is damaged.
+
+
 TO REMOVE THE APP
 
 Delete this folder. Your sessions are in ~/.config/easy-calibrate.

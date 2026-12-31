@@ -345,7 +345,7 @@ func readme(o Options, plan []Patch) string {
 	} else {
 		b.WriteString("SDR, Rec.709.\r\n")
 	}
-	b.WriteString("\r\nCopy this folder to a USB stick as is and play the files in the TV's own media player.\r\n")
+	b.WriteString("\r\nCopy this folder as is to a USB stick formatted as FAT32 or NTFS. Many TVs can't\r\nread exFAT and may say the stick is damaged.\r\n\r\nThen play the files in the TV's own media player.\r\n")
 	b.WriteString("Do not play them through a media server that might transcode: that changes the levels.\r\n")
 	b.WriteString("Easy Calibrate tells you which file to play at each step.\r\n\r\n")
 	for _, p := range plan {

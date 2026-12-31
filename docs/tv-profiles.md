@@ -19,7 +19,7 @@ Every direction has a "Can't find it?" list, and every adjustment can be skipped
 
 ## Hisense U8H (Google TV)
 
-Not checked on a real TV yet.
+Used once on a real 55U8H: the White Balance menu was where the app said. The rest is not checked yet.
 
 | What | Status |
 |---|---|

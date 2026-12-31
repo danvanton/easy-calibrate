@@ -4,6 +4,10 @@
   "open": "Press the settings button on the TV remote.",
   "finePoints": 20,
   "places": {
+    "picture": {
+      "path": ["Settings", "Display & Sound", "Picture"],
+      "pick": "Find {color}. It is separate from Backlight."
+    },
     "whiteBalance2": {
       "path": ["Settings", "Display & Sound", "Picture", "Calibration Settings", "White Balance"],
       "likely": ["2-point"],

@@ -74,7 +74,7 @@ The 2-point grayscale tunes one bright and one dark patch, so steps in between o
 
 ## Not in this milestone
 
-Saturation steps and a ColorChecker-style set, peak brightness and clipping, and delta E ITP. Per-TV menu paths were added afterwards: see [menu directions per TV](tv-profiles.md).
+Saturation steps and a ColorChecker-style set, and delta E ITP. Per-TV menu paths were added afterwards: see [menu directions per TV](tv-profiles.md).
 
 ## Redoing a reading
 
@@ -85,4 +85,4 @@ Added after the first session on a real TV, where Read was pressed before the ne
 - Steps of a sweep don't build on each other, so any of them can be redone alone while that sweep is the newest thing measured, including from the report.
 - Discarded readings stay in the session file under `discarded`.
 - Sessions started in v0.1.0 have no saved states, so in those only sweep readings can be redone until new readings are made.
-- The "was the TV still playing…" question compares a reading with the one before it. It doesn't ask when the two patterns can look the same: near black (5 % and below), and above an HDR TV's peak. Until the peak has been measured it assumes 250 nits, so in the first HDR10 sweep it can't notice a missed change above 60 %.
+- The "was the TV still playing…" question compares a reading with the one before it. It doesn't ask when the two patterns can look the same: near black (5 % and below), and above an HDR TV's peak. It also asks when a step from 10 % up reads almost black.

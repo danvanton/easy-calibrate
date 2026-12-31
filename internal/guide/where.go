@@ -20,7 +20,7 @@ type Where struct {
 // where returns the menu directions for a step, or nil when the TV has no
 // profile or the step needs no menu.
 func where(s *session.Session, st Step) *Where {
-	if st.Kind != "adjust" && st.Kind != "choose" {
+	if st.Kind != "adjust" && st.Kind != "choose" && st.Kind != "enter" {
 		return nil
 	}
 	tv := tvs.Find(s.Setup.TV)
@@ -28,7 +28,9 @@ func where(s *session.Session, st Step) *Where {
 		return nil
 	}
 	key, controls := tvs.WhiteBalance2, session.WhiteBalanceControls
-	if _, ok := phaseColor(st.Phase); ok {
+	if isLevels(st.Phase) {
+		key, controls = tvs.Picture, st.Controls
+	} else if _, ok := phaseColor(st.Phase); ok {
 		key, controls = tvs.ColorTuner, st.Controls
 	} else if _, ok := phaseLevel(st.Phase); ok {
 		key, controls = finePlace(s.FinePoints), st.Controls

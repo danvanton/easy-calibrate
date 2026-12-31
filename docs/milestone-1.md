@@ -1,5 +1,7 @@
 # Milestone 1: laptop build, Spyder5, USB patterns, guided grayscale
 
+> Changed since the first session on a real TV: see [milestone 3](milestone-3.md) for how changes are now suggested, the order of the steps, and when Quick stops.
+
 Goal: calibrate the grayscale (2-point white balance) of a Hisense 55U8H with a Spyder5, using pattern files on a USB stick played in the TV's own media player, guided one step at a time.
 
 ## What's in it

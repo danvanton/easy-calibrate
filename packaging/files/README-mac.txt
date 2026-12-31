@@ -11,6 +11,12 @@ EASY CALIBRATE FOR MAC
 Everything the app needs is inside it. There is nothing else to install.
 
 
+THE USB STICK
+
+Format the stick for the pattern files as FAT32 or NTFS. Many TVs can't read
+exFAT, which larger sticks often come with, and say the stick is damaged.
+
+
 TO REMOVE THE APP
 
 Move it to the Trash. Your sessions are in

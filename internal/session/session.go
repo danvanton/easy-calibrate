@@ -42,6 +42,7 @@ type Setup struct {
 	GainLevel   float64            `json:"gainLevel"`   // patch used for Gain, default 80
 	OffsetLevel float64            `json:"offsetLevel"` // patch used for Offset, default 20
 	BeforeSweep bool               `json:"beforeSweep"` // measure the full grayscale first
+	Brightness  bool               `json:"brightness"`  // set Brightness and check Contrast before the white balance
 	Color       bool               `json:"color"`       // calibrate colors after the grayscale
 	Controls    map[string]float64 `json:"controls"`    // starting white balance and color tuner values
 	Meter       string             `json:"meter"`       // filled in by the app
@@ -98,6 +99,13 @@ func (s *Setup) Normalize() {
 // WhiteBalanceControls are the 2-point controls the guidance uses.
 var WhiteBalanceControls = []string{"Red Gain", "Green Gain", "Blue Gain", "Red Offset", "Green Offset", "Blue Offset"}
 
+// The picture controls set before the white balance. They aren't filled in with
+// 0 like the others: without a starting value the guidance asks for it.
+const (
+	Brightness = "Brightness"
+	Contrast   = "Contrast"
+)
+
 // ColorControls are the color tuner (CMS) controls for one color.
 func ColorControls(color string) []string {
 	return []string{color + " Hue", color + " Saturation", color + " Brightness"}
@@ -151,9 +159,10 @@ type Adjustment struct {
 	Control       string    `json:"control"`
 	Before        float64   `json:"before"`
 	After         float64   `json:"after"`
-	ReadingBefore int       `json:"readingBefore"` // reading ID, 0 if none
-	ReadingAfter  int       `json:"readingAfter"`  // filled in by the next reading
-	Suggested     bool      `json:"suggested"`     // matched the app's suggestion
+	ReadingBefore int       `json:"readingBefore"`      // reading ID, 0 if none
+	ReadingAfter  int       `json:"readingAfter"`       // filled in by the next reading
+	Suggested     bool      `json:"suggested"`          // matched the app's suggestion
+	Recorded      *float64  `json:"recorded,omitempty"` // the value first entered, if it was corrected later
 	Time          time.Time `json:"time"`
 }
 
@@ -184,8 +193,10 @@ type Session struct {
 	End         *Snapshot           `json:"end,omitempty"`
 	Controls    map[string]float64  `json:"controls"` // current values
 	Sensitivity map[string]float64  `json:"sensitivity"`
-	Response    map[string]Response `json:"response,omitempty"` // learned effect of the color controls
-	Learned     map[int]bool        `json:"learned"`            // adjustment IDs already used for sensitivity
+	Response    map[string]Response `json:"response,omitempty"`  // learned effect of the color controls
+	Learned     map[int]bool        `json:"learned"`             // adjustment IDs already used for sensitivity
+	Limits      map[string]Limit    `json:"limits,omitempty"`    // where controls stop having an effect
+	GainLevel   float64             `json:"gainLevel,omitempty"` // patch chosen for Gain, 0 until it is
 	Phase       string              `json:"phase"`
 	Cycle       int                 `json:"cycle"`
 	FinePoints  int                 `json:"finePoints,omitempty"` // 10 or 20 while and after fine-tuning
@@ -210,6 +221,13 @@ type Response struct {
 	L float64 `json:"l"`
 	C float64 `json:"c"`
 	H float64 `json:"h"`
+}
+
+// Limit is the range a control was seen to work in. Beyond it, changes did
+// nothing. nil means no end was found.
+type Limit struct {
+	Up   *float64 `json:"up,omitempty"`
+	Down *float64 `json:"down,omitempty"`
 }
 
 // New starts a session from a setup.
@@ -331,6 +349,62 @@ func (s *Session) AddAdjustment(control string, after float64, suggested bool) (
 	s.Controls[control] = after
 	s.Adjustments = append(s.Adjustments, a)
 	return a, nil
+}
+
+// Correct fixes the recorded value of a control that the TV already shows
+// differently. No menu was changed, so it isn't a change to learn from:
+// instead the entry that was wrong is fixed, which is the control's last
+// change, or its starting value if it wasn't changed yet.
+func (s *Session) Correct(control string, value float64) error {
+	control = strings.TrimSpace(control)
+	if control == "" {
+		return errors.New("control name is empty")
+	}
+	old, had := s.Controls[control]
+	if had && old == value {
+		return nil
+	}
+	s.Controls[control] = value
+	since := 0 // rounds from here on were summed up with the wrong value
+	last := -1
+	for i, a := range s.Adjustments {
+		if a.Control == control {
+			last = i
+		}
+	}
+	if last >= 0 {
+		a := &s.Adjustments[last]
+		if a.Recorded == nil {
+			a.Recorded = &old
+		}
+		a.After, a.Suggested = value, false
+		since = a.Cycle
+		if s.Learned[a.ID] {
+			delete(s.Sensitivity, SensName(control))
+			delete(s.Response, control)
+		}
+	} else {
+		if s.Start.Controls == nil {
+			s.Start.Controls = map[string]float64{}
+		}
+		s.Start.Controls[control] = value
+	}
+	delete(s.Limits, control) // they were in terms of the old numbers
+	for _, c := range s.Cycles {
+		if c.Cycle >= since && had && c.Controls[control] == old {
+			c.Controls[control] = value
+		}
+	}
+	return nil
+}
+
+// SensName is where a control's sensitivity is kept. Multi-point controls
+// share one per channel, so each gray step starts from what the last taught.
+func SensName(control string) string {
+	if color, _, ok := strings.Cut(control, " "); ok && strings.HasSuffix(control, "%") {
+		return color + " multi-point"
+	}
+	return control
 }
 
 // LastReading returns the newest reading in a phase and cycle.
