@@ -237,6 +237,7 @@ type stateResp struct {
 	Defaults   map[string]any    `json:"defaults"`
 	StopText   map[string]string `json:"stopText"`
 	Redo       []int             `json:"redo"` // IDs of the readings that can be redone, newest first
+	Graph      *Graph            `json:"graph,omitempty"`
 }
 
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
@@ -269,6 +270,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		st := guide.Next(view)
 		resp.Session, resp.Step, resp.Redo = view, &st, guide.Redoable(view)
 		view.Undo = nil // only needed here
+		resp.Graph = BuildGraph(view)
 		for k, v := range view.Stops {
 			resp.StopText[k] = guide.StopMessage(v)
 		}

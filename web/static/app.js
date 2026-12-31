@@ -369,6 +369,7 @@ function renderStep() {
   }
 
   renderWhere(st);
+  renderGraphs(state.graph);
 
   const stops = Object.entries(state.stopText || {}).map(([k, v]) => {
     const [phase, round] = k.split('/');

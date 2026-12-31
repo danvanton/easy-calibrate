@@ -11,6 +11,11 @@
   --r: #ef6461;
   --g: #4cc38a;
   --b: #6aa8ff;
+  /* Line graphs: checked for contrast and color blindness on --panel. */
+  --chart-r: #e66767;
+  --chart-g: #199e70;
+  --chart-b: #3987e5;
+  --chart-before: #6b727d;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -102,3 +107,16 @@ button.small { padding: 4px 12px; font-size: 13px; float: right; }
 .adjust-row .hint { align-self: center; margin: 0; }
 .notice { border-color: var(--warn); }
 .notice p { margin-top: 0; }
+
+/* Live graphs */
+#graphs h3 { margin: 0 0 8px; }
+#graphs h4 { margin: 8px 0 2px; font-size: 14px; }
+.plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 8px 20px; }
+.plot { position: relative; min-height: 190px; overflow: hidden; touch-action: pan-y; }
+.plot svg { display: block; }
+.plot .end { fill: var(--text); font-weight: 600; }
+.legend { display: flex; flex-wrap: wrap; gap: 2px 14px; font-size: 13px; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.tip { position: absolute; top: 8px; background: #0d0f12; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; font-size: 13px; line-height: 1.4; pointer-events: none; white-space: nowrap; }
+.scroll { overflow-x: auto; }
+.try-result { font-weight: 600; margin: 10px 0; }
