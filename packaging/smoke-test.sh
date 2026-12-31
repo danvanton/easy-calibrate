@@ -23,6 +23,16 @@ bare() { env PATH=/nonexistent "$@"; }
 echo "== version"
 bare "$exe" version
 
+case $(uname -s) in MINGW* | MSYS*)
+  echo "== Windows shows what the app is"
+  (cd "$dir" && powershell.exe -NoProfile -Command '
+    $v = (Get-Item EasyCalibrate.exe).VersionInfo
+    $v | Format-List ProductName, CompanyName, ProductVersion, FileVersionRaw
+    if ($v.ProductName -ne "Easy Calibrate" -or -not $v.CompanyName -or -not $v.ProductVersion) { exit 1 }') ||
+    fail "Windows details"
+  ;;
+esac
+
 echo "== pattern files, HDR10 and SDR (encodes, then checks what it decodes)"
 for f in hdr10 sdr; do
   bare "$exe" patterns -format "$f" -step 50 -size 640x360 -minutes 0.1 -out "$work/$f" >"$work/log" 2>&1 || fail "$f patterns"

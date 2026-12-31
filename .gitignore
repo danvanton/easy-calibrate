@@ -3,3 +3,6 @@
 /easycal.exe
 *.test
 /EasyCalibrate patterns/
+# Made by the packaging scripts. Ignored, so the version stamp in a release says it was built from clean source.
+/tools/
+*.syso
