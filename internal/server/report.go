@@ -17,6 +17,7 @@ type ReportRow struct {
 	After  *session.Eval `json:"after,omitempty"`
 	Scored bool          `json:"scored"` // black and the color set's white are shown but not scored
 	Color  string        `json:"color,omitempty"`
+	Note   string        `json:"note,omitempty"` // what the score doesn't show
 }
 
 // Summary is the one-glance score of a sweep.
@@ -41,6 +42,7 @@ type Report struct {
 	End         *session.Snapshot    `json:"end,omitempty"`
 	Adjustments []session.Adjustment `json:"adjustments"`
 	Notes       []string             `json:"notes"`
+	Advice      []string             `json:"advice,omitempty"` // what the white balance can't fix
 }
 
 // BuildReport recomputes every evaluation from the raw XYZ with the whole
@@ -48,6 +50,7 @@ type Report struct {
 func BuildReport(s *session.Session) Report {
 	rep := Report{PassDE: s.Setup.PassDE, Start: s.Start, End: s.End, Adjustments: s.Adjustments, Notes: s.Notes}
 	rep.Rows, rep.Before, rep.After = reportRows(s, s.Plan())
+	rep.Advice = guide.ReportAdvice(s, final(rep.Rows))
 	if s.Setup.Color {
 		rep.ColorRows, rep.ColorBefore, rep.ColorAfter = reportRows(s, s.ColorPlan())
 	}
@@ -70,6 +73,9 @@ func reportRows(s *session.Session, plan []patterns.Patch) (rows []ReportRow, be
 		row := ReportRow{Level: p.Level, Name: p.Name, File: p.File, Color: p.Color,
 			Scored: p.Level > 0 && p.Color != patterns.ColorWhite,
 			Before: latest(guide.PhaseBefore, p), After: latest(guide.PhaseSweep, p)}
+		if e := latestOf(row); row.Scored && p.Color == "" && e != nil {
+			row.Note = guide.TintNote(*e, s.Setup.PassDE)
+		}
 		if row.Scored {
 			add(before, row.Before, s.Setup.PassDE)
 			add(after, row.After, s.Setup.PassDE)
@@ -77,6 +83,25 @@ func reportRows(s *session.Session, plan []patterns.Patch) (rows []ReportRow, be
 		rows = append(rows, row)
 	}
 	return rows, finishSummary(before), finishSummary(after)
+}
+
+// latestOf is a step's final reading, or the first one if there is no other.
+func latestOf(r ReportRow) *session.Eval {
+	if r.After != nil {
+		return r.After
+	}
+	return r.Before
+}
+
+// final is the final sweep by gray level.
+func final(rows []ReportRow) map[float64]session.Eval {
+	out := map[float64]session.Eval{}
+	for _, r := range rows {
+		if r.After != nil {
+			out[r.Level] = *r.After
+		}
+	}
+	return out
 }
 
 func finishSummary(sum *Summary) *Summary {

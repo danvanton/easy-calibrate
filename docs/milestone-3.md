@@ -1,0 +1,40 @@
+# Milestone 3: brightness and contrast, and better advice
+
+What the first sessions on a real TV (Hisense 55U8H, HDR10, Spyder5) changed. Tested since then only on a simulated TV that has the problems the real one showed (`internal/guide/u8h_test.go`).
+
+## Brightness and contrast
+
+These decide how light every gray is, which white balance can't fix, so they come right after the first measurements. Both can be skipped, or turned off in Setup.
+
+1. **Contrast** is only changed if bright detail is lost: when a channel gives almost as much light (92 % or more) at one bright step as at the next one up. It then goes down 5 at a time. If that doesn't help, it is put back. SDR compares 100 % with the step below; HDR compares two steps well under the TV's peak, because closer to it a TV compresses the picture on purpose. With a before sweep this uses the readings already taken.
+2. **Brightness** is set on the 10 % patch, to within 15 % of the target or as near as whole clicks get. The first change is at most 3 clicks; after that the measured effect is used.
+3. **White again,** if either was changed, because everything is scored against it. SDR also reads black.
+
+If Setup has no starting value, the app asks what the TV shows when it needs it.
+
+## How changes are suggested
+
+This replaces the rules in [milestone 1](milestone-1.md) for Gain, Offset and fine-tuning.
+
+- Each control is taken to scale its own channel's light by some percent per click. The app predicts the error after each possible change and suggests the best single one.
+- Until a control has been tried, a change is at most 5 clicks. Afterwards at most 20.
+- The effect is measured against the channels that weren't touched, so a TV that slowly dims doesn't confuse it. Two channels changed together can both be learned from; all three can't. Nothing is learned when some other setting changed at the same time.
+- **A change that does nothing** marks the end of that control's range. The app has it put back and brings the other colors down instead. If going back does have an effect, the end is moved to where the change had reached.
+- **Correcting a number** ("I didn't change the TV") fixes the record and isn't learned from.
+- **The Gain patch** is the brightest gray that asks for at most 70 % of an HDR TV's measured peak, and no brighter than the one in Setup.
+- **Quick** now stops at 70 % of the pass threshold (2.1 of 3.0), because the steps next to the adjusted one are usually a bit worse.
+- Fine-tuning leaves a gray alone below 0.4 nits. The Spyder5 didn't seem to see blue changes at 0.3.
+- If the last changes made things worse, the best values are set again, also for Gain and Offset.
+
+## Scores
+
+- Sweeps read 100 % first, so the error shown live is the one in the report.
+- The report flags dark steps that pass with a strong tint, and says when the grays are too light or dark overall and which settings affect that.
+- If the meter-noise readings drift more than 1 % in one direction, the app asks for a longer warm-up and reads again, up to three more times.
+
+## Known limits
+
+- All the thresholds come from one TV and one meter.
+- Brightness aims at the 10 % step only. On the U8H, 20 % stayed 60 % too light at the best setting; the report says so but the app doesn't guide the Gamma setting.
+- Offsets are tuned on 20 %, and what that does to the color at 10 % in HDR is below what the meter can judge.
+- The Backlight isn't guided. The report gives the measured white and the usual range for SDR.

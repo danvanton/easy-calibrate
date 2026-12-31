@@ -90,6 +90,13 @@ func TestTryGraphShowsWhetherAChangeHelped(t *testing.T) {
 	if g := BuildGraph(s).Tries; g.Result != "worse" || len(g.Tries) != 4 {
 		t.Fatalf("overshoot: %+v", g)
 	}
+	// Red Gain turns out to have stayed at 14.
+	if err := s.Correct("Red Gain", 14); err != nil {
+		t.Fatal(err)
+	}
+	if g := BuildGraph(s).Tries; g.Result != "" || len(g.Tries[3].Changes) != 0 {
+		t.Fatalf("corrected to no change: %+v", g)
+	}
 	// It stays up when the guidance moves on, until the next patch is read.
 	s.Phase = guide.PhaseOffset
 	if g := BuildGraph(s).Tries; g == nil || g.Name != "80% gray" {

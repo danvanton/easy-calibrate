@@ -7,6 +7,9 @@
 //	before  (optional) read every gray step, for the before/after report
 //	white   (if there was no before sweep) read 100 % once, for the
 //	        reference white that delta E is scored against
+//	contrast    (optional) check that the brightest steps aren't clipped
+//	brightness  (optional) set Brightness on the 10 % patch, see levels.go
+//	peak    after such a change, read white again
 //	noise   read the Gain patch three times to learn the meter's noise
 //	gain    adjust Gain on a bright patch until the stop rule ends it
 //	offset  adjust Offset on a dark patch until the stop rule ends it
@@ -50,8 +53,13 @@ const (
 	MinGain         = 0.3 // delta E drop over the last two adjustments below which progress is "flat"
 	MaxCycles       = 3
 	MaxAdjustments  = 12 // per phase and round, a safety net for Thorough
+	quickShare      = 0.7
+	minGainLevel    = 50.0 // percent, the darkest patch Gain is adjusted on
+	gainHeadroom    = 0.7  // the Gain patch asks for at most this share of the TV's peak
+	maxDrift        = 1.0  // percent over NoiseReads readings before the TV counts as settled
+	maxNoiseReads   = 2 * NoiseReads
 	ThoroughGoal    = 1.0
-	DefaultGainSens = 1.0 // percent of channel balance per click, before any are learned
+	DefaultGainSens = 1.0 // percent of the channel's light per click, before any are learned
 	DefaultOffSens  = 1.5
 )
 
@@ -63,6 +71,7 @@ const (
 	StopFlat      = "flat"
 	StopTradeoff  = "tradeoff"
 	StopLimit     = "limit"
+	StopDark      = "dark"
 )
 
 // StopMessage is the plain-words explanation of a stop reason.
@@ -82,6 +91,8 @@ func StopMessage(reason string) string {
 		return "This is as close as the TV's own controls get it."
 	case StopSkipped:
 		return "Skipped."
+	case StopDark:
+		return "Left as it is: this gray is too dark for the meter to judge its color."
 	case StopLimit:
 		return "Stopped after many adjustments on this patch."
 	}
@@ -106,11 +117,12 @@ type Step struct {
 	Patch      *patterns.Patch `json:"patch,omitempty"`
 	Title      string          `json:"title"`
 	Message    string          `json:"message"`
-	Suggestion *Suggestion     `json:"suggestion,omitempty"`
+	Suggestion *Suggestion     `json:"suggestion,omitempty"` // the first of Changes
+	Changes    []Suggestion    `json:"changes,omitempty"`    // everything to change before the next reading
 	Eval       *session.Eval   `json:"eval,omitempty"`
 	Pass       bool            `json:"pass"`
 	Progress   string          `json:"progress,omitempty"` // "3 of 11"
-	Controls   []string        `json:"controls,omitempty"` // color phases: the controls that can be changed
+	Controls   []string        `json:"controls,omitempty"` // the controls that can be changed in this step
 	Where      *Where          `json:"where,omitempty"`    // menu directions, for TVs with a profile
 }
 
@@ -169,19 +181,31 @@ func TargetY(s *session.Session, p patterns.Patch) float64 {
 func measuredY(s *session.Session, level float64) float64 {
 	for i := len(s.Readings) - 1; i >= 0; i-- {
 		r := s.Readings[i]
-		if r.Color == "" && math.Abs(r.Level-level) < 0.01 && (r.Phase == PhaseSweep || strings.HasPrefix(r.Phase, finePrefix) || r.Phase == PhaseBefore || r.Phase == PhaseWhite) {
+		if r.Color == "" && math.Abs(r.Level-level) < 0.01 && isReference(r.Phase) {
 			return r.XYZ.Y
 		}
 	}
 	return 0
 }
 
-// Goal is the delta E the loop aims for.
+// isReference reports whether a phase's white and black readings are what
+// other readings are scored against.
+func isReference(phase string) bool {
+	switch phase {
+	case PhaseBefore, PhaseWhite, PhaseContrast, PhasePeak, PhaseSweep:
+		return true
+	}
+	return strings.HasPrefix(phase, finePrefix)
+}
+
+// Goal is the delta E the loop aims for. Quick goes a little under the pass
+// threshold, because the steps next to the adjusted patch are usually worse
+// and a reading at 2.9 can come out over 3 the next time.
 func Goal(s *session.Session) float64 {
 	if s.Setup.Level == session.Thorough {
 		return math.Min(ThoroughGoal, s.Setup.PassDE)
 	}
-	return s.Setup.PassDE
+	return quickShare * s.Setup.PassDE
 }
 
 // Begin moves a new session to its first phase.
@@ -199,6 +223,9 @@ func Next(s *session.Session) Step {
 	for i := 0; i < 20; i++ { // phases can finish without new input; loop until a step needs the user
 		st, advanced := next(s)
 		if !advanced {
+			if len(st.Changes) > 0 {
+				st.Suggestion = &st.Changes[0]
+			}
 			st.Where = where(s, st)
 			if st.Kind == "read" && s.Redoing == st.Phase {
 				st.Message = redoMessage(s, st.Patch)
@@ -224,6 +251,12 @@ func next(s *session.Session) (Step, bool) {
 		return sweepStep(s)
 	case PhaseWhite:
 		return whiteStep(s)
+	case PhaseBrightness:
+		return brightnessStep(s)
+	case PhaseContrast:
+		return contrastStep(s)
+	case PhasePeak:
+		return peakStep(s)
 	case PhaseNoise:
 		return noiseStep(s)
 	case PhaseGain, PhaseOffset:
@@ -241,8 +274,31 @@ func next(s *session.Session) (Step, bool) {
 	}
 }
 
+// sweepPlan is the order a sweep reads in: white first, because everything
+// else is scored against it, then from black up.
+func sweepPlan(s *session.Session) []patterns.Patch {
+	grays := s.Plan()
+	n := len(grays) - 1
+	plan := append([]patterns.Patch{grays[n]}, grays[:n]...)
+	return append(plan, s.ColorPlan()...)
+}
+
+// Rescore scores a sweep's readings again after its white or black was read
+// (again), so the log agrees with the report.
+func Rescore(s *session.Session, r session.Reading) {
+	if r.Color != "" || (r.Level != 100 && r.Level != 0) || (r.Phase != PhaseBefore && r.Phase != PhaseSweep) {
+		return
+	}
+	for i := range s.Readings {
+		x := &s.Readings[i]
+		if x.Phase == r.Phase && x.Color == "" && (x.Phase != PhaseSweep || x.ID > s.SweepFrom) {
+			x.Eval = Evaluate(s, s.Patch(x.Level), x.XYZ)
+		}
+	}
+}
+
 func sweepStep(s *session.Session) (Step, bool) {
-	plan := s.FullPlan()
+	plan := sweepPlan(s)
 	type key struct {
 		level float64
 		color string
@@ -264,21 +320,32 @@ func sweepStep(s *session.Session) (Step, bool) {
 		}
 		return Step{
 			Kind: "read", Phase: s.Phase, Cycle: s.Cycle, Patch: &p, Title: title,
-			Message:  fmt.Sprintf("Play “%s” on the TV, wait for it to settle, then press Read.", p.File),
+			Message:  sweepMessage(p, i),
 			Progress: fmt.Sprintf("%d of %d", i+1, len(plan)),
 		}, false
 	}
 	if s.Phase == PhaseBefore {
-		s.Phase = PhaseNoise
+		toLevels(s)
 	} else {
 		s.Phase = PhaseDone
 	}
 	return Step{}, true
 }
 
+func sweepMessage(p patterns.Patch, i int) string {
+	msg := fmt.Sprintf("Play “%s” on the TV, wait for it to settle, then press Read.", p.File)
+	switch i {
+	case 0:
+		msg += " White comes first, because the other steps are scored against it."
+	case 1:
+		msg += " From here the files go in order."
+	}
+	return msg
+}
+
 func whiteStep(s *session.Session) (Step, bool) {
 	if len(s.PhaseReadings(PhaseWhite, s.Cycle)) > 0 {
-		s.Phase = PhaseNoise
+		toLevels(s)
 		return Step{}, true
 	}
 	p := s.Patch(100)
@@ -288,19 +355,79 @@ func whiteStep(s *session.Session) (Step, bool) {
 	}, false
 }
 
+// chooseGainLevel picks the patch for Gain. Above its peak an HDR TV rolls
+// off, and a channel that has run out of light there can't be raised, so the
+// patch has to be well below the peak.
+func chooseGainLevel(s *session.Session) float64 {
+	level := s.Setup.GainLevel
+	peak := measuredY(s, 100)
+	if s.Setup.Format != patterns.HDR10 || peak <= 0 {
+		return level
+	}
+	pick := s.Patch(level).Level
+	for _, p := range s.Plan() {
+		if p.Level < minGainLevel || p.Level > level {
+			continue
+		}
+		if p.Level == minGainLevel || colorsci.PQToNits(p.Signal) <= gainHeadroom*peak {
+			pick = p.Level
+		}
+	}
+	return pick
+}
+
+// gainPatch is the patch Gain is adjusted on.
+func gainPatch(s *session.Session) patterns.Patch {
+	if s.GainLevel > 0 {
+		return s.Patch(s.GainLevel)
+	}
+	return s.Patch(s.Setup.GainLevel) // sessions from before it was chosen
+}
+
+// toNoise starts the white balance.
+func toNoise(s *session.Session) {
+	s.GainLevel = chooseGainLevel(s)
+	s.Phase, s.Cycle = PhaseNoise, 1
+}
+
+// drift is how much the last readings of a steady patch moved in one
+// direction, in percent; 0 if they went up and down.
+func drift(rs []session.Reading) float64 {
+	first, last := rs[0].XYZ.Y, rs[len(rs)-1].XYZ.Y
+	if first <= 0 {
+		return 0
+	}
+	for i := 1; i < len(rs); i++ {
+		if (rs[i].XYZ.Y-rs[i-1].XYZ.Y)*(last-first) <= 0 {
+			return 0
+		}
+	}
+	return (last - first) / first * 100
+}
+
 func noiseStep(s *session.Session) (Step, bool) {
 	rs := s.PhaseReadings(PhaseNoise, 1)
-	p := s.Patch(s.Setup.GainLevel)
-	if len(rs) < NoiseReads {
-		return Step{
-			Kind: "read", Phase: PhaseNoise, Cycle: 1, Patch: &p, Title: "Check meter noise",
-			Message: fmt.Sprintf("Play “%s”. Keep the meter still: it will read %d times to learn how steady it is (reading %d of %d).",
-				p.File, NoiseReads, len(rs)+1, NoiseReads),
-			Progress: fmt.Sprintf("%d of %d", len(rs)+1, NoiseReads),
-		}, false
+	p := gainPatch(s)
+	step := Step{Kind: "read", Phase: PhaseNoise, Cycle: 1, Patch: &p, Title: "Check meter noise"}
+	if n := len(rs); n < NoiseReads {
+		step.Message = fmt.Sprintf("Play “%s”. Keep the meter still: it will read %d times to learn how steady it is (reading %d of %d).",
+			p.File, NoiseReads, n+1, NoiseReads)
+		step.Progress = fmt.Sprintf("%d of %d", n+1, NoiseReads)
+		return step, false
+	}
+	rs2 := rs[len(rs)-NoiseReads:]
+	d := drift(rs2)
+	if math.Abs(d) > maxDrift {
+		if len(rs) < maxNoiseReads {
+			step.Title = "Let the TV settle"
+			step.Message = fmt.Sprintf("The TV's brightness is still drifting: it moved %+.1f%% over the last %d readings. If it has been on for less than 30 minutes, let it warm up first. Then press Read, with the same pattern playing.", d, NoiseReads)
+			step.Progress = fmt.Sprintf("%d of up to %d", len(rs)+1, maxNoiseReads)
+			return step, false
+		}
+		s.Notes = append(s.Notes, fmt.Sprintf("The TV's brightness was still drifting when the adjustments started (%+.1f%% over %d readings), so small differences may not be real. A longer warm-up helps.", d, NoiseReads))
 	}
 	lo, hi := math.Inf(1), math.Inf(-1)
-	for _, r := range rs {
+	for _, r := range rs2 {
 		lo = math.Min(lo, r.Eval.DE)
 		hi = math.Max(hi, r.Eval.DE)
 	}
@@ -312,46 +439,54 @@ func noiseStep(s *session.Session) (Step, bool) {
 
 func loopStep(s *session.Session) (Step, bool) {
 	phase, cycle := s.Phase, s.Cycle
-	level := s.Setup.GainLevel
-	kind := "Gain"
+	p, kind, controls := gainPatch(s), "Gain", session.WhiteBalanceControls[:3]
 	if phase == PhaseOffset {
-		level = s.Setup.OffsetLevel
-		kind = "Offset"
+		p, kind, controls = s.Patch(s.Setup.OffsetLevel), "Offset", session.WhiteBalanceControls[3:]
 	}
-	p := s.Patch(level)
 	rs := s.PhaseReadings(phase, cycle)
 	adjs := s.PhaseAdjustments(phase, cycle)
-	title := fmt.Sprintf("Adjust %s (round %d)", kind, cycle)
+	step := Step{Phase: phase, Cycle: cycle, Patch: &p, Title: fmt.Sprintf("Adjust %s (round %d)", kind, cycle), Controls: controls}
+
+	if s.Stops[stopKey(s)] != "" {
+		if step.Changes = restore(s, p.Name, controls, rs); len(step.Changes) > 0 {
+			step.Kind = "adjust"
+			step.Title = "Set the best " + kind + " values"
+			step.Message = "The last changes didn't help, so go back to the values that measured best."
+			return step, false
+		}
+		de := rs[len(rs)-1].Eval.DE
+		if len(adjs) > 0 && adjs[len(adjs)-1].ReadingAfter == 0 {
+			de = best(rs).Eval.DE // those values were just set again
+		}
+		finishPhase(s, de)
+		return Step{}, true
+	}
 
 	// Need a fresh reading: none yet, or the last change hasn't been read.
 	if len(rs) == 0 || (len(adjs) > 0 && adjs[len(adjs)-1].ReadingAfter == 0) {
-		msg := fmt.Sprintf("Play “%s”, then press Read.", p.File)
+		step.Kind = "read"
+		step.Message = fmt.Sprintf("Play “%s”, then press Read.", p.File)
 		if len(rs) > 0 {
-			msg = "Keep the same pattern playing and press Read to check your change."
+			step.Message = "Keep the same pattern playing and press Read to check your change."
 		}
-		return Step{Kind: "read", Phase: phase, Cycle: cycle, Patch: &p, Title: title, Message: msg}, false
+		return step, false
 	}
 
-	last := rs[len(rs)-1]
 	learn(s, phase, cycle)
-	sug := suggest(s, phase, last.Eval)
-	if reason := stopReason(s, rs, sug); reason != "" {
-		s.Stops[fmt.Sprintf("%s/%d", phase, cycle)] = reason
-		finishPhase(s, last.Eval.DE)
+	ev := rs[len(rs)-1].Eval
+	changes, reason := advise(s, controls, rs, len(adjs), Goal(s))
+	if reason != "" {
+		s.Stops[stopKey(s)] = reason
 		return Step{}, true
 	}
-	ev := last.Eval
-	return Step{
-		Kind: "adjust", Phase: phase, Cycle: cycle, Patch: &p, Title: title,
-		Message: fmt.Sprintf("Open the TV's white balance menu (2-point) and make this change, then enter the new value. %s",
-			StatusLine(ev, s.Setup.PassDE)),
-		Suggestion: &sug, Eval: &ev, Pass: ev.DE < s.Setup.PassDE,
-	}, false
+	step.Kind, step.Changes, step.Eval, step.Pass = "adjust", changes, &ev, ev.DE < s.Setup.PassDE
+	step.Message = "Open the TV's white balance menu (2-point), make this change, then enter what the TV shows now. " + StatusLine(ev, s.Setup.PassDE)
+	return step, false
 }
 
 // StatusLine is a one-line plain summary of a gray reading.
 func StatusLine(e session.Eval, pass float64) string {
-	verdict := "Within target."
+	verdict := "Already within target, but this should bring it closer."
 	if e.DE >= pass {
 		verdict = "Not there yet."
 	}
@@ -398,33 +533,26 @@ func bestCycle(s *session.Session) session.CycleSummary {
 	return best
 }
 
-// bestStep asks for one control at a time until the TV matches the best
-// round, then moves on to the final sweep.
+// bestStep asks for the best round's values, then moves on.
 func bestStep(s *session.Session) (Step, bool) {
 	if len(s.Cycles) == 0 {
 		offerFine(s)
 		return Step{}, true
 	}
 	best := bestCycle(s)
+	why := fmt.Sprintf("Round %d had the lowest overall error, so the final sweep should measure its values.", best.Cycle)
+	var changes []Suggestion
 	for _, k := range session.WhiteBalanceControls {
-		from, to := s.Controls[k], best.Controls[k]
-		if from == to {
-			continue
+		if from, to := s.Controls[k], best.Controls[k]; from != to {
+			changes = append(changes, newSuggestion(k, from, to, why))
 		}
-		verb := "Raise"
-		if to < from {
-			verb = "Lower"
-		}
-		sug := Suggestion{
-			Control: k, From: from, To: to, Delta: to - from,
-			Why:  fmt.Sprintf("Round %d had the lowest overall error, so the final sweep should measure its values.", best.Cycle),
-			Text: fmt.Sprintf("%s %s by %s (from %s to %s).", verb, k, fmtNum(math.Abs(to-from)), fmtNum(from), fmtNum(to)),
-		}
+	}
+	if len(changes) > 0 {
 		return Step{
 			Kind: "adjust", Phase: PhaseBest, Cycle: s.Cycle,
-			Title:      "Set the best values",
-			Message:    "Gain and Offset kept trading error, so go back to the best round's values. Make this change in the TV's white balance menu, then enter the new value.",
-			Suggestion: &sug,
+			Title:   "Set the best values",
+			Message: "Gain and Offset kept trading error, so go back to the best round's values in the TV's white balance menu.",
+			Changes: changes, Controls: session.WhiteBalanceControls,
 		}, false
 	}
 	offerFine(s)
@@ -440,193 +568,7 @@ func tradeoffNote(s *session.Session) string {
 	return fmt.Sprintf("%s Best overall set was round %d: %s.", StopMessage(StopTradeoff), best.Cycle, strings.Join(parts, ", "))
 }
 
-// stopReason applies the stop rule to the readings of one phase and round.
-func stopReason(s *session.Session, rs []session.Reading, sug Suggestion) string {
-	n := len(rs)
-	de := rs[n-1].Eval.DE
-	goal := Goal(s)
-	if de < goal {
-		return StopPass
-	}
-	// The error left is about what the meter can tell apart.
-	if s.Noise > 0 && de <= s.Noise && de < s.Setup.PassDE {
-		return StopNoise
-	}
-	if sug.Delta == 0 {
-		return StopOvershoot
-	}
-	if n >= 3 {
-		d1 := rs[n-2].Eval.DE - de
-		d2 := rs[n-3].Eval.DE - rs[n-2].Eval.DE
-		if s.Noise > 0 && math.Abs(d1) < s.Noise && math.Abs(d2) < s.Noise && de < s.Setup.PassDE {
-			return StopNoise
-		}
-		// Flat progress ends Quick; Thorough keeps going toward its goal.
-		if s.Setup.Level != session.Thorough && rs[n-3].Eval.DE-de < MinGain && de < s.Setup.PassDE {
-			return StopFlat
-		}
-	}
-	if len(s.PhaseAdjustments(s.Phase, s.Cycle)) >= MaxAdjustments {
-		return StopLimit
-	}
-	return ""
-}
-
 func channelName(i int) string { return [3]string{"Red", "Green", "Blue"}[i] }
-
-// suggest picks the channel furthest from 100 % and the number of clicks to
-// move it, using the learned sensitivity. Delta is 0 when even one click
-// would overshoot.
-func suggest(s *session.Session, phase string, e session.Eval) Suggestion {
-	dev := [3]float64{e.Balance.R - 100, e.Balance.G - 100, e.Balance.B - 100}
-	ch := 0
-	for i := 1; i < 3; i++ {
-		if math.Abs(dev[i]) > math.Abs(dev[ch]) {
-			ch = i
-		}
-	}
-	kind := "Gain"
-	if phase == PhaseOffset {
-		kind = "Offset"
-	}
-	control := channelName(ch) + " " + kind
-	if level, ok := phaseLevel(phase); ok {
-		control = session.FineControls(level)[ch]
-	}
-	sens := Sensitivity(s, control)
-	clicks := math.Round(math.Abs(dev[ch]) / sens)
-	// One click moves the channel by sens; if that's more than twice what's
-	// left, the press lands further away on the other side.
-	if clicks == 0 || sens > 2*math.Abs(dev[ch]) {
-		return Suggestion{Control: control, Why: fmt.Sprintf("%s is %+.1f%%, less than one click.", channelName(ch), dev[ch])}
-	}
-	delta := -math.Copysign(clicks, dev[ch])
-	from := s.Controls[control]
-	verb := "Raise"
-	if delta < 0 {
-		verb = "Lower"
-	}
-	why := describeTint(e.Balance, phase)
-	return Suggestion{
-		Control: control, From: from, To: from + delta, Delta: delta, Why: why,
-		Text: fmt.Sprintf("%s %s by %s (from %s to %s).", verb, control, fmtNum(math.Abs(delta)), fmtNum(from), fmtNum(from+delta)),
-	}
-}
-
-func describeTint(b colorsci.Balance, phase string) string {
-	where := "Whites"
-	if phase == PhaseOffset {
-		where = "Dark grays"
-	}
-	if level, ok := phaseLevel(phase); ok {
-		where = fmtNum(level) + "% grays"
-	}
-	type c struct {
-		name string
-		v    float64
-	}
-	hi := c{"red", b.R}
-	lo := c{"red", b.R}
-	for _, x := range []c{{"green", b.G}, {"blue", b.B}} {
-		if x.v > hi.v {
-			hi = x
-		}
-		if x.v < lo.v {
-			lo = x
-		}
-	}
-	tint := map[string]string{"red": "reddish", "green": "greenish", "blue": "bluish"}[hi.name]
-	if math.Abs(lo.v-100) > math.Abs(hi.v-100) {
-		tint = map[string]string{"red": "short of red (cyan tint)", "green": "short of green (magenta tint)", "blue": "short of blue (yellow tint)"}[lo.name]
-	}
-	return fmt.Sprintf("%s are %s: red %.1f%%, green %.1f%%, blue %.1f%%.", where, tint, b.R, b.G, b.B)
-}
-
-// Sensitivity is the learned percent change of a channel per click.
-func Sensitivity(s *session.Session, control string) float64 {
-	if v, ok := s.Sensitivity[sensKey(control)]; ok && v > 0 {
-		return v
-	}
-	if strings.HasSuffix(control, "Offset") {
-		return DefaultOffSens
-	}
-	return DefaultGainSens
-}
-
-// learn updates sensitivities from this phase's adjustments that have a
-// reading before and after. Several changes logged before one reading are
-// learned from together only if they are all to the same control (say, a typo
-// corrected); changes to different controls can't be told apart, so they are
-// skipped.
-func learn(s *session.Session, phase string, cycle int) {
-	for _, ch := range newChanges(s, phase, cycle) {
-		i := channelIndex(ch.control)
-		if i < 0 {
-			continue
-		}
-		b, a := ch.before.Eval.Balance, ch.after.Eval.Balance
-		obs := math.Abs([3]float64{a.R - b.R, a.G - b.G, a.B - b.B}[i]) / math.Abs(ch.clicks)
-		if obs > 0.05 && obs < 20 {
-			old := Sensitivity(s, ch.control)
-			s.Sensitivity[sensKey(ch.control)] = 0.5*old + 0.5*obs
-		}
-	}
-}
-
-// change is one control moved between two readings.
-type change struct {
-	control       string
-	clicks        float64
-	before, after *session.Reading
-}
-
-// newChanges returns the phase's changes that haven't been learned from yet,
-// and marks them as learned.
-func newChanges(s *session.Session, phase string, cycle int) []change {
-	if s.Learned == nil {
-		s.Learned = map[int]bool{}
-	}
-	var out []change
-	adjs := s.PhaseAdjustments(phase, cycle)
-	for i := 0; i < len(adjs); {
-		// Group the adjustments that share the same reading after.
-		j := i + 1
-		for j < len(adjs) && adjs[j].ReadingAfter == adjs[i].ReadingAfter {
-			j++
-		}
-		group := adjs[i:j]
-		i = j
-		first, last := group[0], group[len(group)-1]
-		if first.ReadingAfter == 0 || s.Learned[last.ID] {
-			continue
-		}
-		same := true
-		for _, a := range group {
-			s.Learned[a.ID] = true
-			same = same && a.Control == first.Control
-		}
-		rb, ra := s.Reading(first.ReadingBefore), s.Reading(last.ReadingAfter)
-		clicks := last.After - first.Before
-		if !same || rb == nil || ra == nil || clicks == 0 {
-			continue
-		}
-		out = append(out, change{first.Control, clicks, rb, ra})
-	}
-	return out
-}
-
-func channelIndex(control string) int {
-	c := strings.ToLower(control)
-	switch {
-	case strings.HasPrefix(c, "red"):
-		return 0
-	case strings.HasPrefix(c, "green"):
-		return 1
-	case strings.HasPrefix(c, "blue"):
-		return 2
-	}
-	return -1
-}
 
 func fmtNum(v float64) string {
 	return strconv.FormatFloat(v, 'f', -1, 64)

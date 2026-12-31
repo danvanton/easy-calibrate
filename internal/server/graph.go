@@ -145,6 +145,8 @@ func tryGraph(s *session.Session) *TryGraph {
 				t.Changes = mergeDelta(t.Changes, a)
 			}
 		}
+		// A correction can show that nothing was changed after all.
+		t.Changes = slices.DeleteFunc(t.Changes, func(d Delta) bool { return d.From == d.To })
 		g.Tries = append(g.Tries, t)
 	}
 	if n := len(g.Tries); n > 1 && len(g.Tries[n-1].Changes) > 0 {

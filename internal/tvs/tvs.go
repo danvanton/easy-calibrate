@@ -17,6 +17,7 @@ var files embed.FS
 
 // Places the guidance sends people to.
 const (
+	Picture        = "picture" // Brightness and Contrast
 	WhiteBalance2  = "whiteBalance2"
 	WhiteBalance10 = "whiteBalance10"
 	WhiteBalance20 = "whiteBalance20"

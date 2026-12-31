@@ -2,6 +2,7 @@
 
 const $ = (id) => document.getElementById(id);
 const CONTROLS = ['Red Gain', 'Green Gain', 'Blue Gain', 'Red Offset', 'Green Offset', 'Blue Offset'];
+const PICTURE = ['Brightness', 'Contrast'];
 const COLORS = ['Red', 'Green', 'Blue', 'Cyan', 'Magenta', 'Yellow'];
 const COLOR_PARTS = ['Hue', 'Saturation', 'Brightness'];
 let state = null;
@@ -80,6 +81,13 @@ $('quit').addEventListener('click', async () => {
   } catch (e) { showError(e); }
 });
 
+// The mouse wheel changes a number box that has the focus, which is easy to do
+// by accident while scrolling. Let go of the box, so that the page scrolls.
+document.addEventListener('wheel', () => {
+  const box = document.activeElement;
+  if (box && box.type === 'number') box.blur();
+}, { passive: true, capture: true });
+
 // ---------- Setup ----------
 
 let setupInit = false;
@@ -88,8 +96,8 @@ function renderSetup() {
   if (!setupInit) {
     setupInit = true;
     const grid = $('controls-grid');
-    for (const c of CONTROLS) {
-      grid.append(el('label', {}, c, el('input', { type: 'number', step: '1', value: '0', 'data-control': c })));
+    for (const c of [...PICTURE, ...CONTROLS]) {
+      grid.append(el('label', {}, c, el('input', { type: 'number', step: '1', 'data-control': c })));
     }
     const cgrid = $('color-controls-grid');
     for (const c of COLORS) {
@@ -148,16 +156,17 @@ function renderWhere(st) {
     const w = st.where;
     box.hidden = !w;
     if (!w) continue;
-    const control = st.kind === 'adjust' ? $('adj-control').value : '';
-    const key = [w.tv, st.phase, control].join('|');
+    const wanted = (st.changes || []).map((c) => c.control);
+    const controls = wanted.length ? wanted : st.kind === 'enter' ? st.controls : [];
+    const key = [w.tv, st.phase, controls].join('|');
     if (box.dataset.for === key) continue; // keep "Can't find it?" open across refreshes
     box.dataset.for = key;
     const steps = el('ol', {}, el('li', { text: w.open }), el('li', {}, 'Go to ', menuPath(w.path, w.likely)));
-    if (w.pick && w.pick[control]) steps.append(el('li', { text: w.pick[control] }));
+    for (const c of controls) if (w.pick && w.pick[c]) steps.append(el('li', { text: w.pick[c] }));
     box.replaceChildren(el('b', { text: 'Where to find it' }), steps);
     if (w.likely) box.append(el('p', { class: 'hint', text: 'Dashed names come from similar TVs, so yours may word them differently.' }));
     if (w.note) box.append(el('p', { class: 'hint', text: w.note }));
-    const skip = st.kind === 'adjust' ? 'use the skip button below' : 'continue without fine-tuning';
+    const skip = st.kind !== 'choose' ? 'use the skip button below' : 'continue without fine-tuning';
     box.append(el('details', {}, el('summary', { text: "Can't find it?" }),
       el('ul', { class: 'hint' },
         el('li', { text: 'Names change with region and software version. Look for the closest match in the same menu, or anything called calibration, expert or advanced.' }),
@@ -165,7 +174,6 @@ function renderWhere(st) {
         el('li', { text: `If it isn't there at all, ${skip}. The app carries on with the rest.` }))));
   }
 }
-$('adj-control').addEventListener('change', () => renderWhere(state.step));
 
 let tvAsked = 0;
 async function updateTV() {
@@ -209,7 +217,11 @@ function setupRequest() {
     if (i > 0) settings[line.slice(0, i).trim()] = line.slice(i + 1).trim();
   }
   const controls = {};
-  for (const inp of document.querySelectorAll(f.color.checked ? '[data-control]' : '#controls-grid [data-control]')) controls[inp.dataset.control] = Number(inp.value) || 0;
+  for (const inp of document.querySelectorAll(f.color.checked ? '[data-control]' : '#controls-grid [data-control]')) {
+    // Without a value the app asks for Brightness and Contrast when it needs them.
+    if (inp.value === '' && PICTURE.includes(inp.dataset.control)) continue;
+    controls[inp.dataset.control] = Number(inp.value) || 0;
+  }
   return {
     tv: f.tv.value.trim(),
     input: f.input.value.trim(),
@@ -226,12 +238,44 @@ function setupRequest() {
     offsetLevel: Number(f.offsetLevel.value) || 20,
     beforeSweep: f.beforeSweep.checked,
     color: f.color.checked,
+    brightness: f.brightness.checked,
   };
+}
+
+// blankSettings lists what Setup would leave out of the record. The app counts
+// from these values and can't read them from the TV.
+function blankSettings() {
+  const f = $('setup-form');
+  if (f.meterKind.value === 'sim') return [];
+  const blank = [];
+  if (!f.pictureMode.value.trim()) blank.push('Picture mode');
+  if (!f.preset.value.trim()) blank.push('Color temperature preset');
+  for (const line of f.settings.value.split('\n')) {
+    const m = /^([^:]+):\s*$/.exec(line.trim());
+    if (m) blank.push(m[1].trim());
+  }
+  for (const inp of document.querySelectorAll('#controls-grid [data-control]')) {
+    if (inp.value === '') blank.push(inp.dataset.control);
+  }
+  return blank;
 }
 
 $('setup-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   showError(null);
+  const blank = blankSettings();
+  const asked = $('blank-settings');
+  if (blank.length && asked.dataset.for !== blank.join()) {
+    asked.dataset.for = blank.join();
+    $('blank-list').textContent = blank.join(', ');
+    asked.hidden = false;
+    $('start').textContent = 'Start anyway';
+    asked.scrollIntoView({ block: 'center' });
+    return;
+  }
+  asked.hidden = true;
+  delete asked.dataset.for;
+  $('start').textContent = 'Start calibrating';
   try {
     await api('POST', '/api/session', { setup: setupRequest(), meter: meterRequest() });
     startProfile = null;
@@ -313,7 +357,7 @@ function renderJob() {
   } else if (j.error) {
     box.textContent = 'Pattern files failed: ' + j.error;
   } else if (j.done) {
-    box.textContent = `Done: ${j.progress.total} files in ${j.outDir}. Copy that folder to a USB stick.`;
+    box.textContent = `Done: ${j.progress.total} files in ${j.outDir}. Copy that folder to a USB stick formatted as FAT32 or NTFS. Many TVs can't read exFAT and call the stick damaged.`;
   }
 }
 
@@ -343,10 +387,12 @@ function renderStep() {
 
   const [kind, item] = st.phase.split(':');
   const whiteBalance = ['gain', 'offset', 'best'].includes(kind);
-  $('skip-row').hidden = !item && !whiteBalance;
-  $('skip-one').hidden = item === 'White' || whiteBalance;
+  const levels = ['brightness', 'contrast'].includes(kind);
+  if (levels) $('eval').hidden = true; // the step's text has the light level; color comes later
+  $('skip-row').hidden = !item && !whiteBalance && !levels;
+  $('skip-one').hidden = item === 'White' || whiteBalance || levels;
   $('skip-one').textContent = kind === 'fine' ? `Leave ${item}% as it is` : `Leave ${(item || '').toLowerCase()} as it is`;
-  $('skip-all').textContent = whiteBalance ? 'Skip the rest of this white balance' : kind === 'fine' ? 'Stop fine-tuning' : 'Skip all remaining colors';
+  $('skip-all').textContent = levels ? `Leave ${kind === 'brightness' ? 'Brightness' : 'Contrast'} as it is` : whiteBalance ? 'Skip the rest of this white balance' : kind === 'fine' ? 'Stop fine-tuning' : 'Skip all remaining colors';
   $('skip-one').disabled = $('skip-all').disabled = busy;
 
   renderRedo();
@@ -357,20 +403,7 @@ function renderStep() {
   $('fine-hint').textContent = (st.kind === 'done' ? 'Want to go further? Adjust each gray step with your TV\'s 10- or 20-point white balance, then measure everything again. ' : '') +
     (s.setup.step > 5 ? 'Your gray files are 10% apart, so 20-point fine-tuning would only cover every other step. To cover all 20, choose 5% gray steps in Setup and make the files again.' : '');
 
-  const sg = st.suggestion;
-  $('suggestion').hidden = st.kind !== 'adjust' || !sg;
-  if (st.kind === 'adjust' && sg) {
-    $('suggest-text').textContent = sg.text;
-    $('suggest-why').textContent = sg.why;
-    const sel = $('adj-control');
-    if (sel.dataset.for !== sg.control + sg.to) {
-      sel.replaceChildren(...(st.controls || CONTROLS).map((c) => el('option', { value: c, text: c })));
-      sel.value = sg.control;
-      $('adj-value').value = sg.to;
-      sel.dataset.for = sg.control + sg.to;
-    }
-  }
-
+  renderChanges(st);
   renderWhere(st);
   renderGraphs(state.graph);
   renderSaveProfile(st.kind === 'done');
@@ -378,6 +411,7 @@ function renderStep() {
   const stops = Object.entries(state.stopText || {}).map(([k, v]) => {
     const [phase, round] = k.split('/');
     if (phase.startsWith('color:')) return `${phase.slice(6)}: ${v}`;
+    if (phase === 'brightness' || phase === 'contrast') return `${phase}: ${v}`;
     if (phase.startsWith('fine:')) return `${phase.slice(5)}% gray: ${v}`;
     return `${phase} round ${round}: ${v}`;
   });
@@ -388,6 +422,47 @@ function renderStep() {
   if (st.kind === 'done') loadReport();
   $('session-path').textContent = 'Saved after every step to ' + (s ? (s.id + '.json in your sessions folder') : '');
 }
+
+// renderChanges shows the suggested changes, and a field for every control of
+// this step, so that any other change made on the way is recorded too.
+function renderChanges(st) {
+  const enter = st.kind === 'enter';
+  $('suggestion').hidden = st.kind !== 'adjust' && !enter;
+  if ($('suggestion').hidden) return;
+  const changes = st.changes || [];
+  const now = state.session.controls;
+  $('suggest-text').replaceChildren(...changes.map((c) => el('div', { text: c.text })));
+  $('suggest-why').textContent = [...new Set(changes.map((c) => c.why))].join(' ');
+  $('close-menu').hidden = $('adj-fix-row').hidden = enter;
+  const box = $('adj-fields');
+  // Keep what was typed when the page refreshes in the middle of a step.
+  const key = JSON.stringify([state.session.id, st.phase, st.cycle, (state.session.readings || []).length, changes, st.controls.map((c) => now[c])]);
+  if (box.dataset.for !== key) {
+    box.dataset.for = key;
+    $('adj-fix').checked = false;
+    box.replaceChildren(...st.controls.map((c) => {
+      const to = changes.find((x) => x.control === c);
+      const inp = el('input', { type: 'number', step: '1', 'data-adjust': c, value: to ? to.to : now[c] ?? '' });
+      return el('label', { class: to ? 'change' : '' }, c, inp,
+        el('span', { class: 'hint', text: now[c] === undefined ? '' : to ? `was ${now[c]}` : `still ${now[c]}?` }));
+    }));
+  }
+  renderFix();
+}
+
+function renderFix() {
+  const enter = state.step.kind === 'enter';
+  $('adj-save').textContent = enter ? 'This is what the TV shows' : $('adj-fix').checked ? "Fix the app's numbers" : 'The TV now shows these values';
+}
+$('adj-fix').addEventListener('change', () => {
+  // Nothing was changed on the TV, so start from the numbers the app has.
+  for (const inp of document.querySelectorAll('[data-adjust]')) {
+    const c = inp.dataset.adjust;
+    const to = (state.step.changes || []).find((x) => x.control === c);
+    inp.value = !$('adj-fix').checked && to ? to.to : state.session.controls[c] ?? '';
+  }
+  renderFix();
+});
 
 function lastReading(s, st) {
   if (!s || !s.readings) return null;
@@ -501,23 +576,41 @@ $('read').addEventListener('click', async () => {
   await refresh();
 });
 
+let saving = false;
 $('adj-save').addEventListener('click', async () => {
-  const st = state.step;
-  const control = $('adj-control').value;
-  const value = Number($('adj-value').value);
-  const suggested = st.suggestion && control === st.suggestion.control && value === st.suggestion.to;
+  if (saving) return;
+  showError(null);
+  const now = state.session.controls;
+  const correction = state.step.kind === 'enter' || $('adj-fix').checked;
+  const changes = [];
+  for (const inp of document.querySelectorAll('[data-adjust]')) {
+    const control = inp.dataset.adjust;
+    if (inp.value.trim() === '' || !Number.isFinite(Number(inp.value))) {
+      if (now[control] === undefined && state.step.kind !== 'enter') continue;
+      showError(new Error(`Enter a number for ${control}.`));
+      return;
+    }
+    if (Number(inp.value) !== now[control]) changes.push({ control, value: Number(inp.value) });
+  }
+  if (!changes.length) {
+    showError(new Error('These are the values the app already has. Make a change on the TV first, or skip this step.'));
+    return;
+  }
+  saving = true;
   try {
-    await api('POST', '/api/adjust', { control, value, suggested });
+    await api('POST', '/api/adjust', { changes, correction });
     await refresh();
   } catch (e) { showError(e); }
+  saving = false;
 });
 
 $('free-save').addEventListener('click', async () => {
   const control = $('free-control').value.trim();
   const value = Number($('free-value').value);
-  if (!control) return;
+  if (!control || $('free-value').value.trim() === '') return;
   try {
-    await api('POST', '/api/adjust', { control, value, suggested: false });
+    await api('POST', '/api/adjust', { control, value, correction: $('free-fix').checked });
+    $('free-fix').checked = false;
     $('free-control').value = '';
     $('free-value').value = '';
     await refresh();
@@ -526,9 +619,15 @@ $('free-save').addEventListener('click', async () => {
 
 $('end').addEventListener('click', async () => {
   try {
+    // Start the next session from where this one left the TV.
+    const { controls } = state.session;
     await api('POST', '/api/session/close');
-    setupInit = false;
     await refresh();
+    for (const inp of document.querySelectorAll('#setup-form [data-control]')) {
+      if (controls[inp.dataset.control] !== undefined) inp.value = controls[inp.dataset.control];
+    }
+    $('kept-values').hidden = false;
+    $('start-values').open = true;
   } catch (e) { showError(e); }
 });
 
@@ -545,7 +644,7 @@ function renderLog() {
     items.push({ t: r.time, node: li });
   }
   for (const a of s.adjustments || []) {
-    items.push({ t: a.time, node: el('li', {}, el('b', { text: a.control }), ` ${a.before} → ${a.after}${a.suggested ? ' (as suggested)' : ''}`) });
+    items.push({ t: a.time, node: el('li', {}, el('b', { text: a.control }), ` ${a.before} → ${a.after}${a.suggested ? ' (as suggested)' : ''}${a.recorded !== undefined ? ` (corrected from ${a.recorded})` : ''}`) });
   }
   items.sort((a, b) => (a.t < b.t ? 1 : -1));
   $('log').replaceChildren(...items.slice(0, 60).map((i) => i.node));
@@ -584,6 +683,9 @@ function renderReport(rep) {
       el('td', { text: a && a.targetY ? (a.lumErrPct >= 0 ? '+' : '') + fmt(a.lumErrPct) + ' %' : '–' })));
   }
   card.append(el('div', { style: 'overflow-x:auto' }, table));
+  const flagged = rep.rows.filter((r) => r.note);
+  if (flagged.length) card.append(el('ul', { class: 'hint' }, ...flagged.map((r) => el('li', {}, el('b', { text: r.name }), ': ' + r.note))));
+  for (const n of rep.advice || []) card.append(el('p', { text: n }));
   for (const n of rep.notes || []) card.append(el('p', { class: 'hint', text: n }));
 
   const changes = el('div', { class: 'card' }, el('h3', { text: 'Settings to keep' }));
@@ -594,9 +696,9 @@ function renderReport(rep) {
   const colorControls = COLORS.flatMap((c) => COLOR_PARTS.map((p) => `${c} ${p}`));
   const levels = [...new Set(Object.keys(end).map((c) => /^(?:Red|Green|Blue) ([\d.]+)%$/.exec(c)).filter(Boolean).map((m) => m[1]))].sort((a, b) => b - a);
   const fineControls = levels.flatMap((l) => ['Red', 'Green', 'Blue'].map((c) => `${c} ${l}%`));
-  const known = [...CONTROLS, ...colorControls, ...fineControls];
+  const known = [...PICTURE, ...CONTROLS, ...colorControls, ...fineControls];
   const others = Object.keys(end).filter((c) => !known.includes(c)).sort();
-  for (const c of [...CONTROLS, ...others]) {
+  for (const c of [...PICTURE, ...CONTROLS, ...others]) {
     if (c in end) list.append(el('li', {}, el('b', { text: c }), ` ${value(c)}`));
   }
   for (const l of levels) {

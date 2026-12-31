@@ -3,7 +3,9 @@ package guide
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"math"
+	"slices"
 	"strings"
 
 	"github.com/danvanton/easy-calibrate/internal/colorsci"
@@ -78,12 +80,16 @@ func Skip(s *session.Session, phase string, all bool) error {
 	color, isColor := phaseColor(phase)
 	_, isFine := phaseLevel(phase)
 	switch {
-	case !isColor && !isFine && !isWhiteBalance(phase):
+	case !isColor && !isFine && !isWhiteBalance(phase) && !isLevels(phase):
 		return errors.New("only adjustments can be skipped")
 	case s.Phase != phase:
 		return errors.New("the app has already moved on from that step")
 	case color == patterns.ColorWhite && !all:
 		return errors.New("the white reference can't be skipped on its own")
+	case isLevels(phase):
+		s.Stops[stopKey(s)] = StopSkipped
+		nextLevels(s)
+		return nil
 	case isWhiteBalance(phase):
 		skipWhiteBalance(s)
 		return nil
@@ -177,8 +183,8 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 
 	if s.Stops[stopKey(s)] != "" {
 		// Finished: if an earlier reading was better, go back to its values.
-		if sug, ok := restore(s, color, step.Controls, rs); ok {
-			step.Kind, step.Suggestion = "adjust", &sug
+		if step.Changes = restore(s, color, step.Controls, rs); len(step.Changes) > 0 {
+			step.Kind = "adjust"
 			step.Title = "Set the best " + strings.ToLower(color)
 			step.Message = "The last changes didn't help, so go back to the values that measured best."
 			return step, false
@@ -205,9 +211,9 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 		return Step{}, true
 	}
 	ev := last.Eval
-	step.Kind, step.Suggestion, step.Eval, step.Pass = "adjust", &sug, &ev, ev.DE < s.Setup.PassDE
+	step.Kind, step.Changes, step.Eval, step.Pass = "adjust", []Suggestion{sug}, &ev, ev.DE < s.Setup.PassDE
 	step.Message = "Open the TV's color tuner (in its calibration or expert picture settings), pick " + color +
-		", make this change, then enter the new value. " + StatusLine(ev, s.Setup.PassDE)
+		", make this change, then enter what the TV shows now. " + StatusLine(ev, s.Setup.PassDE)
 	return step, false
 }
 
@@ -256,16 +262,16 @@ func best(rs []session.Reading) session.Reading {
 	return b
 }
 
-// restore suggests the next change needed to get back to the control values
-// of the best reading, if the last reading was clearly worse. After a skip
-// the controls are left alone.
-func restore(s *session.Session, name string, controls []string, rs []session.Reading) (Suggestion, bool) {
+// restore suggests the changes needed to get back to the control values of the
+// best reading, if the last reading was clearly worse. After a skip the
+// controls are left alone.
+func restore(s *session.Session, name string, controls []string, rs []session.Reading) (out []Suggestion) {
 	if len(rs) == 0 || s.Stops[stopKey(s)] == StopSkipped {
-		return Suggestion{}, false
+		return nil
 	}
 	b, last := best(rs), rs[len(rs)-1]
 	if last.Eval.DE-b.Eval.DE <= math.Max(minColorGain, s.Noise) {
-		return Suggestion{}, false
+		return nil
 	}
 	for _, control := range controls {
 		for _, a := range s.PhaseAdjustments(s.Phase, s.Cycle) {
@@ -274,13 +280,13 @@ func restore(s *session.Session, name string, controls []string, rs []session.Re
 				continue
 			}
 			if from := s.Controls[control]; from != a.Before {
-				return newSuggestion(control, from, a.Before,
-					fmt.Sprintf("%s measured %.1f with these values and %.1f now.", name, b.Eval.DE, last.Eval.DE)), true
+				out = append(out, newSuggestion(control, from, a.Before,
+					fmt.Sprintf("%s measured %.1f with these values and %.1f now.", name, b.Eval.DE, last.Eval.DE)))
 			}
 			break
 		}
 	}
-	return Suggestion{}, false
+	return out
 }
 
 func newSuggestion(control string, from, to float64, why string) Suggestion {
@@ -340,19 +346,24 @@ func response(s *session.Session, control string) (session.Response, bool) {
 // first measurement replaces the assumption; later ones are blended in, and
 // count for more the more clicks they moved.
 func learnColor(s *session.Session, phase string, p patterns.Patch) {
-	for _, ch := range newChanges(s, phase, 1) {
-		if !strings.HasPrefix(ch.control, p.Color+" ") {
+	for _, g := range newGroups(s, phase, 1) {
+		if len(g.from) != 1 {
+			continue // several controls at once can't be told apart
+		}
+		control := slices.Collect(maps.Keys(g.from))[0]
+		if !strings.HasPrefix(control, p.Color+" ") {
 			continue
 		}
-		b, _, _ := colorLab(s, p, ch.before.XYZ)
-		a, _, _ := colorLab(s, p, ch.after.XYZ)
-		obs := session.Response{L: (a.L - b.L) / ch.clicks, C: (a.C - b.C) / ch.clicks, H: colorsci.HueDiff(a.H, b.H) / ch.clicks}
-		if old, known := response(s, ch.control); known {
-			n := math.Abs(ch.clicks)
+		clicks := g.to[control] - g.from[control]
+		b, _, _ := colorLab(s, p, g.before.XYZ)
+		a, _, _ := colorLab(s, p, g.after.XYZ)
+		obs := session.Response{L: (a.L - b.L) / clicks, C: (a.C - b.C) / clicks, H: colorsci.HueDiff(a.H, b.H) / clicks}
+		if old, known := response(s, control); known {
+			n := math.Abs(clicks)
 			w := n / (n + 1)
 			obs = session.Response{L: old.L + w*(obs.L-old.L), C: old.C + w*(obs.C-old.C), H: old.H + w*(obs.H-old.H)}
 		}
-		s.Response[ch.control] = obs
+		s.Response[control] = obs
 	}
 }
 

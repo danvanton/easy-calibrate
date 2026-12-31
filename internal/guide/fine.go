@@ -34,15 +34,6 @@ func phaseLevel(phase string) (float64, bool) {
 	return v, err == nil
 }
 
-// sensKey is where a control's sensitivity is kept. Multi-point controls
-// share one per channel, so each gray step starts from what the last taught.
-func sensKey(control string) string {
-	if strings.HasSuffix(control, "%") {
-		return control[:strings.Index(control, " ")] + " multi-point"
-	}
-	return control
-}
-
 // offerFine moves on from the 2-point grayscale to the fine-tuning question.
 func offerFine(s *session.Session) { s.Phase = PhaseFineAsk }
 
@@ -134,8 +125,8 @@ func fineStep(s *session.Session, level float64) (Step, bool) {
 	}
 
 	if s.Stops[stopKey(s)] != "" {
-		if sug, ok := restore(s, name, step.Controls, rs); ok {
-			step.Kind, step.Suggestion = "adjust", &sug
+		if step.Changes = restore(s, name, step.Controls, rs); len(step.Changes) > 0 {
+			step.Kind = "adjust"
 			step.Title = "Set the best values for " + name
 			step.Message = "The last changes didn't help, so go back to the values that measured best."
 			return step, false
@@ -154,23 +145,22 @@ func fineStep(s *session.Session, level float64) (Step, bool) {
 	}
 
 	learn(s, phase, round)
-	last := rs[len(rs)-1]
-	sug := suggest(s, phase, last.Eval)
-	gain := last.Eval.DE
-	if sug.Delta == 0 {
-		gain = 0
+	ev := rs[len(rs)-1].Eval
+	if ev.Y < minColorNits {
+		s.Stops[stopKey(s)] = StopDark
+		return Step{}, true
 	}
 	// Choosing to fine-tune means going past "good enough", so the goal is
 	// the Thorough one at any level setting.
 	goal := math.Min(ThoroughGoal, s.Setup.PassDE)
-	if reason := tuneStop(s, rs, len(adjs), gain, goal); reason != "" {
+	changes, reason := advise(s, step.Controls, rs, len(adjs), goal)
+	if reason != "" {
 		s.Stops[stopKey(s)] = reason
 		return Step{}, true
 	}
-	ev := last.Eval
-	step.Kind, step.Suggestion, step.Eval, step.Pass = "adjust", &sug, &ev, ev.DE < s.Setup.PassDE
-	step.Message = fmt.Sprintf("Open the TV's %d-point white balance menu, pick the %s%% step, make this change, then enter the new value. "+
-		"If the TV's value doesn't start where the app says, move it by the same number of clicks. Error %.1f (fine-tuning aims for %.1f).",
+	step.Kind, step.Changes, step.Eval, step.Pass = "adjust", changes, &ev, ev.DE < s.Setup.PassDE
+	step.Message = fmt.Sprintf("Open the TV's %d-point white balance menu, pick the %s%% step, make this change, then enter what the TV shows now. "+
+		"If the TV didn't start where the app says, move it by the same number of clicks. Error %.1f (fine-tuning aims for %.1f).",
 		s.FinePoints, fmtNum(level), ev.DE, goal)
 	return step, false
 }

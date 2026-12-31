@@ -211,8 +211,6 @@ function profileForm(p) {
   if (others.length) form.append(el('h3', { text: 'Other values' }), ...others.map((c) => el('label', {}, c, number(c))));
   form.append(el('label', {}, 'Notes', notes), el('div', { class: 'adjust-row' }, el('button', { class: 'primary', text: 'Save' }),
     button('Cancel', 'secondary', () => openPage(p ? '#profile/' + p.id : '#profiles'))));
-  // Scrolling the page must not change a number under the pointer.
-  form.addEventListener('wheel', () => { if (document.activeElement.type === 'number') document.activeElement.blur(); }, { passive: true });
   form.addEventListener('submit', async (ev) => {
     ev.preventDefault();
     const body = { format: format.value, settings: {}, controls: {} };
@@ -244,17 +242,22 @@ function fillSetup(p) {
     if (su[n] !== undefined && f[n]) f[n].value = su[n];
   }
   f.color.checked = su.color;
+  f.brightness.checked = su.brightness;
   f.beforeSweep.checked = su.beforeSweep;
   if (su.meterKind) f.meterKind.value = su.meterKind;
   if (su.meterMode) f.meterMode.value = su.meterMode;
   if (state.local) { f.spotreadPath.value = su.meterPath || ''; f.correction.value = su.correction || ''; }
-  f.settings.value = settingNames(settings).map((k) => `${k}: ${settings[k]}`).join('\n');
+  // Brightness and Contrast have their own fields; the rest are lines of text.
+  const own = [];
   for (const inp of f.querySelectorAll('[data-control]')) {
     const c = inp.dataset.control;
-    const key = Object.keys(settings).find((k) => k.toLowerCase() === c.toLowerCase());
-    inp.value = controls[c] ?? (key ? Number(settings[key]) || 0 : 0);
-    if (inp.closest('details') && inp.value !== '0') inp.closest('details').open = true;
+    const key = Object.keys(settings).find((k) => k.toLowerCase() === c.toLowerCase() && settings[k].trim() !== '' && Number.isFinite(Number(settings[k])));
+    if (key) own.push(key);
+    inp.value = controls[c] ?? (key ? Number(settings[key]) : '');
+    if (inp.closest('details') && inp.value !== '') inp.closest('details').open = true;
   }
+  f.settings.value = settingNames(settings).filter((k) => !own.includes(k)).map((k) => `${k}: ${settings[k]}`).join('\n');
+  $('kept-values').hidden = true;
   updateSetupVisibility();
   updateTV();
   renderSetupProfile();

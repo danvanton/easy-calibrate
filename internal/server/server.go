@@ -385,6 +385,14 @@ func (s *Server) handleNewSession(w http.ResponseWriter, r *http.Request) {
 	req.Setup.Meter = m.Describe()
 	req.Setup.MeterKind, req.Setup.MeterPath = req.Meter.Kind, req.Meter.Path
 	req.Setup.DisplayType, req.Setup.Correction, req.Setup.MeterMode = req.Meter.DisplayType, req.Meter.Correction, req.Meter.Mode
+	if tv != nil {
+		// The simulated TV's own menu values.
+		for c, v := range map[string]float64{session.Brightness: tv.Bright, session.Contrast: tv.Contrast} {
+			if _, ok := req.Setup.Controls[c]; !ok {
+				req.Setup.Controls[c] = v
+			}
+		}
+	}
 	s.sess = session.New(req.Setup, s.cfg.SessionDir)
 	guide.Begin(s.sess)
 	s.advanceLocked()
@@ -422,7 +430,11 @@ func (s *Server) ensureMeterLocked() error {
 	if su.MeterKind == "sim" {
 		s.simTV = meter.NewSimTV(su.Format == patterns.HDR10)
 		for _, a := range s.sess.Adjustments {
-			s.simTV.Adjust(a.Control, a.After-a.Before)
+			after := a.After
+			if a.Recorded != nil { // corrected later, but this is what the simulation was told
+				after = *a.Recorded
+			}
+			s.simTV.Adjust(a.Control, after-a.Before)
 		}
 		s.m = &meter.SimMeter{TV: s.simTV, Delay: s.cfg.SimDelay}
 		return nil
@@ -506,6 +518,7 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 		Eval:    guide.Evaluate(s.sess, patch, rd.XYZ),
 		Warning: guide.PatternWarning(s.sess, patch, rd.XYZ),
 	})
+	guide.Rescore(s.sess, saved)
 	s.advanceLocked()
 	writeJSON(w, saved)
 }
@@ -533,11 +546,20 @@ func (s *Server) handleRedo(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
+type change struct {
+	Control string  `json:"control"`
+	Value   float64 `json:"value"`
+}
+
+// handleAdjust logs menu changes the user made, or corrects recorded values.
 func (s *Server) handleAdjust(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		Control   string  `json:"control"`
-		Value     float64 `json:"value"`
-		Suggested bool    `json:"suggested"`
+		Control string  `json:"control"`
+		Value   float64 `json:"value"`
+		// Several changes made together, instead of the one above.
+		Changes []change `json:"changes"`
+		// Correction: the TV already showed these values; nothing was changed.
+		Correction bool `json:"correction"`
 	}
 	if err := decode(r, &req); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -549,17 +571,50 @@ func (s *Server) handleAdjust(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, errors.New("no session"))
 		return
 	}
-	before := s.sess.Controls[req.Control]
-	a, err := s.sess.AddAdjustment(req.Control, req.Value, req.Suggested)
+	changes := req.Changes
+	if len(changes) == 0 {
+		changes = []change{{req.Control, req.Value}}
+	}
+	for i := range changes {
+		if changes[i].Control = strings.TrimSpace(changes[i].Control); changes[i].Control == "" {
+			fail(w, http.StatusBadRequest, errors.New("control name is empty"))
+			return
+		}
+	}
+	view, err := s.sess.Clone()
 	if err != nil {
-		fail(w, http.StatusBadRequest, err)
+		fail(w, http.StatusInternalServerError, err)
 		return
 	}
-	if s.simTV != nil {
-		s.simTV.Adjust(req.Control, req.Value-before)
+	suggested := map[string]float64{}
+	for _, sg := range guide.Next(view).Changes {
+		suggested[sg.Control] = sg.To
+	}
+	// The simulated TV needs the meter open to follow the changes.
+	if s.sess.Setup.MeterKind == "sim" {
+		if err := s.ensureMeterLocked(); err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	for _, c := range changes {
+		if req.Correction {
+			err = s.sess.Correct(c.Control, c.Value)
+		} else {
+			before := s.sess.Controls[c.Control]
+			to, ok := suggested[c.Control]
+			_, err = s.sess.AddAdjustment(c.Control, c.Value, ok && to == c.Value)
+			if s.simTV != nil {
+				s.simTV.Adjust(c.Control, c.Value-before)
+			}
+		}
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
 	}
 	s.advanceLocked()
-	writeJSON(w, a)
+	writeJSON(w, map[string]bool{"ok": true})
 }
 
 // handleSkip leaves the current color or gray step as it is, or all that

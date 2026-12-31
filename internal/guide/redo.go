@@ -93,6 +93,8 @@ const (
 	sameReading  = 0.03  // readings this close may be of the same pattern
 	sameFloor    = 0.01  // nits, the same near black
 	minContrast  = 1.1   // patterns less different than this aren't compared
+	darkLevel    = 10.0  // percent; steps from here up should never read black
+	darkShare    = 0.02  // of the expected light, below which a reading counts as black
 	minCompareY  = 0.2   // nits; below it a TV may show no difference
 )
 
@@ -100,6 +102,10 @@ const (
 // pattern of the reading before it was still playing. It is "" otherwise, also
 // for patterns that can look the same, such as those above an HDR TV's peak.
 func PatternWarning(s *session.Session, p patterns.Patch, c colorsci.XYZ) string {
+	if want := roughXYZ(s, p); p.Level >= darkLevel && c.Y < darkShare*want.Y {
+		return fmt.Sprintf("The %s reading is almost black (%.2f nits). Is “%s” playing, and is the meter on the pattern? If not, fix that and redo it. If so, just carry on.",
+			p.Name, c.Y, p.File)
+	}
 	if len(s.Readings) == 0 {
 		return ""
 	}

@@ -2,6 +2,7 @@ package guide
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"github.com/danvanton/easy-calibrate/internal/colorsci"
@@ -44,17 +45,37 @@ func walkOn(t *testing.T, s *session.Session, tv *meter.SimTV, fine int) []Step 
 			s.AddReading(session.Reading{Phase: st.Phase, Cycle: st.Cycle, Level: st.Patch.Level, Color: st.Patch.Color, XYZ: r.XYZ, Raw: r.Raw, Time: r.Time,
 				Eval: Evaluate(s, *st.Patch, r.XYZ)})
 		case "adjust":
-			sg := st.Suggestion
-			if _, err := s.AddAdjustment(sg.Control, sg.To, true); err != nil {
+			apply(t, s, tv, st)
+		case "enter":
+			v := map[string]float64{session.Brightness: tv.Bright, session.Contrast: tv.Contrast}[st.Controls[0]]
+			if err := s.Correct(st.Controls[0], v); err != nil {
 				t.Fatal(err)
 			}
-			tv.Adjust(sg.Control, sg.Delta)
 		default:
 			t.Fatalf("unexpected step %+v", st)
 		}
 	}
 	t.Fatalf("session did not finish; phase %s", s.Phase)
 	return nil
+}
+
+// apply makes every change a step asks for.
+func apply(t *testing.T, s *session.Session, tv *meter.SimTV, st Step) {
+	t.Helper()
+	if len(st.Changes) == 0 || st.Suggestion == nil {
+		t.Fatalf("nothing to change in %+v", st)
+	}
+	for _, sg := range st.Changes {
+		if sg.Delta == 0 || !slices.Contains(st.Controls, sg.Control) {
+			t.Fatalf("bad change %+v in %+v", sg, st)
+		}
+		if _, err := s.AddAdjustment(sg.Control, sg.To, true); err != nil {
+			t.Fatal(err)
+		}
+		if tv != nil {
+			tv.Adjust(sg.Control, sg.Delta)
+		}
+	}
 }
 
 func finalDE(s *session.Session, level float64) float64 {
@@ -138,14 +159,15 @@ func TestSuggestionDirection(t *testing.T) {
 	s.Phase = PhaseGain
 	e := session.Eval{DE: 4}
 	e.Balance.R, e.Balance.G, e.Balance.B = 98, 100, 105
-	sg := suggest(s, PhaseGain, e)
-	if sg.Control != "Blue Gain" || sg.Delta != -5 {
+	gains := session.WhiteBalanceControls[:3]
+	sg, _ := suggest(s, gains, e)
+	if sg.Control != "Blue Gain" || sg.Delta != -4 {
 		t.Fatalf("got %+v", sg)
 	}
-	e.Balance.B = 100.3
-	e.Balance.R = 100.2
-	e.Balance.G = 99.6
-	if sg := suggest(s, PhaseGain, e); sg.Delta != 0 {
+	e.Balance.B = 100.1
+	e.Balance.R = 100.1
+	e.Balance.G = 99.9
+	if sg, gain := suggest(s, gains, e); gain >= minColorGain {
 		t.Fatalf("sub-click error should not suggest a change: %+v", sg)
 	}
 }
@@ -158,9 +180,9 @@ func TestWhiteReadFirstWithoutBeforeSweep(t *testing.T) {
 	}
 }
 
-// Two different controls changed before one reading can't be told apart, so
-// neither teaches a sensitivity.
-func TestLearnSkipsMixedChanges(t *testing.T) {
+// Gains changed together are told apart by channel, with the untouched one as
+// the reference. A change to some other setting spoils that.
+func TestLearnFromSeveralChanges(t *testing.T) {
 	s := session.New(session.Setup{Format: patterns.SDR}, "")
 	s.Phase, s.Cycle = PhaseGain, 1
 	s.AddReading(session.Reading{Level: 80, Eval: session.Eval{Balance: colorsciBalance(100, 100, 108)}})
@@ -168,8 +190,18 @@ func TestLearnSkipsMixedChanges(t *testing.T) {
 	s.AddAdjustment("Red Gain", 2, false)
 	s.AddReading(session.Reading{Level: 80, Eval: session.Eval{Balance: colorsciBalance(101, 100, 100)}})
 	learn(s, PhaseGain, 1)
-	if len(s.Sensitivity) != 0 {
-		t.Fatalf("learned %v from mixed changes", s.Sensitivity)
+	if b, r := s.Sensitivity["Blue Gain"], s.Sensitivity["Red Gain"]; b < 1.8 || b > 1.9 || r < 0.49 || r > 0.51 {
+		t.Fatalf("learned %v, want Blue 1.85 and Red 0.5", s.Sensitivity)
+	}
+	s3 := session.New(session.Setup{Format: patterns.SDR}, "")
+	s3.Phase, s3.Cycle = PhaseGain, 1
+	s3.AddReading(session.Reading{Level: 80, Eval: session.Eval{Balance: colorsciBalance(100, 100, 108)}})
+	s3.AddAdjustment("Blue Gain", -4, true)
+	s3.AddAdjustment("Color Temperature", 1, false)
+	s3.AddReading(session.Reading{Level: 80, Eval: session.Eval{Balance: colorsciBalance(101, 100, 100)}})
+	learn(s3, PhaseGain, 1)
+	if len(s3.Sensitivity) != 0 {
+		t.Fatalf("learned %v although another setting changed too", s3.Sensitivity)
 	}
 	// The same control entered twice (a corrected typo) is one change.
 	s2 := session.New(session.Setup{Format: patterns.SDR}, "")
@@ -179,8 +211,8 @@ func TestLearnSkipsMixedChanges(t *testing.T) {
 	s2.AddAdjustment("Blue Gain", -4, true)
 	s2.AddReading(session.Reading{Level: 80, Eval: session.Eval{Balance: colorsciBalance(100, 100, 100)}})
 	learn(s2, PhaseGain, 1)
-	if got := s2.Sensitivity["Blue Gain"]; got < 1.4 || got > 1.6 { // 0.5*1.0 + 0.5*(8/4)
-		t.Fatalf("Blue Gain sensitivity %v, want 1.5", got)
+	if got := s2.Sensitivity["Blue Gain"]; got < 1.8 || got > 1.9 { // 7.4 % down in 4 clicks
+		t.Fatalf("Blue Gain sensitivity %v, want 1.85", got)
 	}
 }
 
@@ -197,7 +229,7 @@ func TestBestSetAfterTradeoff(t *testing.T) {
 		if st.Kind != "adjust" {
 			break
 		}
-		s.AddAdjustment(st.Suggestion.Control, st.Suggestion.To, true)
+		apply(t, s, nil, st)
 	}
 	if s.Controls["Blue Gain"] != -3 || s.Controls["Green Offset"] != -2 {
 		t.Fatalf("controls %v, want round 1's", s.Controls)

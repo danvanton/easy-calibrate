@@ -43,7 +43,7 @@ func TestDemoSessionEndToEnd(t *testing.T) {
 	dir := t.TempDir()
 	h := New(Config{SessionDir: dir, Version: "test", SimDelay: time.Millisecond}, fstest.MapFS{}).Handler()
 	if w := post(t, h, "/api/session", map[string]any{
-		"setup": map[string]any{"tv": "Hisense 55U8H", "format": "sdr", "beforeSweep": true, "color": true},
+		"setup": map[string]any{"tv": "Hisense 55U8H", "format": "sdr", "beforeSweep": true, "brightness": true, "color": true},
 		"meter": map[string]any{"kind": "sim"},
 	}); w.Code != 200 {
 		t.Fatalf("new session: %d %s", w.Code, w.Body)
@@ -69,8 +69,11 @@ func TestDemoSessionEndToEnd(t *testing.T) {
 				t.Fatalf("read: %d %s", w.Code, w.Body)
 			}
 		case "adjust":
-			sg := st.Step.Suggestion
-			if w := post(t, h, "/api/adjust", map[string]any{"control": sg.Control, "value": sg.To, "suggested": true}); w.Code != 200 {
+			var changes []map[string]any
+			for _, sg := range st.Step.Changes {
+				changes = append(changes, map[string]any{"control": sg.Control, "value": sg.To})
+			}
+			if w := post(t, h, "/api/adjust", map[string]any{"changes": changes}); w.Code != 200 {
 				t.Fatalf("adjust: %d %s", w.Code, w.Body)
 			}
 		}
@@ -236,7 +239,7 @@ func TestRedo(t *testing.T) {
 		t.Fatalf("second redo of the same reading: %d", w.Code)
 	}
 	st := state(t, h)
-	if st.Step.Patch.Level != 10 || len(st.Session.Readings) != 2 || len(st.Redo) != 2 {
+	if st.Step.Patch.Level != 0 || len(st.Session.Readings) != 2 || len(st.Redo) != 2 {
 		t.Fatalf("after redo: %+v, %d readings, redo %v", st.Step, len(st.Session.Readings), st.Redo)
 	}
 }

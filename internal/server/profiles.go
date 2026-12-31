@@ -1,6 +1,7 @@
 package server
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -50,22 +51,39 @@ type values struct {
 	controls map[string]float64
 }
 
-// tidy combines the settings noted in Setup with the values logged since. A
-// logged "Brightness 47" is newer than the "Brightness: 50" from Setup.
-func tidy(settings map[string]string, controls map[string]float64) values {
-	v := values{settings: map[string]string{}, controls: maps.Clone(controls)}
+// tidy combines the settings noted in Setup with the control values. A value
+// logged as "brightness" is the same thing as "Brightness"; the one changed
+// last counts. Brightness and Contrast always go with the picture settings.
+func tidy(settings map[string]string, controls map[string]float64, changes []session.Adjustment) values {
+	v := values{settings: map[string]string{}, controls: map[string]float64{}}
+	names := map[string]string{} // lower case to the name to use
+	for _, c := range []string{session.Brightness, session.Contrast} {
+		names[strings.ToLower(c)] = c
+	}
 	for k, x := range settings {
+		names[strings.ToLower(strings.TrimSpace(k))] = k
 		if strings.TrimSpace(x) != "" {
 			v.settings[k] = x
 		}
 	}
-	for c, x := range controls {
-		for k := range settings {
-			if strings.EqualFold(strings.TrimSpace(k), c) {
-				v.settings[k] = num(x)
-				delete(v.controls, c)
-			}
+	inSettings := maps.Clone(names)
+	changed := map[string]int{}
+	for i, a := range changes {
+		changed[a.Control] = i + 1
+	}
+	order := slices.SortedFunc(maps.Keys(controls), func(a, b string) int {
+		return cmp.Or(cmp.Compare(changed[a], changed[b]), cmp.Compare(a, b))
+	})
+	for _, c := range order {
+		low := strings.ToLower(c)
+		if k, ok := inSettings[low]; ok {
+			v.settings[k] = num(controls[c])
+			continue
 		}
+		if _, ok := names[low]; !ok {
+			names[low] = c
+		}
+		v.controls[names[low]] = controls[c]
 	}
 	return v
 }
@@ -73,13 +91,13 @@ func tidy(settings map[string]string, controls map[string]float64) values {
 // newProfile copies a session's settings and results.
 func newProfile(s *session.Session) *Profile {
 	p := &Profile{SessionID: s.ID, Setup: s.Setup}
-	now := tidy(s.Setup.Settings, s.Controls)
+	now := tidy(s.Setup.Settings, s.Controls, s.Adjustments)
 	p.Setup.Settings, p.Setup.Controls = now.settings, now.controls
 	if rep := BuildReport(s); rep.Before != nil || rep.After != nil {
 		// Values logged after the final sweep haven't been measured.
 		measured := now
 		if s.End != nil {
-			measured = tidy(s.End.Settings, s.End.Controls)
+			measured = tidy(s.End.Settings, s.End.Controls, s.Adjustments)
 		}
 		rep.Adjustments = nil // the session keeps the history
 		p.Results = &Results{Date: s.Readings[len(s.Readings)-1].Time, Settings: measured.settings, Controls: measured.controls, Report: rep}
@@ -231,7 +249,7 @@ func (e profileEdit) apply(p *Profile) {
 	p.Name, p.Notes = e.Name, e.Notes
 	su := &p.Setup
 	su.TV, su.Input, su.PictureMode, su.Preset = e.TV, e.Input, e.PictureMode, e.Preset
-	now := tidy(e.Settings, e.Controls)
+	now := tidy(e.Settings, e.Controls, nil)
 	su.Settings, su.Controls = now.settings, now.controls
 	if p.Results == nil {
 		su.Format = e.Format
@@ -254,7 +272,7 @@ func (s *Server) handleNewProfile(w http.ResponseWriter, r *http.Request) {
 	p := &Profile{Name: req.Name}
 	if req.Profile != nil {
 		// The same options Setup starts out with.
-		p.Setup.Color, p.Setup.BeforeSweep = true, true
+		p.Setup.Color, p.Setup.BeforeSweep, p.Setup.Brightness = true, true, true
 		p.Setup.Normalize()
 		req.Profile.apply(p)
 	} else {
