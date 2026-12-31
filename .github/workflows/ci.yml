@@ -176,7 +176,8 @@ jobs:
           curl -fsS -X POST $url/api/quit
 
   # A release tag makes a draft release with every download and its source.
-  # Nobody else sees it until it is published by hand on GitHub.
+  # Nobody else sees it until it is published by hand on GitHub. Its notes come
+  # from docs/releases, and it is marked as a pre-release.
   draft-release:
     if: github.ref_type == 'tag'
     needs: [try-package, mac]
@@ -184,10 +185,11 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
           merge-multiple: true
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --verify-tag --title "Easy Calibrate $GITHUB_REF_NAME" --generate-notes dist/*
+        run: gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --draft --prerelease --verify-tag --title "Easy Calibrate $GITHUB_REF_NAME" --notes-file "docs/releases/$GITHUB_REF_NAME.md" dist/*
