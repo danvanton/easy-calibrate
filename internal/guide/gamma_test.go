@@ -12,7 +12,7 @@ import (
 
 // firstSDR is the start of the first SDR session on a real U8H, where the app
 // asked for Brightness 37. Everything up to the middle gray was too light
-// because Gamma was, with black fine. The readings from 60 % up are filled in.
+// because Gamma was, with black fine. The 40 % and 60 to 90 % readings are filled in.
 func firstSDR(t *testing.T) *session.Session {
 	t.Helper()
 	s := session.New(session.Setup{Format: patterns.SDR, BeforeSweep: true, Brightness: true,
