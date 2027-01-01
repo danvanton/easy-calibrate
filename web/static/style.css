@@ -165,3 +165,14 @@ body.reading main { display: none; }
   body.stage main { top: auto; right: 0; width: auto; max-height: calc(50vh - 21vmin); }
 }
 #warning button { margin: 0 8px 8px 0; }
+
+/* Guided setup */
+#prep-fields { margin: 12px 0; }
+#prep-actions { display: grid; gap: 8px; justify-items: start; }
+#prep-actions .hint { margin: 0 0 6px; }
+#prep-tries .best td { color: var(--text); font-weight: 600; }
+#prep-tries td { color: var(--muted); }
+#prep-facts:empty, #prep-tries:empty { display: none; }
+#prep-nav { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 12px; }
+#guided-choice { margin: 12px 0; }
+#guided-choice .hint { margin: 0 0 0 26px; }

@@ -149,9 +149,15 @@ function updateSetupVisibility() {
   const f = $('setup-form');
   switchDevice(f.device.value === 'monitor');
   $('spotread-opts').hidden = f.meterKind.value !== 'spotread';
-  $('gamma-row').hidden = f.format.value !== 'sdr' && device() === 'TV';
+  const guided = guidedSetup();
+  $('own-settings').hidden = guided; // asked one by one later
+  $('gamma-row').hidden = guided || (f.format.value !== 'sdr' && device() === 'TV');
   $('color-values').hidden = !f.color.checked;
 }
+
+// guidedSetup is whether to be led through the picture settings first. Its
+// screens are written for TVs.
+const guidedSetup = () => device() === 'TV' && $('setup-form').guided.value === 'yes';
 
 // What Setup starts out with for a TV and for a monitor.
 const DEFAULTS = {
@@ -209,7 +215,7 @@ function renderWhere(st) {
     box.replaceChildren(el('b', { text: 'Where to find it' }), steps);
     if (w.likely) box.append(el('p', { class: 'hint', text: 'Dashed names come from similar models, so yours may word them differently.' }));
     if (w.note) box.append(el('p', { class: 'hint', text: w.note }));
-    const skip = st.kind !== 'choose' ? 'use the skip button below' : 'continue without fine-tuning';
+    const skip = st.kind === 'prep' ? 'say so below' : st.kind !== 'choose' ? 'use the skip button below' : 'continue without fine-tuning';
     box.append(el('details', {}, el('summary', { text: "Can't find it?" }),
       el('ul', { class: 'hint' },
         el('li', { text: 'Names change with region and software version. Look for the closest match in the same menu, or anything called calibration, expert or advanced.' }),
@@ -285,6 +291,7 @@ function setupRequest() {
     step: Number((monitor ? f.monitorStep : f.step).value) || 10,
     gainLevel: Number(f.gainLevel.value) || 80,
     offsetLevel: Number(f.offsetLevel.value) || 20,
+    guided: guidedSetup(),
     beforeSweep: f.beforeSweep.checked,
     color: f.color.checked,
     brightness: f.brightness.checked,
@@ -295,7 +302,7 @@ function setupRequest() {
 // from these values and can't read them from the TV.
 function blankSettings() {
   const f = $('setup-form');
-  if (f.meterKind.value === 'sim') return [];
+  if (f.meterKind.value === 'sim' || guidedSetup()) return [];
   const blank = [];
   if (!f.pictureMode.value.trim()) blank.push('Picture mode');
   if (!f.preset.value.trim()) blank.push('Color temperature preset');
@@ -440,13 +447,14 @@ function renderStep() {
   const levels = ['brightness', 'contrast', 'gamma'].includes(kind);
   // Gamma: once something was tried, the TV may have no other choice left.
   const lastChoice = st.kind === 'pick' && !st.changes[0].choice && (s.adjustments || []).some((a) => a.phase === 'gamma');
-  if (levels) $('eval').hidden = true; // the step's text has the light level; color comes later
-  $('skip-row').hidden = !item && !whiteBalance && !levels;
+  if (levels || kind === 'prep') $('eval').hidden = true; // the step's text has the light level; color comes later
+  $('skip-row').hidden = kind === 'prep' || !item && !whiteBalance && !levels;
   $('skip-one').hidden = item === 'White' || whiteBalance || (levels && !lastChoice);
   $('skip-one').textContent = lastChoice ? 'There is no other choice to try' : kind === 'fine' ? `Leave ${item}% as it is` : `Leave ${(item || '').toLowerCase()} as it is`;
   $('skip-all').textContent = levels ? `Leave ${kind[0].toUpperCase() + kind.slice(1)} as it is` : whiteBalance ? 'Skip the rest of this white balance' : kind === 'fine' ? 'Stop fine-tuning' : 'Skip all remaining colors';
   $('skip-one').disabled = $('skip-all').disabled = busy;
 
+  renderPrep(st);
   renderRedo();
   $('note').hidden = !state.note || noteSeen();
   $('note-text').textContent = state.note || '';
@@ -732,7 +740,7 @@ function renderLog() {
   const s = state.session;
   const items = [];
   for (const r of s.readings || []) {
-    const li = el('li', {}, el('b', { text: readingName(r) }), ` read in ${r.phase.replace(/^color:.*/, 'color').replace(/^fine:.*/, 'fine-tuning')}: error ${fmt(r.eval.de)}, ${fmt(r.xyz.Y, 2)} nits`);
+    const li = el('li', {}, el('b', { text: readingName(r) }), ` read in ${r.phase.replace(/^color:.*/, 'color').replace(/^fine:.*/, 'fine-tuning').replace(/^prep:.*/, 'guided setup')}: error ${fmt(r.eval.de)}, ${fmt(r.xyz.Y, 2)} nits`);
     if ((state.redo || []).includes(r.id)) {
       const b = el('button', { type: 'button', class: 'secondary small', 'data-id': r.id, 'aria-label': `Redo ${readingName(r)}`, text: 'Redo' });
       b.addEventListener('click', redo);
@@ -799,8 +807,12 @@ function renderReport(rep) {
     if (c in end) list.append(el('li', {}, el('b', { text: c }), ` ${value(c)}`));
   }
   const was = rep.start.settings || {};
-  for (const [k, v] of Object.entries((rep.end && rep.end.settings) || {})) {
-    if (v !== (was[k] || '')) list.prepend(el('li', {}, el('b', { text: k }), ` ${v}${was[k] ? ` (was ${was[k]})` : ''}`));
+  const guided = state.session.setup.guided; // then the app knows them all
+  const picture = Object.entries((rep.end && rep.end.settings) || {});
+  if (guided && rep.end && rep.end.preset) picture.push(['Color temperature', rep.end.preset]);
+  for (const [k, v] of picture) {
+    if (k === 'Color temperature' || (v && guided && v === was[k])) list.prepend(el('li', {}, el('b', { text: k }), ` ${v}`));
+    else if (v !== (was[k] || '')) list.prepend(el('li', {}, el('b', { text: k }), ` ${v}${was[k] ? ` (was ${was[k]})` : ''}`));
   }
   for (const l of levels) {
     list.append(el('li', {}, el('b', { text: `${l}% gray` }), ' ' + ['Red', 'Green', 'Blue'].map((c) => `${c} ${`${c} ${l}%` in end ? value(`${c} ${l}%`) : 0}`).join(' · ')));

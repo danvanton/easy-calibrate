@@ -20,11 +20,19 @@ type Where struct {
 // where returns the menu directions for a step, or nil when the TV has no
 // profile or the step needs no menu.
 func where(s *session.Session, st Step) *Where {
-	if st.Kind != "adjust" && st.Kind != "choose" && st.Kind != "enter" && st.Kind != "pick" {
+	if st.Kind != "adjust" && st.Kind != "choose" && st.Kind != "enter" && st.Kind != "pick" && st.Kind != "prep" {
 		return nil
 	}
 	tv := tvs.Find(s.Setup.TV)
 	if tv == nil {
+		return nil
+	}
+	if IsPrep(st.Phase) && st.Phase != prepWB {
+		for _, set := range tv.Setup {
+			if set.Name == prepSetting[st.Phase] {
+				return &Where{TV: tv.Name, Open: tv.Open, Path: set.Path, Note: set.Note}
+			}
+		}
 		return nil
 	}
 	key, controls := tvs.WhiteBalance2, session.WhiteBalanceControls
@@ -51,6 +59,9 @@ func where(s *session.Session, st Step) *Where {
 		if r := place.NoteLevels; r == nil || (level >= r[0] && level <= r[1]) {
 			w.Note = place.Note
 		}
+	}
+	if st.Kind == "prep" {
+		return w // it only asks what the values are
 	}
 	for _, c := range controls {
 		// "Red Gain", "Cyan Hue" or "Blue 35%".

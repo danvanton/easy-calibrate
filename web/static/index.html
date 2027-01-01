@@ -37,12 +37,18 @@
         <label><span class="tv-only">TV model</span><span class="monitor-only">Monitor model</span> <input name="tv" value="Hisense 55U8H"></label>
         <p class="hint" id="tv-known"></p>
         <label>Input <input name="input" value="Built-in media player (USB)"></label>
-        <label>Picture mode <input name="pictureMode" placeholder="for example Filmmaker or Theater Night"></label>
         <div class="row tv-only">
           <span class="label">Signal</span>
           <label class="inline"><input type="radio" name="format" value="hdr10" checked> HDR10</label>
           <label class="inline"><input type="radio" name="format" value="sdr"> SDR</label>
         </div>
+        <div id="guided-choice" class="tv-only">
+          <label class="inline"><input type="radio" name="guided" value="yes" checked> Guide me through the TV's settings first</label>
+          <p class="hint">One thing per screen: picture mode, Backlight, Color Temperature and Gamma. The app measures the choices and tells you which to keep.</p>
+          <label class="inline"><input type="radio" name="guided" value="no"> The TV is set up already. I'll enter its settings here</label>
+        </div>
+        <div id="own-settings">
+        <label>Picture mode <input name="pictureMode" placeholder="for example Filmmaker or Theater Night"></label>
         <details id="tv-setup" hidden>
           <summary>Where to find these settings on your <span class="device">TV</span></summary>
           <p class="hint" id="tv-setup-note"></p>
@@ -61,6 +67,7 @@ Light sensor: Off</textarea></label>
           <p class="hint" id="kept-values" hidden>Filled in from the session you just ended. Check them against the <span class="device">TV</span>, above all if you changed the picture mode or input.</p>
           <div class="grid3" id="controls-grid"></div>
         </details>
+        </div>
         <p class="hint monitor-only">Red, Green and Blue are in the color temperature menu, under a choice often called User or Custom. Pick that one, or they can't be changed.</p>
         <label class="inline monitor-only">Highest value they go to <input type="number" name="rgbMax" value="100" min="1" style="width:90px"></label>
         <label class="inline"><input type="checkbox" name="brightness" checked> <span class="tv-only">Set Brightness and check Contrast (and Gamma in SDR) first</span><span class="monitor-only">Check Contrast and Gamma first</span></label>
@@ -204,6 +211,16 @@ Light sensor: Off</textarea></label>
         <p class="hint" id="close-menu">Close the menu or slide it away from the meter before reading again.</p>
       </div>
 
+      <div id="prep" hidden>
+        <div class="where" data-where hidden></div>
+        <div id="prep-tries" class="scroll"></div>
+        <ul id="prep-facts" class="log all"></ul>
+        <form id="prep-form" autocomplete="off">
+          <div id="prep-fields"></div>
+          <div id="prep-actions"></div>
+        </form>
+      </div>
+
       <div id="read-row" hidden>
         <button id="read" class="primary big">Read</button>
       </div>
@@ -213,6 +230,10 @@ Light sensor: Off</textarea></label>
           <button type="button" id="stage-here" class="primary">Show the patterns on this screen</button>
           <button type="button" id="stage-window" class="secondary">Open them in a window for another screen</button>
         </div>
+      </div>
+      <div id="prep-nav" class="adjust-row" hidden>
+        <button type="button" id="prep-back" class="secondary">Back</button>
+        <button type="button" id="prep-leave" class="secondary">Skip the guided setup</button>
       </div>
       <div id="redo-row" class="adjust-row" hidden>
         <button type="button" id="redo" class="secondary"></button>
@@ -284,6 +305,7 @@ Light sensor: Off</textarea></label>
 <script src="graphs.js"></script>
 <script src="profiles.js"></script>
 <script src="screen.js"></script>
+<script src="prep.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

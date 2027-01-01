@@ -47,6 +47,10 @@ type SimTV struct {
 	// one picked. A choice that isn't listed is right.
 	Gammas map[string]float64
 	Gamma  string
+	// Presets is how much each Color Temperature choice adds to GainErr, and
+	// Preset the one picked. A choice that isn't listed adds nothing.
+	Presets map[string][3]float64
+	Preset  string
 	// Ceil is the most light each channel can give, in nits; 0 for no limit.
 	Ceil [3]float64
 	// OffsetLift is how much of an Offset change also shows on bright grays.
@@ -184,9 +188,27 @@ func (t *SimTV) Adjust(control string, delta float64) {
 func (t *SimTV) Choose(setting, choice string) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	if setting == "Gamma" {
+	switch setting {
+	case "Gamma":
 		t.Gamma = choice
+	case "Color temperature":
+		t.Preset = choice
 	}
+}
+
+// Demo is what the demo TV's menus offer in the guided setup. Like some real
+// TVs, its BT.1886 isn't what the name says.
+var Demo = struct {
+	Gammas  map[string]float64
+	Presets map[string][3]float64
+	Choices map[string][]string
+}{
+	Gammas:  map[string]float64{"1.8": 1.8, "2.0": 2, "2.2": 2.05, "2.4": 2.4, "BT.1886": 2.2},
+	Presets: map[string][3]float64{"Cool": {-9, 0, 16}, "Standard": {-4, 0, 6}, "Warm1": {4, 0, -7}, "Warm2": {11, 0, -18}},
+	Choices: map[string][]string{
+		"Gamma":             {"1.8", "2.0", "2.2", "2.4", "BT.1886"},
+		"Color temperature": {"Cool", "Standard", "Warm1", "Warm2"},
+	},
 }
 
 func (t *SimTV) luminance(v float64) float64 {
@@ -203,7 +225,7 @@ func (t *SimTV) luminance(v float64) float64 {
 func (t *SimTV) XYZ() colorsci.XYZ {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	v := math.Min(t.Signal, math.Max(0, 1-math.Max(0, t.Contrast-t.ContrastOK)*0.02))
+	v := math.Max(0, math.Min(t.Signal, 1-math.Max(0, t.Contrast-t.ContrastOK)*0.02))
 	Y := t.luminance(v)
 	// Gain errors weigh in toward white, offset errors toward black.
 	wGain := math.Min(1, v)
@@ -211,9 +233,12 @@ func (t *SimTV) XYZ() colorsci.XYZ {
 	if t.color == "" && v > 0 {
 		Y *= math.Exp((t.Bright - t.BrightOK) * t.BrightStep * math.Min(1, math.Pow(0.1/v, 1.7)))
 	}
+	if !(Y > 0) {
+		return colorsci.XYZ{}
+	}
 	var rgb [3]float64
 	for i := 0; i < 3; i++ {
-		g := 1 + (t.GainErr[i]+t.Gain[i]*t.GainStep)/100*wGain
+		g := 1 + (t.GainErr[i]+t.Presets[t.Preset][i]+t.Gain[i]*t.GainStep)/100*wGain
 		o := 1 + (t.OffsetErr[i]+t.Offset[i]*t.OffsetStep)/100*wOff
 		rgb[i] = Y * g * o
 		// Each multi-point control works around its own level and fades out

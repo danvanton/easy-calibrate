@@ -6,6 +6,7 @@ import (
 	"math/rand"
 	"net/http/httptest"
 	"os"
+	"runtime/debug"
 	"testing"
 	"testing/fstest"
 	"time"
@@ -42,7 +43,7 @@ func walk(t *testing.T, seed int64) {
 	defer func() {
 		if r := recover(); r != nil {
 			n := max(0, len(trace)-14)
-			t.Errorf("seed %d: panic: %v\n%v", seed, r, trace[n:])
+			t.Errorf("seed %d: panic: %v\n%v\n%s", seed, r, trace[n:], debug.Stack())
 		}
 	}()
 	do := func(path string, body any) int {
@@ -56,7 +57,7 @@ func walk(t *testing.T, seed int64) {
 		format = "sdr"
 	}
 	do("/api/session", map[string]any{"setup": map[string]any{"tv": "Hisense 55U8H", "monitor": monitor, "format": format, "brightness": rng.Intn(4) > 0,
-		"beforeSweep": rng.Intn(3) == 0, "color": rng.Intn(3) == 0}, "meter": map[string]any{"kind": "sim"}})
+		"guided": rng.Intn(2) == 0, "beforeSweep": rng.Intn(3) == 0, "color": rng.Intn(3) == 0}, "meter": map[string]any{"kind": "sim"}})
 	// Clips, and Setup left Brightness and Contrast empty.
 	srv.simTV.Contrast += float64(rng.Intn(25))
 	srv.simTV.Ceil[0] = []float64{0, srv.simTV.Peak * 0.5}[rng.Intn(2)]
@@ -92,6 +93,18 @@ func walk(t *testing.T, seed int64) {
 			continue
 		}
 		switch st.Step.Kind {
+		case "prep":
+			a := st.Step.Prep.Actions[rng.Intn(len(st.Step.Prep.Actions))].ID
+			if y := rng.Float64(); y < 0.1 {
+				a = "back"
+			} else if y < 0.11 {
+				a = "leave"
+			}
+			vs := map[string]float64{}
+			for _, n := range st.Step.Prep.Numbers {
+				vs[n] = float64(rng.Intn(50))
+			}
+			do("/api/prep", map[string]any{"phase": st.Step.Phase, "action": a, "value": []string{"1.8", "2.0", "2.2", "2.4", "Warm1", ""}[rng.Intn(6)], "values": vs})
 		case "read":
 			do("/api/read", map[string]any{"level": st.Step.Patch.Level, "color": st.Step.Patch.Color})
 		case "adjust":
