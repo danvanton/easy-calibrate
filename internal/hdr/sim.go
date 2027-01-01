@@ -55,6 +55,9 @@ type Sim struct {
 	Transposed, Stubborn bool
 	// NeedsReload: a new profile only counts once HDR was switched off and on.
 	NeedsReload bool
+	// Dim makes it a laptop's own screen: Windows takes this share of the light
+	// (0.64) and says that the screen can do that much more. 0 for a monitor.
+	Dim float64
 	// set is what the pretend monitor's own menu is set to: see Adjust.
 	set map[string]string
 	// OnShow is called for each patch shown.
@@ -200,6 +203,10 @@ func (s *Sim) Displays() ([]Display, error) {
 	if p := s.loaded; p != nil {
 		d.Min, d.Peak, d.Full, d.Primaries = p.Min, p.Peak, p.Full, p.Primaries
 	}
+	if s.Dim > 0 {
+		d.BuiltIn = true
+		d.Min, d.Peak, d.Full = d.Min/s.Dim, d.Peak/s.Dim, d.Full/s.Dim
+	}
 	return []Display{d}, nil
 }
 
@@ -273,6 +280,11 @@ func (s *Sim) XYZ() colorsci.XYZ {
 		if s.Plain22 {
 			light = func(v float64) float64 { return decode(Gamma22, v) }
 			signal = func(l float64) float64 { return math.Pow(l, 1/2.2) }
+		}
+	}
+	if s.Dim > 0 {
+		for c := range v {
+			v[c] = signal(light(v[c]) * s.Dim)
 		}
 	}
 	if p := s.loaded; p != nil {

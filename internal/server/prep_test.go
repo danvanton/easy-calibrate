@@ -22,7 +22,7 @@ func prepRun(t *testing.T, cfg Config, setup map[string]any, pick func(st stateR
 		"prep:presetname": "Standard", "prep:backlight": "60", "prep:gammaname": "BT.1886", "prep:curve": "ST.2084"}
 	for i := 0; i < 80; i++ {
 		// The app is closed and opened again between all steps.
-		h = New(cfg, fstest.MapFS{}).Handler()
+		h = reopened(t, cfg)
 		st := state(t, h)
 		if st.Step.Prep == nil {
 			return st, seen
@@ -99,7 +99,7 @@ func TestPrepSDR(t *testing.T) {
 		t.Errorf("screens: %s", strings.Join(seen, "\n"))
 	}
 	// The calibration doesn't ask about Gamma again.
-	h := New(cfg, fstest.MapFS{}).Handler()
+	h := reopened(t, cfg)
 	for i := 0; i < 40; i++ {
 		st = state(t, h)
 		if st.Step.Phase == "gamma" {

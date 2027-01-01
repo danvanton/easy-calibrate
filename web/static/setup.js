@@ -9,8 +9,8 @@ const onTV = () => device() === 'TV';
 const PAGES = [
   ['device', () => true],
   ['hdr', () => !onTV()],
-  ['hdr-guided', () => !onTV() && hdrOn()],
-  ['way', () => !onTV() && !hdrOn()],
+  ['hdr-guided', () => !onTV() && hdrOn() && !laptopOnly],
+  ['way', () => !onTV() && !hdrOn() && !laptopOnly],
   ['model', () => !hdrChosen()],
   ['signal', onTV],
   ['guided', onTV],
@@ -52,7 +52,8 @@ function goToPage(id) {
   window.scrollTo(0, 0);
 }
 
-function nextPage() {
+async function nextPage() {
+  if (setupPage === 'device' && !onTV()) await lookForMonitors();
   const pages = setupPages();
   // A changed answer can bring up questions that weren't asked, so only the
   // ones that depend on nothing else go straight back to the list.

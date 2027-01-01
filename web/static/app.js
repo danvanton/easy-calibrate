@@ -60,7 +60,9 @@ function render() {
   let stages = [[], -1];
   const page = [renderProfiles(), renderResults()].some(Boolean);
   const hdr = renderHDR(!s && !page);
-  $('setup').hidden = !!s || page || hdr;
+  const asking = !s && !page && !hdr && !!state.unfinished;
+  renderUnfinished(asking);
+  $('setup').hidden = !!s || page || hdr || asking;
   $('guided').hidden = !s || page;
   if (!s) {
     if (hdr) stages = hdrStages();
@@ -69,7 +71,7 @@ function render() {
     renderSetup();
     renderSetupProfile();
     renderSetupPage();
-    if (!page && !hdr) {
+    if (!page && !hdr && !asking) {
       const f = $('setup-form');
       stages = hdrChosen() ? [hdrGuided() ? HDR_GUIDED : HDR_STAGES, 0] : [stagesOf({ color: f.color.checked, brightness: f.brightness.checked }, 'setup').names, 0];
     }
@@ -86,6 +88,29 @@ function render() {
   focusHeading();
   // Another window may be showing the patterns and reading them.
   if (s && s.setup.monitor && !page && state.step.kind !== 'done') schedulePoll(1500);
+}
+
+// renderUnfinished asks about a calibration from before, instead of opening in
+// the middle of it.
+function renderUnfinished(asking) {
+  const box = $('unfinished'), u = state.unfinished;
+  box.hidden = !asking;
+  if (!asking) { box.replaceChildren(); delete box.dataset.for; return; }
+  if (box.dataset.for === u.id) return; // keeps the focus where it is
+  box.dataset.for = u.id;
+  const su = u.setup;
+  const answer = (action) => async () => {
+    showError(null);
+    try { await api('POST', `/api/session/${encodeURIComponent(u.id)}/${action}`); } catch (e) { showError(e); }
+    await refresh();
+  };
+  box.append(el('div', { class: 'card' },
+    el('h2', { text: 'Continue your last calibration?' }),
+    el('p', {}, el('b', { text: [su.tv, su.pictureMode, su.format.toUpperCase()].filter(Boolean).join(' · ') }), su.meterKind === 'sim' ? ' (demo)' : ''),
+    el('p', { text: `It isn't finished. You last used it on ${new Date(u.updated).toLocaleString([], { dateStyle: 'long', timeStyle: 'short' })}.${u.title ? ` The next step is “${u.title}”.` : ''}` }),
+    button('Continue it', 'primary wide', answer('resume')),
+    button('Start something new', 'secondary wide', answer('end')),
+    el('p', { class: 'hint', text: `If you start something new, the readings of this one stay saved, but you can't go on with it. The ${su.monitor ? 'monitor' : 'TV'} keeps the settings it has now.` })));
 }
 
 // focusHeading moves the focus to the heading when another screen comes up. The

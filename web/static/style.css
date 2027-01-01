@@ -314,3 +314,5 @@ fieldset.plain { border: 0; margin: 0; padding: 0; }
 #hdr .go + .hint { margin-top: 12px; }
 #hdr h3.or { margin-top: 20px; }
 #hdr button.link { display: block; padding-left: 0; text-align: left; }
+
+#unfinished .wide { margin-bottom: 0.75rem; }

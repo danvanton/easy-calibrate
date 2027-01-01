@@ -15,7 +15,7 @@ Windows 11 only. On other systems, and without a meter, the demo works. The code
 
 ## The monitor's own settings first
 
-Optional, in HDR only. Setup asks "Do you want help with the monitor's HDR settings first?". The less the profile has to correct, the less brightness it costs. **Tested on the simulated monitor only.**
+Optional, in HDR only. Setup asks "How should it be corrected?", as with HDR off, and the answer is "With the monitor's own controls first, then a Windows color profile". For a laptop with no other screen connected, it isn't asked in either mode. The less the profile has to correct, the less brightness it costs. **Tested on the simulated monitor only.**
 
 1. **HDR modes.** You pick a mode in the monitor's menu and type its name. 14 patterns later the app has its gray, color and brightness errors. The closest of two or three is recommended. Between two that are about as close (one point), the brighter one wins, and one that is over 25 % brighter than the closest is mentioned. Light that changes with what was shown before counts against a mode, because no correction can remove it.
 2. **What can be changed.** You tick what isn't locked in that mode. If that's nothing, the app goes on to measuring.
@@ -71,6 +71,16 @@ Not known: how it loads on a monitor without HDR, and whether the matrix reaches
 It is called "Built-in screen". It has no menu, so the guided settings are skipped, and the advice is about the charger, automatic brightness and the maker's color app instead. A black level of 0, as on an OLED, is fine in the math. The square to put the meter on is dimmed after 5 minutes.
 
 Tried on an ASUS Zenbook Q539ZD with test build 10 and a Spyder5. SDR: gray error 6.1 to 0.8, color error 5.4 to 0.4, white 246 to 219 nits. HDR stopped after measuring: its grays are about 40 % darker than HDR10 asks for, and a check on the color readings mistook that for a meter that had slipped off. Now that check ignores brightness, as the SDR one always did. With the saved readings the correction works out (`zenbook-hdr.txt`), but it hasn't been measured yet.
+
+With test build 11 and the "Laptop OLED" setting, SDR went from a gray error of 4.9 to 0.5 and a color error of 5.5 to 0.4. HDR stopped at "Windows didn't take the color profile".
+
+**Windows dims HDR on a laptop's own screen** (`dim.go`). With a profile for 1280 nits in use, it told programs 2001 nits at 90 % brightness and 1536 at 100 %. So it seems to take 0.64 and 0.83 of the light, and to say that the screen can do that much more. The factor left at 100 % may come from "HDR content brightness", which wasn't tried. What the app does about it:
+
+- To see whether a profile is in use, it compares what Windows says with the profile after allowing for the dimming. What Windows says must also have changed.
+- It works out the dimming from the profile in use while measuring, and stops if that changes on the way.
+- The curves in a profile get the picture after the dimming, as far as we can tell, so they are made for that. If this is wrong, the check after the correction comes out worse and the correction is taken off.
+
+This has only been tried with a pretend screen so far.
 
 Open questions:
 

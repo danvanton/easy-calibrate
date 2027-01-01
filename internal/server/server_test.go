@@ -234,12 +234,98 @@ func TestRedo(t *testing.T) {
 		t.Fatalf("redo: %d %s", w.Code, w.Body)
 	}
 	// Saved, so it holds after a restart too; and a repeated tap does nothing.
-	h = New(Config{SessionDir: dir, SimDelay: time.Millisecond}, fstest.MapFS{}).Handler()
+	h = reopened(t, Config{SessionDir: dir, SimDelay: time.Millisecond})
 	if w := post(t, h, "/api/redo", map[string]any{"id": 2}); w.Code != http.StatusConflict {
 		t.Fatalf("second redo of the same reading: %d", w.Code)
 	}
 	st := state(t, h)
 	if st.Step.Patch.Level != 0 || len(st.Session.Readings) != 2 || len(st.Redo) != 2 {
 		t.Fatalf("after redo: %+v, %d readings, redo %v", st.Step, len(st.Session.Readings), st.Redo)
+	}
+}
+
+// reopened is the app after a restart, with its unfinished session continued.
+func reopened(t *testing.T, cfg Config) http.Handler {
+	t.Helper()
+	h := New(cfg, fstest.MapFS{}).Handler()
+	u := state(t, h).Unfinished
+	if u == nil {
+		return h // finished
+	}
+	if w := post(t, h, "/api/session/"+u.ID+"/resume", nil); w.Code != 200 {
+		t.Fatalf("resume: %d %s", w.Code, w.Body)
+	}
+	return h
+}
+
+func TestUnfinishedSession(t *testing.T) {
+	cfg := Config{SessionDir: t.TempDir(), SimDelay: time.Nanosecond}
+	open := func() http.Handler { return New(cfg, fstest.MapFS{}).Handler() }
+	begin := func(h http.Handler) string {
+		t.Helper()
+		if w := post(t, h, "/api/session", map[string]any{"setup": map[string]any{"tv": "Hisense 55U8H", "format": "sdr", "beforeSweep": true}, "meter": map[string]any{"kind": "sim"}}); w.Code != 200 {
+			t.Fatalf("new session: %d %s", w.Code, w.Body)
+		}
+		if w := post(t, h, "/api/read", nil); w.Code != 200 {
+			t.Fatalf("read: %d %s", w.Code, w.Body)
+		}
+		return state(t, h).Session.ID
+	}
+	saved := func(id string) *session.Session {
+		t.Helper()
+		s, err := session.Load(filepath.Join(cfg.SessionDir, id+".json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	h := open()
+	if st := state(t, h); st.Unfinished != nil {
+		t.Fatalf("at first: %+v", st.Unfinished)
+	}
+	id := begin(h)
+	last := saved(id).Updated
+
+	// The next time, the app asks, and asking changes nothing.
+	h = open()
+	st := state(t, h)
+	if u := st.Unfinished; st.Session != nil || u == nil || u.ID != id || u.Setup.TV != "Hisense 55U8H" || u.Title == "" || !u.Updated.Equal(last) || !saved(id).Updated.Equal(last) {
+		t.Fatalf("%+v, session %v", u, st.Session)
+	}
+	if w := post(t, h, "/api/session/other/resume", nil); w.Code != http.StatusConflict {
+		t.Errorf("another one: %d", w.Code)
+	}
+	if w := post(t, h, "/api/session/"+id+"/resume", nil); w.Code != 200 {
+		t.Fatalf("resume: %d %s", w.Code, w.Body)
+	}
+	if st := state(t, h); st.Session == nil || st.Session.ID != id || len(st.Session.Readings) != 1 || st.Unfinished != nil {
+		t.Fatalf("continued: %+v", st)
+	}
+
+	// Put away, it isn't asked about again, and its readings stay.
+	h = open()
+	if w := post(t, h, "/api/session/"+id+"/end", nil); w.Code != 200 {
+		t.Fatalf("end: %d %s", w.Code, w.Body)
+	}
+	for _, h := range []http.Handler{h, open()} {
+		if st := state(t, h); st.Session != nil || st.Unfinished != nil {
+			t.Fatalf("put away, but %+v", st)
+		}
+	}
+	if n := len(saved(id).Readings); n != 1 {
+		t.Errorf("%d readings left", n)
+	}
+
+	// The same after "End this session", and for one that a new one replaces.
+	h = open()
+	begin(h)
+	post(t, h, "/api/session/close", nil)
+	if st := state(t, open()); st.Unfinished != nil {
+		t.Errorf("ended, but %+v", st.Unfinished)
+	}
+	old := begin(open())
+	h = open()
+	if newer := begin(h); newer == old || !saved(old).Ended || state(t, h).Session.ID != newer {
+		t.Errorf("replaced by %s: %+v", newer, saved(old).Ended)
 	}
 }

@@ -7,8 +7,15 @@
 // Uses the helpers in app.js and the charts in graphs.js.
 
 const hdrOn = () => $('setup-form').hdrMode.value === 'on';
-const hdrChosen = () => device() === 'monitor' && (hdrOn() || $('setup-form').sdrWay.value === 'profile');
-const hdrGuided = () => hdrOn() && $('setup-form').hdrGuided.value === 'yes';
+const hdrChosen = () => device() === 'monitor' && (hdrOn() || laptopOnly || $('setup-form').sdrWay.value === 'profile');
+const hdrGuided = () => hdrOn() && !laptopOnly && $('setup-form').hdrGuided.value === 'yes';
+// laptopOnly: the only screen here is a laptop's own. It has no controls, so
+// Setup doesn't ask about them.
+let laptopOnly = false;
+async function lookForMonitors() {
+  const ds = state.local && state.hdr && state.hdr.supported ? await api('GET', '/api/hdr/displays').catch(() => []) : [];
+  laptopOnly = ds.length > 0 && ds.every((d) => d.builtIn);
+}
 const runSDR = () => !!(state.hdr && state.hdr.run && state.hdr.run.sdr);
 const hdrDemo = () => $('setup-form').meterKind.value === 'sim';
 
@@ -85,7 +92,8 @@ async function loadHDRDisplays() {
     lead.textContent = guides(d) ? 'Before you start:' : 'Set these first, then leave them alone. The correction is only right for the settings it was made with.';
     todo.replaceChildren(...((d.builtIn && [
       'Plug in the charger. On battery, many laptops change the brightness by themselves.',
-      'Set the brightness you normally use. The correction is made at that brightness.',
+      sdr ? 'Set the brightness you normally use. The correction is made at that brightness.'
+        : 'Set the brightness you normally use, then leave it and “HDR content brightness” in Windows alone. Windows dims HDR with them, and the correction allows for that.',
       'In Windows, Settings › System › Display › Brightness: turn off anything that changes the brightness by itself.',
       "In the laptop maker's own app, such as MyASUS: the normal color mode, and no eye care or vivid mode. Leave it that way, as these can use color profiles too.",
     ]) || (hdrGuided() && ["The monitor's own settings come after this, one at a time."]) || (notes && notes[sdr ? 'sdr' : 'hdr']) || (sdr ? [

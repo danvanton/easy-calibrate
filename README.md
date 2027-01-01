@@ -63,7 +63,7 @@ When you're done, save the settings as a profile. It keeps every value with the 
 
 **Past results**, at the top of the page, has the results of every calibration done on that computer, to look up or compare later. For a monitor corrected in HDR, that includes the peak brightness to enter in games.
 
-Everything is saved after every step, so you can stop and resume.
+Everything is saved after every step, so you can stop and resume. The next time, the app asks whether to continue or to start something new.
 
 ## Repository layout
 

@@ -35,6 +35,10 @@ type Display struct {
 	Primaries [4][2]float64 `json:"primaries"`
 
 	Profile string `json:"profile"` // file name of the default profile for HDR (or SDR), "" for none
+
+	// dim is what Windows multiplies the light with before the profile's
+	// corrections: see dim.go. 0 if it can't be told.
+	dim float64
 }
 
 // System is what the calibration needs from the operating system. Windows is
