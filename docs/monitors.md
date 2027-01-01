@@ -4,7 +4,7 @@ This page is about calibrating with HDR off. With HDR on, or to leave the monito
 
 Choose "A computer monitor" in Setup. The app shows the patterns on the monitor itself, full screen in the browser, and reads them one after another. It stops only when there is a setting to change. No USB stick.
 
-**Mostly tested with the demo's simulated monitor.** The first session on a real one (an AORUS FV43U) is in progress.
+**Tried on one real monitor**, an AORUS FV43U with a Spyder5 (2027-01-01). Gray error went from 7.6 to 2.1. Color error only went from 5.1 to 4.0, because its color space was on Auto, which shows far more than sRGB: Hue and Saturation took green from 44 to 28 % too strong and made it 15 % darker. The app now says so when a color is that far out. Grays from 10 to 50 % measured 38 % too bright with the monitor's own Gamma 2.2.
 
 ## How it works
 

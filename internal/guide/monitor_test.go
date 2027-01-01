@@ -61,4 +61,12 @@ func TestMonitorColorStart(t *testing.T) {
 	if st = Next(s); st.Kind != "adjust" || st.Changes[0].From != 50 || len(s.Adjustments) != 0 {
 		t.Errorf("%+v", st)
 	}
+	s.Readings[0].Eval.SatPct = 10
+	if st = Next(s); strings.Contains(st.Message, "sRGB") {
+		t.Errorf("this isn't a wide color space: %s", st.Message)
+	}
+	s.Readings[0].Eval.SatPct = 40
+	if st = Next(s); !strings.Contains(st.Message, "stronger than sRGB") {
+		t.Errorf("nothing about the color space: %s", st.Message)
+	}
 }

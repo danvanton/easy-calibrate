@@ -33,6 +33,7 @@ const (
 	minColorGain = 0.15 // predicted or seen delta E drop that makes a change worth it
 	probeClicks  = 5    // most clicks to move a control before its effect is known
 	maxClicks    = 20
+	wideSat      = 20.0 // percent: a monitor color this much too strong comes from a wide color space
 )
 
 // defaultResponse is assumed for a control until it has been tried.
@@ -224,13 +225,23 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 		// take 50 clicks for the first change.
 		step.Kind = "enter"
 		step.Message = "Open the TV's color tuner (in its calibration or expert picture settings), pick " + color +
-			", and enter what it says now without changing it, so the app can count from there. Many monitors start at 50, not 0."
+			", and enter what it says now without changing it, so the app can count from there. Many monitors start at 50, not 0." + wideNote(s, rs[0].Eval)
 		return step, false
 	}
 	step.Kind, step.Changes = "adjust", []Suggestion{sug}
 	step.Message = "Open the TV's color tuner (in its calibration or expert picture settings), pick " + color +
-		", make this change, then enter what the TV shows now. " + StatusLine(ev, s.Setup.PassDE)
+		", make this change, then enter what the TV shows now. " + StatusLine(ev, s.Setup.PassDE) + wideNote(s, rs[0].Eval)
 	return step, false
+}
+
+// wideNote warns that a monitor shows a color far outside sRGB. Hue and
+// Saturation hardly bring that in: on an AORUS FV43U, green went from 44 to
+// 28 % too strong and got 15 % darker.
+func wideNote(s *session.Session, first session.Eval) string {
+	if !s.Setup.Monitor || first.SatPct < wideSat {
+		return ""
+	}
+	return " The monitor shows this color much stronger than sRGB, and Hue and Saturation usually can't fully fix that. It works better to skip the colors, choose sRGB in the monitor's Color Space setting if it has one, and start again. Or, on Windows 11, choose “Leave the monitor's controls alone” in Setup."
 }
 
 // tuneStop applies the stop rule to one color or fine-tuned gray step. gain is
