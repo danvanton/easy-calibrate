@@ -2,6 +2,7 @@ package hdr
 
 import (
 	"math"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -22,17 +23,18 @@ func TestCompare(t *testing.T) {
 		"monitor":      func(*Sim) {},
 		"needs reload": func(s *Sim) { s.NeedsReload = true },
 		"laptop":       func(s *Sim) { s.Dim = 0.64 },
+		// The peak in the profile changes the picture, so it must be the same.
+		"laptop that spreads": func(s *Sim) { s.Dim, s.Spreads = 0.64, true },
 	} {
 		t.Run(name, func(t *testing.T) {
 			s := NewSim()
 			set(s)
 			s.Noise = 0
 			r := runner(t, s, t.TempDir())
-			_ = simScreen{s}.Show(gray(50), 0)
-			bare := s.XYZ()
 			made := corrected(t, r, s)
+			bare := r.State().Before[slices.IndexFunc(r.State().Before, func(x Reading) bool { return x.Name == "80% gray" })].XYZ
 			for range 2 { // from the results page, and after Keep it
-				_ = simScreen{s}.Show(gray(50), 0)
+				_ = simScreen{s}.Show(gray(80), 0)
 				fixed := s.XYZ()
 				for range 2 {
 					must(t, r.Compare(simKey, true))
