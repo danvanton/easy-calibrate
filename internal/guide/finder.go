@@ -106,7 +106,7 @@ func finderStep(s *session.Session) (Step, bool) {
 	switch s.Phase {
 	case PhaseFindAsk:
 		step.Kind, step.Title = "choose", "Find out what each control changes?"
-		step.Message = fmt.Sprintf("Your TV calls these controls 10%%, 20%% and so on, but they may not change the gray with that number, mostly in HDR. The app can find out: you play a %d-minute video twice, and change four values in between. Without this it goes by the names.", v.Minutes)
+		step.Message = fmt.Sprintf("Your TV calls these controls 10%%, 20%% and so on, but they may not change the gray with that number, mostly in HDR. The app can find out: you play a video of %d minutes twice, and change four values in between. Without this it goes by the names.", v.Minutes)
 	case findBase:
 		step.Kind, step.Title, step.Video = "video", "See how the grays are now", v
 		step.Progress = "1 of 4"
@@ -207,11 +207,15 @@ func finishFinder(s *session.Session) {
 		moves[c] = s.Controls[c] - before[c]
 	}
 	found, peaks := findControls(f.Base, f.After, moves, Gamut(s))
+	known := map[string]bool{} // from earlier fine-tuning, which says more
+	for c := range peaks {
+		known[session.SensName(c)] = s.Sensitivity[session.SensName(c)] > 0
+	}
 	for c, peak := range peaks {
 		// Each click's effect, for the first suggestion of fine-tuning.
 		name := session.SensName(c)
-		if per := 100 * peak / math.Abs(moves[c]); s.Sensitivity[name] == 0 && per > minResponse && per < 20 {
-			s.Sensitivity[name] = per
+		if per := 100 * peak / math.Abs(moves[c]); !known[name] && per > minResponse && per < 20 {
+			s.Sensitivity[name] = math.Max(s.Sensitivity[name], per) // the stronger of two, so as not to overshoot
 		}
 	}
 	f.Map = nil

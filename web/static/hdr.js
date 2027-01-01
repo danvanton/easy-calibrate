@@ -86,6 +86,10 @@ async function loadHDRDisplays() {
       'Let the monitor warm up for 30 minutes, and make the room dark.',
     ]).map((t) => el('li', { text: t })));
   };
+  const begin = button('Show me where to put the meter', 'primary wide', async () => {
+    await meterReady(begin);
+    await hdrStep('begin', { demo, sdr, display: pick.value, guide: hdrGuided(), meter: meterRequest(), options: { gamma: gamma.value } });
+  });
   pick.addEventListener('change', advise);
   await advise();
   if (ask !== hdrAsked) return;
@@ -94,7 +98,7 @@ async function loadHDRDisplays() {
     el('p', { text: hdrGuided() ? 'Before you start:' : 'Set these first, then leave them alone. The correction is only right for the settings it was made with.' }),
     todo,
     ...(sdr ? [el('label', {}, 'Brightness curve', gamma), el('p', { class: 'hint', text: 'Gamma 2.2 is what most monitors, games and websites expect. 2.4 is darker, for films in a dark room.' })] : []),
-    button('Show me where to put the meter', 'primary wide', () => hdrStep('begin', { demo, sdr, display: pick.value, guide: hdrGuided(), meter: meterRequest(), options: { gamma: gamma.value } })));
+    begin);
 }
 const again = () => button('Look again', 'secondary', loadHDRDisplays);
 

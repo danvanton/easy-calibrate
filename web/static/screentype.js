@@ -12,6 +12,7 @@ const screenLabel = (v) => (v ? tileOf(v).closest('.tile').querySelector('b').te
 let meterTypes = null; // what the meter can be set to, once it has answered
 let typesError = '';
 let typesAsked = 0;
+let typesPending = null; // the newest question to the meter, while it hasn't answered
 let typeByHand = false; // picked from the meter's own list
 let screenByHand = false; // answered, so a suggestion no longer changes it
 let fileName = ''; // what the correction file says it is for
@@ -98,7 +99,29 @@ function fillScreen(su) {
 
 // ---------- The meter's own list ----------
 
-async function loadMeterTypes() {
+function loadMeterTypes() {
+  const mine = askMeterTypes().finally(() => { if (typesPending === mine) typesPending = null; });
+  typesPending = mine;
+  return mine;
+}
+
+// meterReady waits until the app knows what the meter can be set to. Without
+// that, a calibration started quickly would be read with the usual setting.
+async function meterReady(button) {
+  if (!realMeter() || (!typesPending && meterTypes && meterTypes.meter)) return;
+  const text = button.textContent;
+  button.disabled = true;
+  button.textContent = 'Asking the meter…';
+  try {
+    if (!typesPending) loadMeterTypes();
+    while (typesPending) await typesPending;
+  } finally {
+    button.disabled = false;
+    button.textContent = text;
+  }
+}
+
+async function askMeterTypes() {
   const ask = ++typesAsked, f = $('setup-form');
   let found = null, err = '';
   if (!meterTypes) { typesError = ''; renderScreenType(); }
@@ -167,7 +190,7 @@ function renderScreenType() {
     say(`${name} has no setting for this yet, so it uses its usual one. That works, but colors can be a little off.`);
     if (add) say("The maker's software has one. ", button('Add it on the Meter screen', 'link', () => { $('meter-setup').open = true; goToPage('meter'); }));
     else if (t.files) say('A correction file for your model makes it more accurate.');
-  } else say(`${name} will use its usual setting.`);
+  } else if (t || !answer) say(`${name} will use its usual setting.`);
   if (lastUsed && usedAs(lastUsed) !== usedAs(screenRequest())) {
     say(el('b', { text: `Last time it was ${usedAs(lastUsed)}.` }), " Readings taken with different screen types can't be compared.");
   }

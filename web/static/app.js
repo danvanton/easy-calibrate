@@ -369,6 +369,8 @@ $('setup-form').addEventListener('submit', async (ev) => {
   asked.hidden = true;
   delete asked.dataset.for;
   $('start').textContent = 'Start calibrating';
+  if ($('start').disabled) return; // pressed already
+  await meterReady($('start'));
   try {
     await api('POST', '/api/session', { setup: setupRequest(), meter: meterRequest() });
     startProfile = null;
