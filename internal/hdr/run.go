@@ -311,7 +311,9 @@ func (r *Runner) Measure() error {
 			err = e
 		}
 		if err == nil {
-			err = Check(readings)
+			if err = Check(readings); err != nil {
+				r.saveRefused(readings, err)
+			}
 		}
 		if err != nil {
 			return err
@@ -319,6 +321,18 @@ func (r *Runner) Measure() error {
 		r.update(func(st *State) { st.Phase, st.Notes = Review, Doubts(readings) })
 		return nil
 	})
+}
+
+// saveRefused keeps readings that can't be used, to find out why.
+func (r *Runner) saveRefused(rs []Reading, why error) {
+	st := r.State()
+	if r.dir == "" {
+		return
+	}
+	st.Before, st.Error = rs, why.Error()
+	if err := writeJSON(filepath.Join(r.dir, st.ID+"-refused.json"), st); err != nil {
+		log.Printf("saving the refused readings: %v", err)
+	}
 }
 
 // beginNeutral switches to a profile without corrections if the one in use

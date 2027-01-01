@@ -1,7 +1,10 @@
 package hdr
 
 import (
+	"encoding/json"
 	"math"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -175,6 +178,29 @@ func TestTransposedMatrix(t *testing.T) {
 	must(t, r.Apply(Options{Curve: true, Colors: true}))
 	if st := wait(t, r); st.Phase != Reverted {
 		t.Errorf("%s %+v, was %+v", st.Phase, st.AfterScore, st.BeforeScore)
+	}
+	onlyOriginal(t, s)
+}
+
+func TestRefusedReadingsAreKept(t *testing.T) {
+	s, dir := NewSim(), t.TempDir()
+	s.Panel = s.Panel.scaleCols(vec{0.2, 0.2, 0.2}) // as if the meter hangs beside the square
+	r := runner(t, s, dir)
+	must(t, r.Begin(simKey, SimMeter{Sim: s}))
+	must(t, r.Measure())
+	if st := wait(t, r); st.Phase != Placing || st.Error == "" {
+		t.Fatalf("not refused: %s %q", st.Phase, st.Error)
+	}
+	files, _ := filepath.Glob(filepath.Join(dir, "*-refused.json"))
+	if len(files) != 1 {
+		t.Fatalf("kept %v", files)
+	}
+	b, err := os.ReadFile(files[0])
+	must(t, err)
+	var st State
+	must(t, json.Unmarshal(b, &st))
+	if len(st.Before) != len(Plan()) || st.Error == "" {
+		t.Errorf("%d readings, error %q", len(st.Before), st.Error)
 	}
 	onlyOriginal(t, s)
 }

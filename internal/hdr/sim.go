@@ -30,6 +30,9 @@ type Sim struct {
 	Max   vec // the most light per channel, in nits of white
 	Black float64
 	Noise float64
+	// Dimming turns the light down for a patch around this many nits or
+	// darker, as local dimming does for a small patch on black. 0 for none.
+	Dimming float64
 
 	// Transposed applies the matrix the wrong way round, and Stubborn ignores
 	// new profiles, for tests.
@@ -175,6 +178,12 @@ func (s *Sim) XYZ() colorsci.XYZ {
 	if s.shown.Kind == Full {
 		for c := range l {
 			l[c] *= 0.8
+		}
+	}
+	if s.Dimming > 0 { // the light behind follows the brightest channel
+		dim := 1 - math.Exp(-math.Max(l[0], math.Max(l[1], l[2]))/s.Dimming)
+		for c := range l {
+			l[c] *= dim
 		}
 	}
 	out := s.Panel.apply(l)

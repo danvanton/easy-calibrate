@@ -50,6 +50,7 @@ Only what it says in HDR has been checked on a real FV43U.
 | Gamma choices 1.8 to 2.6, measuring about 0.2 above their names | KitGuru's review. Tom's Hardware measured about 2.28 at the default setting, which is closer. |
 | sRGB picture mode having no color adjustments, and Auto color space not switching | Tom's Hardware's review |
 | With HDR on: HDR 1000, HDR_Game and HDR_Movie lock Brightness and Contrast; HDR_Game and HDR_Movie leave Dark, Light and Color Enhance and Local Dimming open | Seen by the owner of one |
+| With HDR on: use HDR 1000 | [Tom's Hardware](https://www.tomshardware.com/reviews/gigabyte-aorus-fv43u-review-king-of-the-43-inch-class/4) measured it as the most accurate; its local dimming can't be turned off |
 | 0 being the neutral value of those three | Guess |
 | Whether Color works together with Color Space set to sRGB | Unknown |
 | The same names in OSD Sidekick | Guess. Its manual only says most options are similar to the monitor's menu. |

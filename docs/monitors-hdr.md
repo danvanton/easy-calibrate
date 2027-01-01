@@ -28,7 +28,7 @@ The monitor is taken to be three channels, each with its own curve, that add up 
 - **The top:** the brightest white is where the first channel runs out. Above that the curves are flat, or the brightest whites would be tinted. This costs a little peak brightness. The profile tells games the new peak.
 - **The dark end:** under 2 nits the meter's color isn't trusted (a Spyder5 misses blue there), so those grays get the color correction of the 2-nit one.
 
-Readings that can't be right, such as a brighter gray measuring darker, stop the calibration with a reason. Drift, and bright colors that don't add up to white, give a note.
+Readings that can't be right, such as a brighter gray measuring darker, stop the calibration with a reason. Drift, and bright colors that don't add up to white, give a note. Grays under 10 nits may be much too dark, because local dimming does that. Refused readings are kept in `hdr/<date>-refused.json` in the sessions folder.
 
 Scores are the same as for TVs: tint of the grays in delta E 2000 relative to the measured peak, and the whole error of the colors relative to white at their level.
 
@@ -48,4 +48,4 @@ What to put back is written to `hdr/undo.json` in the sessions folder before any
 
 - How accurate a Spyder5 is at several hundred nits and on a quantum dot panel. Nothing the app measures can tell, which is why white can be changed by eye.
 - Whether graphics cards other than the one above apply the matrix as documented. The check after correcting would show it.
-- How much local dimming changes the result for real pictures, which aren't a patch on black.
+- How much local dimming changes the result for real pictures, which aren't a patch on black. It can make the dark grays measure too dark, and lifting them would then make shadows too bright in a brighter scene. The app gives a note when they are far off, and brightness correction can be turned off. The check after correcting uses the same patches, so it can't show this.

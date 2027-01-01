@@ -47,6 +47,9 @@ const (
 	// maxRatio is how far from the HDR10 curve a monitor may be between
 	// 2 and 200 nits. Beyond it, something else is wrong.
 	maxRatio = 2.5
+	// dimBelow is where a monitor may be darker than that: local dimming can
+	// turn a small dark patch on black down a lot.
+	dimBelow = 10.0
 )
 
 // point is how much light a channel gives at a signal, relative to what PQ
@@ -148,12 +151,12 @@ func Check(rs []Reading) error {
 		if !(g.got.X >= 0 && g.got.Y >= 0 && g.got.Z >= 0) || math.IsInf(g.got.X+g.got.Y+g.got.Z, 0) {
 			return errors.New("the meter gave a reading that isn't a color")
 		}
-		if i > 0 && g.want < 200 && g.got.Y <= gs[i-1].got.Y {
+		if i > 0 && g.want >= colorFloor && g.want < 200 && g.got.Y <= gs[i-1].got.Y {
 			return fmt.Errorf("a brighter gray measured darker (%.1f nits, then %.1f). Did the meter slip off the square?", gs[i-1].got.Y, g.got.Y)
 		}
 		if g.want >= colorFloor && g.want < 200 {
-			if k := g.got.Y / g.want; k < 1/maxRatio || k > maxRatio {
-				return fmt.Errorf("a gray that should be %.0f nits measured %.1f. Check that the meter is flat on the square, and that Dark Enhance and Light Enhance (or similar settings) are at 0 or off in the monitor's menu", g.want, g.got.Y)
+			if k := g.got.Y / g.want; (k < 1/maxRatio && g.want >= dimBelow) || k > maxRatio {
+				return fmt.Errorf("a gray that should be %.0f nits measured %.1f. Check that the meter is flat on the square. If the monitor's menu lets you change Dark Enhance and Light Enhance (or similar settings), set them to 0 or off", g.want, g.got.Y)
 			}
 		}
 	}
@@ -436,6 +439,11 @@ func Doubts(rs []Reading) []string {
 	}
 	if hi > lo*1.03 {
 		out = append(out, fmt.Sprintf("The same gray measured between %.1f and %.1f nits during the run. Let the monitor warm up for 30 minutes, and check that the meter didn't move.", lo, hi))
+	}
+	if slices.ContainsFunc(grays(rs), func(g grayPoint) bool {
+		return g.want >= colorFloor && g.want < dimBelow && g.got.Y < 0.6*g.want
+	}) {
+		out = append(out, "The dark grays measured much darker than they should. Local dimming can do that to a small square on a black screen. If shadows look too bright in games after correcting, correct again with “Correct how bright each gray is” turned off.")
 	}
 	sum := 0.0
 	n := 0

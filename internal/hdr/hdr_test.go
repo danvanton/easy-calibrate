@@ -2,6 +2,7 @@ package hdr
 
 import (
 	"math"
+	"strings"
 	"testing"
 	"time"
 
@@ -180,5 +181,21 @@ func TestProfileRoundTrip(t *testing.T) {
 	p.Full = 910 // Windows ignores this one without saying so
 	if _, err := p.Encode(time.Now()); err == nil {
 		t.Error("full screen brighter than the peak was accepted")
+	}
+}
+
+func TestLocalDimming(t *testing.T) {
+	s := NewSim()
+	s.Dimming = 5
+	rs := measure(s, Plan())
+	if err := Check(rs); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(strings.Join(Doubts(rs), " "), "Local dimming") {
+		t.Error("no note about local dimming")
+	}
+	before, after, _ := apply(t, s, Options{Curve: true, Colors: true})
+	if after.Total() >= before.Total() || after.GrayAvg > 1.5 || after.ColorAvg > 1.5 {
+		t.Errorf("before %+v, after %+v", before, after)
 	}
 }

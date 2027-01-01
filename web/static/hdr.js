@@ -158,7 +158,7 @@ function hdrOptions(run) {
   };
   return [
     ...box('colors', run.options.colors, 'Correct colors too', 'Red, green, blue and everything between them.'),
-    ...box('curve', run.options.curve, 'Correct how bright each gray is', 'Follows the HDR10 standard. Turn this off if you like how light or dark the picture is now.'),
+    ...box('curve', run.options.curve, 'Correct how bright each gray is', 'Follows the HDR10 standard. Turn this off if you like how light or dark the picture is now, or if local dimming makes shadows too bright afterwards.'),
   ];
 }
 const applyHDR = () => hdrStep('apply', { options: { colors: $('hdr-colors').checked, curve: $('hdr-curve').checked, trim: [0, 0, 0] } });
