@@ -63,7 +63,7 @@ func TestParseTypes(t *testing.T) {
 		match map[string]string
 		other []string
 	}{
-		"Spyder5": {spyder5Plain, "Spyder5", 2, map[string]string{ScreenTube: "r"}, nil},
+		"Spyder5":        {spyder5Plain, "Spyder5", 2, map[string]string{ScreenTube: "r"}, nil},
 		"a real Spyder5": {spyder5Real, "Spyder5", 2, map[string]string{ScreenTube: "r"}, nil},
 		"Spyder5 with the maker's types": {spyder5Full, "Spyder5", 7,
 			map[string]string{ScreenTube: "r", ScreenLED: "e", ScreenCCFL: "f"}, nil},
