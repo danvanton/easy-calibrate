@@ -98,6 +98,21 @@ func NewSimTV(hdr bool) *SimTV {
 	}
 }
 
+// NewSimMonitor returns a computer monitor that is too blue, as many are out
+// of the box, and whose Gamma choices measure 0.2 or so above their names.
+func NewSimMonitor() *SimTV {
+	t := NewSimTV(false)
+	t.Peak, t.Black = 180, 0.05
+	t.Bright, t.BrightOK = 13, 13 // only noted: it is the light level, which the app leaves alone
+	t.GainErr, t.OffsetErr = [3]float64{-5, 1, 8}, [3]float64{-1, 1.5, 1}
+	t.Gammas = map[string]float64{"": 2.45, "1.8": 1.95, "2.0": 2.2, "2.2": 2.45, "2.4": 2.65, "2.6": 2.85}
+	for c, e := range t.ColorErr {
+		e.L /= 3 // the color tuner can't change lightness
+		t.ColorErr[c] = e
+	}
+	return t
+}
+
 func simColorStep(hue float64) [3]colorsci.LCh {
 	return [3]colorsci.LCh{{H: hue}, {C: 0.9, L: -0.15}, {L: 0.5}}
 }
@@ -149,6 +164,10 @@ func (t *SimTV) Adjust(control string, delta float64) {
 	if ch < 0 {
 		return
 	}
+	if !strings.Contains(c, " ") { // a monitor's only control for this color
+		t.Gain[ch] += delta
+		return
+	}
 	var level int
 	if _, err := fmt.Sscanf(c[strings.Index(c, " ")+1:], "%d%%", &level); err == nil && strings.HasSuffix(c, "%") {
 		v := t.point[level]
@@ -184,7 +203,7 @@ func (t *SimTV) luminance(v float64) float64 {
 func (t *SimTV) XYZ() colorsci.XYZ {
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	v := math.Min(t.Signal, 1-math.Max(0, t.Contrast-t.ContrastOK)*0.02)
+	v := math.Min(t.Signal, math.Max(0, 1-math.Max(0, t.Contrast-t.ContrastOK)*0.02))
 	Y := t.luminance(v)
 	// Gain errors weigh in toward white, offset errors toward black.
 	wGain := math.Min(1, v)

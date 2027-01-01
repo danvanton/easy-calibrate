@@ -3,6 +3,7 @@
 const $ = (id) => document.getElementById(id);
 const CONTROLS = ['Red Gain', 'Green Gain', 'Blue Gain', 'Red Offset', 'Green Offset', 'Blue Offset'];
 const PICTURE = ['Brightness', 'Contrast'];
+const MONITOR_RGB = ['Red', 'Green', 'Blue']; // a monitor's white balance
 const COLORS = ['Red', 'Green', 'Blue', 'Cyan', 'Magenta', 'Yellow'];
 const COLOR_PARTS = ['Hue', 'Saturation', 'Brightness'];
 let state = null;
@@ -54,6 +55,7 @@ function render() {
   $('version').textContent = 'Easy Calibrate ' + state.version;
   $('quit').hidden = !state.canQuit;
   const s = state.session;
+  setDevice(s ? s.setup.monitor : $('setup-form').device.value === 'monitor');
   const page = renderProfiles();
   $('setup').hidden = !!s || page;
   $('guided').hidden = !s || page;
@@ -68,7 +70,22 @@ function render() {
     renderLog();
   }
   renderJob();
+  renderStage();
+  // Another window may be showing the patterns and reading them.
+  if (s && s.setup.monitor && !page && state.step.kind !== 'done') schedulePoll(1500);
 }
+
+// device is the word for what is being calibrated. Parts of the page that are
+// only for one or the other have the class tv-only or monitor-only.
+const device = () => (document.body.dataset.device === 'monitor' ? 'monitor' : 'TV');
+function setDevice(monitor) {
+  document.body.dataset.device = monitor ? 'monitor' : 'tv';
+  for (const e of document.querySelectorAll('.device')) e.textContent = device();
+}
+
+// controlInputs are Setup's fields for menu values, for the device chosen.
+const controlInputs = (within = '#setup-form') => [...document.querySelectorAll(within + ' [data-control]')]
+  .filter((inp) => !inp.closest(device() === 'TV' ? '.monitor-only' : '.tv-only'));
 
 $('quit').addEventListener('click', async () => {
   try {
@@ -96,13 +113,14 @@ function renderSetup() {
   if (!setupInit) {
     setupInit = true;
     const grid = $('controls-grid');
-    for (const c of [...PICTURE, ...CONTROLS]) {
-      grid.append(el('label', {}, c, el('input', { type: 'number', step: '1', 'data-control': c })));
+    for (const c of [...PICTURE, ...CONTROLS, ...MONITOR_RGB]) {
+      const only = CONTROLS.includes(c) ? 'tv-only' : MONITOR_RGB.includes(c) ? 'monitor-only' : '';
+      grid.append(el('label', { class: only }, c, el('input', { type: 'number', step: '1', 'data-control': c })));
     }
     const cgrid = $('color-controls-grid');
     for (const c of COLORS) {
       for (const p of COLOR_PARTS) {
-        cgrid.append(el('label', {}, `${c} ${p}`, el('input', { type: 'number', step: '1', value: '0', 'data-control': `${c} ${p}` })));
+        cgrid.append(el('label', { class: p === 'Brightness' ? 'tv-only' : '' }, `${c} ${p}`, el('input', { type: 'number', step: '1', value: '0', 'data-control': `${c} ${p}` })));
       }
     }
     f.patternDir.value = state.defaults.patternDir || '';
@@ -129,9 +147,34 @@ function renderSetup() {
 
 function updateSetupVisibility() {
   const f = $('setup-form');
+  switchDevice(f.device.value === 'monitor');
   $('spotread-opts').hidden = f.meterKind.value !== 'spotread';
-  $('gamma-row').hidden = f.format.value !== 'sdr';
+  $('gamma-row').hidden = f.format.value !== 'sdr' && device() === 'TV';
   $('color-values').hidden = !f.color.checked;
+}
+
+// What Setup starts out with for a TV and for a monitor.
+const DEFAULTS = {
+  TV: { tv: 'Hisense 55U8H', input: 'Built-in media player (USB)', preset: '', sdrGamma: 'bt1886', gainLevel: '80',
+    settings: $('setup-form').settings.value },
+  monitor: { tv: '', input: '', preset: '', sdrGamma: '2.2', gainLevel: '100',
+    settings: 'Gamma:\nColor space:\nLocal dimming: Off\nDynamic contrast: Off\nLow blue light: Off' },
+};
+
+// switchDevice changes the page between TV and monitor, and the fields that
+// still have the other one's starting values.
+function switchDevice(monitor) {
+  const f = $('setup-form'), was = DEFAULTS[device()];
+  if (monitor === (device() === 'monitor')) return;
+  setDevice(monitor);
+  for (const [n, v] of Object.entries(DEFAULTS[device()])) if (f[n] && f[n].value === was[n]) f[n].value = v;
+  // A TV's tuner is at 0 by default; a monitor's may not be.
+  for (const inp of document.querySelectorAll('#color-controls-grid [data-control]')) if (inp.value === (monitor ? '0' : '')) inp.value = monitor ? '' : '0';
+  f.tv.placeholder = monitor ? 'for example AORUS FV43U' : '';
+  f.input.placeholder = monitor ? 'for example HDMI 1 or DisplayPort' : '';
+  f.pictureMode.placeholder = monitor ? 'for example Standard or Custom 1' : 'for example Filmmaker or Theater Night';
+  f.preset.placeholder = monitor ? 'for example User Define' : 'for example Warm1 or Warm2';
+  updateTV();
 }
 
 // ---------- Menu directions ----------
@@ -164,7 +207,7 @@ function renderWhere(st) {
     const steps = el('ol', {}, el('li', { text: w.open }), el('li', {}, 'Go to ', menuPath(w.path, w.likely)));
     for (const c of controls) if (w.pick && w.pick[c]) steps.append(el('li', { text: w.pick[c] }));
     box.replaceChildren(el('b', { text: 'Where to find it' }), steps);
-    if (w.likely) box.append(el('p', { class: 'hint', text: 'Dashed names come from similar TVs, so yours may word them differently.' }));
+    if (w.likely) box.append(el('p', { class: 'hint', text: 'Dashed names come from similar models, so yours may word them differently.' }));
     if (w.note) box.append(el('p', { class: 'hint', text: w.note }));
     const skip = st.kind !== 'choose' ? 'use the skip button below' : 'continue without fine-tuning';
     box.append(el('details', {}, el('summary', { text: "Can't find it?" }),
@@ -185,7 +228,9 @@ async function updateTV() {
   } catch (e) { /* only hints depend on this */ }
   if (ask !== tvAsked) return; // a newer name was typed
   $('tv-known').textContent = tv ? `The app has menu directions for the ${tv.name}.`
-    : name ? 'No menu directions for this TV yet. Everything still works: the app names each setting and you find it in the menu.' : '';
+    : name ? `No menu directions for this ${device()} yet. Everything still works: the app names each setting and you find it in the menu.` : '';
+  if (tv && !!tv.monitor !== (device() === 'monitor')) $('tv-known').textContent += ` It is a ${tv.monitor ? 'computer monitor' : 'TV'}, so choose that above.`;
+  if (tv && tv.rgbMax) $('setup-form').rgbMax.value = tv.rgbMax;
   $('tv-setup').hidden = !(tv && tv.setup);
   $('tv-steps').hidden = !(tv && tv.finePoints === 20);
   $('tv-steps').textContent = 'Your TV should have a 20-point white balance. If you may want to fine-tune the grays, choose 5 % gray steps, so there is a file for every point.';
@@ -217,23 +262,27 @@ function setupRequest() {
     if (i > 0) settings[line.slice(0, i).trim()] = line.slice(i + 1).trim();
   }
   const controls = {};
-  for (const inp of document.querySelectorAll(f.color.checked ? '[data-control]' : '#controls-grid [data-control]')) {
-    // Without a value the app asks for Brightness and Contrast when it needs them.
-    if (inp.value === '' && PICTURE.includes(inp.dataset.control)) continue;
+  const monitor = device() === 'monitor';
+  for (const inp of controlInputs(f.color.checked ? '#setup-form' : '#controls-grid')) {
+    // Without a value the app asks for Brightness and Contrast when it needs
+    // them, and takes a monitor's Red, Green and Blue to be at their highest.
+    if (inp.value === '' && [...PICTURE, ...MONITOR_RGB].includes(inp.dataset.control)) continue;
     controls[inp.dataset.control] = Number(inp.value) || 0;
   }
   return {
     tv: f.tv.value.trim(),
     input: f.input.value.trim(),
     pictureMode: f.pictureMode.value.trim(),
-    format: f.format.value,
+    monitor,
+    rgbMax: monitor ? Number(f.rgbMax.value) || 100 : undefined,
+    format: monitor ? 'sdr' : f.format.value,
     preset: f.preset.value.trim(),
     settings,
     controls: { ...profileControls(), ...controls },
     level: f.level.value,
     passDE: Number(f.passDE.value) || 3,
     sdrGamma: f.sdrGamma.value,
-    step: Number(f.step.value) || 10,
+    step: Number((monitor ? f.monitorStep : f.step).value) || 10,
     gainLevel: Number(f.gainLevel.value) || 80,
     offsetLevel: Number(f.offsetLevel.value) || 20,
     beforeSweep: f.beforeSweep.checked,
@@ -254,7 +303,7 @@ function blankSettings() {
     const m = /^([^:]+):\s*$/.exec(line.trim());
     if (m) blank.push(m[1].trim());
   }
-  for (const inp of document.querySelectorAll('#controls-grid [data-control]')) {
+  for (const inp of controlInputs(device() === 'monitor' && f.color.checked ? '#setup-form' : '#controls-grid')) {
     if (inp.value === '') blank.push(inp.dataset.control);
   }
   return blank;
@@ -374,9 +423,10 @@ function renderStep() {
   $('step-title').textContent = st.title || '';
   $('step-progress').textContent = st.progress || '';
   $('step-progress').hidden = !st.progress;
-  $('step-file').textContent = st.patch && st.kind !== 'done' ? '▶ ' + st.patch.file : '';
+  $('step-file').textContent = st.patch && st.kind !== 'done' && !s.setup.monitor ? '▶ ' + st.patch.file : '';
   $('step-message').textContent = st.message || '';
-  $('read-row').hidden = st.kind !== 'read';
+  $('read-row').hidden = st.kind !== 'read' || !!s.setup.monitor;
+  $('stage-row').hidden = st.kind === 'done' || !s.setup.monitor;
   $('read').disabled = busy;
   $('read').textContent = busy ? 'Reading…' : 'Read';
 
@@ -402,7 +452,7 @@ function renderStep() {
   $('note-text').textContent = state.note || '';
 
   // The fine-tuning question, asked after the basic grayscale and again with the report.
-  $('fine-row').hidden = st.kind !== 'choose' && st.kind !== 'done';
+  $('fine-row').hidden = (st.kind !== 'choose' && st.kind !== 'done') || !!s.setup.monitor;
   $('fine-none').hidden = st.kind !== 'choose';
   $('fine-hint').textContent = (st.kind === 'done' ? 'Want to go further? Adjust each gray step with your TV\'s 10- or 20-point white balance, then measure everything again. ' : '') +
     (s.setup.step > 5 ? 'Your gray files are 10% apart, so 20-point fine-tuning would only cover every other step. To cover all 20, choose 5% gray steps in Setup and make the files again.' : '');
@@ -417,6 +467,7 @@ function renderStep() {
     if (phase.startsWith('color:')) return `${phase.slice(6)}: ${v}`;
     if (['brightness', 'contrast', 'gamma'].includes(phase)) return `${phase}: ${v}`;
     if (phase.startsWith('fine:')) return `${phase.slice(5)}% gray: ${v}`;
+    if (s.setup.monitor) return `white balance: ${v}`;
     return `${phase} round ${round}: ${v}`;
   });
   $('stops').replaceChildren(...stops.map((t) => el('li', { text: t })));
@@ -459,7 +510,7 @@ function renderChanges(st) {
 
 function renderFix() {
   const enter = state.step.kind === 'enter';
-  $('adj-save').textContent = enter ? 'This is what the TV shows' : $('adj-fix').checked ? "Fix the app's numbers" : 'The TV now shows these values';
+  $('adj-save').textContent = enter ? 'This is what the TV shows' : $('adj-fix').checked ? "Fix the app's numbers" : `The ${device()} now shows these values`;
 }
 $('adj-fix').addEventListener('change', () => {
   // Nothing was changed on the TV, so start from the numbers the app has.
@@ -535,7 +586,7 @@ function renderRedo() {
   const id = (state.redo || [])[0];
   const r = id && state.session.readings.find((x) => x.id === id);
   $('redo-row').hidden = !r || !!r.warning;
-  $('warning').hidden = !r || !r.warning;
+  $('warning').hidden = !r || !r.warning || warningSeen === id;
   if (!r) return;
   $('warning-text').textContent = r.warning || '';
   for (const b of [$('redo'), $('warning-redo')]) {
@@ -544,6 +595,14 @@ function renderRedo() {
     b.dataset.id = id;
   }
 }
+
+// A monitor is read without anyone pressing Read, so after a warning the app
+// waits for an answer.
+let warningSeen = 0;
+$('warning-ok').addEventListener('click', () => {
+  warningSeen = (state.redo || [])[0];
+  render();
+});
 
 // How bright white is, is a preference, so once answered it isn't asked about
 // again on this computer.
@@ -605,7 +664,7 @@ $('adj-save').addEventListener('click', async () => {
   for (const inp of document.querySelectorAll('[data-adjust]')) {
     const control = inp.dataset.adjust;
     if (state.step.kind === 'pick') {
-      if (!inp.value.trim()) { showError(new Error(`Enter what the TV's ${control} setting says now.`)); return; }
+      if (!inp.value.trim()) { showError(new Error(`Enter what the ${device()}'s ${control} setting says now.`)); return; }
       changes.push({ control, choice: inp.value.trim() });
       continue;
     }
@@ -617,7 +676,7 @@ $('adj-save').addEventListener('click', async () => {
     if (Number(inp.value) !== now[control]) changes.push({ control, value: Number(inp.value) });
   }
   if (!changes.length) {
-    showError(new Error('These are the values the app already has. Make a change on the TV first, or skip this step.'));
+    showError(new Error(`These are the values the app already has. Make a change on the ${device()} first, or skip this step.`));
     return;
   }
   saving = true;
@@ -647,7 +706,7 @@ $('end').addEventListener('click', async () => {
     const { controls, setup } = state.session;
     await api('POST', '/api/session/close');
     await refresh();
-    for (const inp of document.querySelectorAll('#setup-form [data-control]')) {
+    for (const inp of controlInputs()) {
       if (controls[inp.dataset.control] !== undefined) inp.value = controls[inp.dataset.control];
     }
     const f = $('setup-form').elements;
@@ -730,9 +789,9 @@ function renderReport(rep) {
   const colorControls = COLORS.flatMap((c) => COLOR_PARTS.map((p) => `${c} ${p}`));
   const levels = [...new Set(Object.keys(end).map((c) => /^(?:Red|Green|Blue) ([\d.]+)%$/.exec(c)).filter(Boolean).map((m) => m[1]))].sort((a, b) => b - a);
   const fineControls = levels.flatMap((l) => ['Red', 'Green', 'Blue'].map((c) => `${c} ${l}%`));
-  const known = [...PICTURE, ...CONTROLS, ...colorControls, ...fineControls];
+  const known = [...PICTURE, ...CONTROLS, ...MONITOR_RGB, ...colorControls, ...fineControls];
   const others = Object.keys(end).filter((c) => !known.includes(c)).sort();
-  for (const c of [...PICTURE, ...CONTROLS, ...others]) {
+  for (const c of [...PICTURE, ...CONTROLS, ...MONITOR_RGB, ...others]) {
     if (c in end) list.append(el('li', {}, el('b', { text: c }), ` ${value(c)}`));
   }
   const was = rep.start.settings || {};
@@ -744,9 +803,9 @@ function renderReport(rep) {
   }
   for (const c of COLORS) {
     if (!(`${c} Hue` in end)) continue;
-    list.append(el('li', {}, el('b', { text: c }), ' ' + COLOR_PARTS.map((p) => `${p} ${value(`${c} ${p}`)}`).join(' · ')));
+    list.append(el('li', {}, el('b', { text: c }), ' ' + COLOR_PARTS.filter((p) => `${c} ${p}` in end).map((p) => `${p} ${value(`${c} ${p}`)}`).join(' · ')));
   }
-  changes.append(list, el('p', { class: 'hint', text: 'Write these down or take a photo of the TV menu. Each input and picture mode keeps its own settings.' }));
+  changes.append(list, el('p', { class: 'hint', text: 'Write these down or take a photo of the ' + device() + '\'s menu. Each input and picture mode keeps its own settings.' }));
   box.append(card);
   if (rep.colorRows) box.append(colorCard(rep));
   box.append(changes);
@@ -867,4 +926,5 @@ function chart(rep) {
   return svg;
 }
 
+bindStage();
 refresh();

@@ -231,7 +231,7 @@ function renderSteps(g, later) {
   const bright = [
     { name: 'Before', color: 'var(--chart-before)', values: pts.map((p) => pos(p.beforeY)) },
     { ...TARGET, values: pts.map((p) => pos(p.targetY)) },
-    { name: 'Your TV', color: 'var(--text)', shape: 'circle', values: pts.map((p) => (p.level > 0 ? pos(p.y) : null)) },
+    { name: 'Your ' + device(), color: 'var(--text)', shape: 'circle', values: pts.map((p) => (p.level > 0 ? pos(p.y) : null)) },
   ].map((s) => ({ ...s, values: s.values.map((v, i) => (pts[i].level > 0 ? v : null)) }));
   const all = bright.flatMap((s) => s.values).filter((v) => v !== null);
   const hi = Math.max(...all, 100) * 1.15;

@@ -274,11 +274,11 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		st := guide.Next(view)
-		resp.Session, resp.Step, resp.Redo, resp.Note = view, &st, guide.Redoable(view), guide.BrightNote(view)
+		resp.Session, resp.Step, resp.Redo, resp.Note = view, &st, guide.Redoable(view), guide.Words(view, guide.BrightNote(view))
 		view.Undo = nil // only needed here
 		resp.Graph = BuildGraph(view)
 		for k, v := range view.Stops {
-			resp.StopText[k] = guide.StopMessage(v)
+			resp.StopText[k] = guide.Words(view, guide.StopMessage(v))
 		}
 	}
 	if s.m != nil {
@@ -300,9 +300,17 @@ type newSessionReq struct {
 	Meter meterReq      `json:"meter"`
 }
 
-func (s *Server) openMeter(r *http.Request, req meterReq, format patterns.Format) (meter.Meter, *meter.SimTV, error) {
+// newSim is the demo's pretend TV or monitor.
+func newSim(su session.Setup) *meter.SimTV {
+	if su.Monitor {
+		return meter.NewSimMonitor()
+	}
+	return meter.NewSimTV(su.Format == patterns.HDR10)
+}
+
+func (s *Server) openMeter(r *http.Request, req meterReq, su session.Setup) (meter.Meter, *meter.SimTV, error) {
 	if req.Kind == "sim" {
-		tv := meter.NewSimTV(format == patterns.HDR10)
+		tv := newSim(su)
 		return &meter.SimMeter{TV: tv, Delay: s.cfg.SimDelay}, tv, nil
 	}
 	cfg := s.cfg.Spotread
@@ -376,7 +384,11 @@ func (s *Server) handleNewSession(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	m, tv, err := s.openMeter(r, req.Meter, req.Setup.Format)
+	if req.Setup.Monitor && req.Setup.Format != patterns.SDR {
+		fail(w, http.StatusBadRequest, errors.New("monitors can only be calibrated in SDR so far"))
+		return
+	}
+	m, tv, err := s.openMeter(r, req.Meter, req.Setup)
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return
@@ -430,7 +442,7 @@ func (s *Server) ensureMeterLocked() error {
 	}
 	su := s.sess.Setup
 	if su.MeterKind == "sim" {
-		s.simTV = meter.NewSimTV(su.Format == patterns.HDR10)
+		s.simTV = newSim(su)
 		for _, a := range s.sess.Adjustments {
 			if a.ChoiceAfter != "" {
 				s.simTV.Choose(a.Control, a.ChoiceAfter)
@@ -491,6 +503,11 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	patch := *st.Patch
+	if s.sess.Setup.Monitor && req.Level == nil {
+		s.mu.Unlock()
+		fail(w, http.StatusConflict, errors.New("a monitor is read by the page that shows the patterns"))
+		return
+	}
 	if req.Level != nil && (math.Abs(*req.Level-patch.Level) > 0.01 || req.Color != patch.Color) {
 		s.mu.Unlock()
 		fail(w, http.StatusConflict, fmt.Errorf("expected a reading of %s", patch.Name))
@@ -522,7 +539,7 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 	saved := s.sess.AddReading(session.Reading{
 		Phase: phase, Cycle: cycle, Level: patch.Level, Color: patch.Color, XYZ: rd.XYZ, Raw: rd.Raw, Time: rd.Time,
 		Eval:    guide.Evaluate(s.sess, patch, rd.XYZ),
-		Warning: guide.PatternWarning(s.sess, patch, rd.XYZ),
+		Warning: guide.Words(s.sess, guide.PatternWarning(s.sess, patch, rd.XYZ)),
 	})
 	guide.Rescore(s.sess, saved)
 	s.advanceLocked()
@@ -688,7 +705,7 @@ func (s *Server) handleFine(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleMeterTest(w http.ResponseWriter, r *http.Request) {
 	var req meterReq
 	_ = decode(r, &req)
-	m, tv, err := s.openMeter(r, req, patterns.SDR)
+	m, tv, err := s.openMeter(r, req, session.Setup{Format: patterns.SDR})
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
 		return

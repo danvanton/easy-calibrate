@@ -51,7 +51,11 @@ func walk(t *testing.T, seed int64) {
 		return post(t, h, path, body).Code
 	}
 	format := []string{"hdr10", "sdr"}[rng.Intn(2)]
-	do("/api/session", map[string]any{"setup": map[string]any{"tv": "Hisense 55U8H", "format": format, "brightness": rng.Intn(4) > 0,
+	monitor := rng.Intn(3) == 0
+	if monitor {
+		format = "sdr"
+	}
+	do("/api/session", map[string]any{"setup": map[string]any{"tv": "Hisense 55U8H", "monitor": monitor, "format": format, "brightness": rng.Intn(4) > 0,
 		"beforeSweep": rng.Intn(3) == 0, "color": rng.Intn(3) == 0}, "meter": map[string]any{"kind": "sim"}})
 	// Clips, and Setup left Brightness and Contrast empty.
 	srv.simTV.Contrast += float64(rng.Intn(25))
@@ -89,7 +93,7 @@ func walk(t *testing.T, seed int64) {
 		}
 		switch st.Step.Kind {
 		case "read":
-			do("/api/read", nil)
+			do("/api/read", map[string]any{"level": st.Step.Patch.Level, "color": st.Step.Patch.Color})
 		case "adjust":
 			var cs []change
 			for _, c := range st.Step.Changes {

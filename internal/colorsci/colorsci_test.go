@@ -101,3 +101,12 @@ func TestGrayDeltaE2000RefScalesDarkGrays(t *testing.T) {
 		t.Fatalf("no white should fall back to own luminance: %v vs %v", got, want)
 	}
 }
+
+// White can read darker than black when the meter is off the screen.
+func TestBT1886Backwards(t *testing.T) {
+	for _, white := range []float64{0, 0.01, 0.02} {
+		if y := BT1886(0.5, white, 0.02); y != white {
+			t.Errorf("white %v: %v", white, y)
+		}
+	}
+}

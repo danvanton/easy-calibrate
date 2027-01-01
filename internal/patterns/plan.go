@@ -49,6 +49,9 @@ type Patch struct {
 	Format Format  `json:"format"` //
 	Signal float64 `json:"signal"` // normalized non-linear signal 0..1
 
+	// RGB is the full-range 8-bit color, for patterns the app shows itself.
+	RGB *[3]int `json:"rgb,omitempty"`
+
 	// Color is "" for gray steps, otherwise White, Red, Green... (see Colors).
 	Color string `json:"color,omitempty"`
 	Cb10  int    `json:"cb10"` // 10-bit chroma code values, 512 = neutral
