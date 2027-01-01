@@ -51,6 +51,11 @@
     "Settings › Picture: choose HDR 1000. Tom's Hardware measured it as the most accurate HDR mode. It locks the other picture settings and keeps local dimming on, which is fine.",
     "If you use HDR_Movie or HDR_Game instead: Dark Enhance, Light Enhance and Color Enhance at 0 or off. They change the picture on top of what the app corrects."
   ],
+  "hdrModes": [
+    {"name": "HDR 1000", "open": []},
+    {"name": "HDR_Game", "open": ["extras", "dimming"]},
+    {"name": "HDR_Movie", "open": ["extras", "dimming"]}
+  ],
   "sources": [
     {"url": "https://www.gigabyte.com/Monitor/AORUS-FV43U/sp", "for": "The screen type: 43 inch VA, QD Display. Tom's Hardware's review also has a W-LED edge array with a quantum dot filter."},
     {"url": "https://inquirecontent2.ingrammicro.com/User-Manual/1068646422.pdf", "for": "Gigabyte's FV43U manual: every name in a path, User Define with Red, Green and Blue, hue and saturation for six colors, and the control button."},

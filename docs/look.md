@@ -9,7 +9,7 @@ Tested with the demo only, in Chromium at phone and laptop size.
 - **One instruction and one main button at a time.** Everything else is behind "It says something else", "See the measurement" and "Something wrong?" (redo, skip, leave a setting as it is).
 - **The first line says what to do with what number:** "Lower Brightness to 47". Why comes after it, smaller.
 - **Setup asks one question per screen.** To add one, add a `.page` to `index.html` and a line to `PAGES` in `web/static/setup.js`, which says when it applies.
-- **The bar at the top has six stages:** Setup, First look, Brightness, Grays, Colors, Check. Correcting a monitor by color profile has four.
+- **The bar at the top has six stages:** Setup, First look, Brightness, Grays, Colors, Check. Correcting a monitor by color profile has four, or five with its own HDR settings first.
 - **Backgrounds are true grays,** without a tint, because the eye adapts to whatever is around the picture. Red, green and blue only stand for the three channels. Green and amber text means good or off target, and the words say so too.
 - **Nothing changes around a pattern that is being measured.** The pattern screens (`screen.js`, `hdr.js`) keep their black surroundings.
 - **The menu drawings are sketches.** They use the names in the TV's profile, and dash the ones that come from similar models. Don't draw them as if they were a screenshot.
@@ -24,5 +24,6 @@ Tested with the demo only, in Chromium at phone and laptop size.
 | `screentype.js` | The question about the kind of screen, and what the meter is set to (see [screen-type.md](screen-type.md)) |
 | `pictures.js` | All drawings, and the stages bar |
 | `app.js` | The step card, the report |
+| `hdr.js`, `hdr-guide.js` | Correcting a monitor with a color profile, and setting it up in HDR before that |
 | `graphs.js` | Graphs |
 | `style.css` | Colors and sizes, as variables at the top |

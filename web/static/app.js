@@ -70,7 +70,7 @@ function render() {
     renderSetupPage();
     if (!page && !hdr) {
       const f = $('setup-form');
-      stages = hdrChosen() ? [HDR_STAGES, 0] : [stagesOf({ color: f.color.checked, brightness: f.brightness.checked }, 'setup').names, 0];
+      stages = hdrChosen() ? [hdrGuided() ? HDR_GUIDED : HDR_STAGES, 0] : [stagesOf({ color: f.color.checked, brightness: f.brightness.checked }, 'setup').names, 0];
     }
   } else {
     const su = s.setup;
