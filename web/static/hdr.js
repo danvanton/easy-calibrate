@@ -118,7 +118,9 @@ function renderHDRInstalled() {
 function renderHDR(allowed) {
   const run = allowed && state.hdr && state.hdr.run;
   if (allowed) renderHDRInstalled();
-  document.body.classList.toggle('hdr-place', !!run && ['place', 'modes', 'open', 'tune'].includes(run.phase));
+  const square = !!run && ['place', 'modes', 'open', 'tune'].includes(run.phase);
+  document.body.classList.toggle('hdr-place', square);
+  keepBeside(square && !state.hdr.demo); // the demo has no square
   $('hdr').hidden = !run;
   if (!run) { delete $('hdr').dataset.for; return false; }
   if (run.busy) schedulePoll(700);
