@@ -53,6 +53,9 @@ func testProfiling(t *testing.T, sdr bool) {
 	for st = hdrWait(t, h, hdr.Done); st.Error == ""; st = hdrWait(t, h, hdr.Done) {
 		time.Sleep(time.Millisecond) // refused, once it was looked at
 	}
+	step("compare", map[string]any{"display": "nope", "before": true}, 409)
+	step("compare", map[string]any{"display": "demo", "before": true}, 200)
+	step("compare", map[string]any{"display": "demo"}, 200)
 	step("undo", map[string]any{"display": "demo"}, 200)
 	if got := state(t, h).HDR; got.Run != nil {
 		t.Errorf("still going: %+v", got.Run)

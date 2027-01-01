@@ -91,12 +91,18 @@ type Runner struct {
 	named  time.Time // the time in the newest profile name
 	busy   bool
 	done   chan struct{} // closed when the work in progress ends
+
+	// CompareFor is how long a correction stays off to compare (compare.go).
+	CompareFor  time.Duration
+	comparing   string      // the display whose correction is off for that
+	switching   bool        // Compare is what is busy
+	compareEnds *time.Timer // switches it back on
 }
 
 // NewRunner makes one that keeps its files in dir. The System must be for the
 // same mode, HDR or SDR.
 func NewRunner(sys System, sdr bool, dir string) *Runner {
-	r := &Runner{sys: sys, sdr: sdr, dir: dir, Settle: 1200 * time.Millisecond, LoadWait: 3 * time.Second, undos: map[string]undo{}}
+	r := &Runner{sys: sys, sdr: sdr, dir: dir, Settle: 1200 * time.Millisecond, LoadWait: 3 * time.Second, CompareFor: compareFor, undos: map[string]undo{}}
 	if dir != "" {
 		if b, err := os.ReadFile(filepath.Join(dir, "undo.json")); err == nil {
 			if err := json.Unmarshal(b, &r.undos); err != nil {
@@ -246,7 +252,7 @@ func (r *Runner) Begin(key, gamma string, m meter.Meter) error {
 		return errors.New("unknown gamma")
 	}
 	r.mu.Lock()
-	busy, open := r.busy, r.st.Phase != Idle
+	busy, open := r.busy, r.st.Phase != Idle || r.comparing != ""
 	r.mu.Unlock()
 	if busy {
 		return errBusy
@@ -755,6 +761,10 @@ func (r *Runner) Apply(opt Options) error {
 		sci := scienceOf(r.sdr)
 		// back shows the step from before again.
 		back := func() { r.update(func(st *State) { *st = was }) }
+		if err := r.endCompare(); err != nil {
+			back()
+			return err
+		}
 		c, err := sci.solve(was.Before, opt)
 		if err != nil {
 			back()
@@ -884,6 +894,9 @@ func (r *Runner) useAt(ctx context.Context, d Display, c *Correction) (string, e
 func (r *Runner) TrimWhite(trim [3]float64) error {
 	return r.start([]Phase{Done}, Loading, func(ctx context.Context, _ State) error {
 		defer r.update(func(st *State) { st.Phase = Done })
+		if err := r.endCompare(); err != nil {
+			return err
+		}
 		st := r.State()
 		opt := st.Options
 		opt.Trim = trim
@@ -939,6 +952,10 @@ func (r *Runner) Undo(key string) error {
 	}
 	r.mu.Lock()
 	delete(r.undos, key)
+	if r.comparing == key {
+		r.comparing = ""
+		r.stopTimer()
+	}
 	err = r.saveUndos()
 	r.mu.Unlock()
 	switch {
@@ -1018,7 +1035,7 @@ func (r *Runner) Stop() {
 }
 
 // Close ends the calibration. A correction that is in use stays, and one that
-// was off for measuring comes back.
+// was off for measuring or to compare comes back.
 func (r *Runner) Close() error {
 	r.Stop()
 	r.mu.Lock()
@@ -1031,9 +1048,9 @@ func (r *Runner) Close() error {
 	if !mine {
 		return errBusy
 	}
-	var err error
+	err := r.endCompare()
 	if key != "" {
-		err = r.endNeutral(key)
+		err = errors.Join(err, r.endNeutral(key))
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()

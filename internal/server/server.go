@@ -142,7 +142,7 @@ func securityHeaders(h http.Handler) http.Handler {
 			return
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'")
 		w.Header().Set("Cache-Control", "no-store")
 		// Refuse cross-site POSTs (a web page in the user's browser poking the controller).
 		if r.Method == http.MethodPost {

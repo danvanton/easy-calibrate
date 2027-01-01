@@ -88,6 +88,7 @@ function runResult(r) {
   return [pictured(hdrRamps(run, true), resultName(r),
     el('p', { class: 'hint', text: dayTime(r.time) }),
     el('p', { text: state }), ...games, hdrTiles(run),
+    ...(r.inUse ? [row(...compareButton(compareOf(run)))] : []),
     ...(left.length ? [el('p', { text: `Left as it was: ${left.join(', and ')}.` })] : []),
     ...(trim.length ? [el('p', { text: `White was changed by eye afterwards (${trim.join(', ')}). The numbers are from before that.` })] : []),
     ...(kept(run).length ? [el('h3', { text: "The monitor's settings" }), ...keptList(run)] : []),

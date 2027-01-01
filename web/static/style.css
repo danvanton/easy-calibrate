@@ -316,3 +316,25 @@ fieldset.plain { border: 0; margin: 0; padding: 0; }
 #hdr button.link { display: block; padding-left: 0; text-align: left; }
 
 #unfinished .wide { margin-bottom: 0.75rem; }
+
+/* Before and after on the screen itself (compare.js). Black around it. */
+#compare { width: 100vw; height: 100dvh; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; background: #000; color: var(--text); }
+#compare[open] { display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(160px, 1fr) auto; }
+.compare-view { min-height: 0; display: grid; }
+.compare-view img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.compare-scene { display: grid; grid-template-rows: 2fr 1fr 4fr 2fr; min-height: 0; }
+.compare-scene svg { width: 100%; height: 100%; min-height: 0; display: block; }
+.compare-scene .steps { display: flex; }
+.compare-scene .steps div { flex: 1; }
+.compare-scene .blend { background: linear-gradient(90deg, #000, #fff); }
+.compare-bar { background: var(--panel); padding: 16px 24px; }
+.compare-bar h2 { font-size: 22px; margin-bottom: 4px; }
+.compare-bar .hint { margin: 10px 0 0; }
+.compare-switch { display: flex; gap: 8px; }
+.compare-switch button { min-width: 110px; }
+.compare-switch [aria-pressed=true] { background: var(--text); color: #1a1a1a; font-weight: 700; }
+.compare-says { margin: 0; flex: 1 1 200px; }
+.compare-bar .adjust-row + * { margin-top: 10px; }
+.compare-own { margin: 10px 0 0; font-size: 15px; }
+.compare-own input { display: inline-block; width: auto; max-width: 100%; margin: 0 0 0 6px; }
+@media (max-width: 480px) { #compare { overflow-y: auto; } .compare-bar { padding: 12px 16px; min-width: 0; } .compare-own input { display: block; width: 100%; margin: 6px 0 0; } .compare-switch button { min-width: 90px; } }

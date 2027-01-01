@@ -129,7 +129,7 @@ function renderHDRInstalled() {
   $('hdr-installed').hidden = !list.length;
   $('hdr-installed').replaceChildren(...list.map((i) => el('div', { class: 'card' },
     el('p', {}, el('b', { text: i.name }), ` has a color profile made by Easy Calibrate for ${i.sdr ? 'when HDR is off' : 'HDR'}.`),
-    row(button('Take it off', 'secondary', () => endHDR('off', 'undo', { demo: false, sdr: i.sdr, display: i.key })), resultsOf(i)),
+    row(button('Take it off', 'secondary', () => endHDR('off', 'undo', { demo: false, sdr: i.sdr, display: i.key })), ...compareButton({ display: i.key, name: i.name, sdr: i.sdr }), resultsOf(i)),
     el('p', { class: 'hint', text: (i.original ? `This puts “${i.original}” back, unless you have picked another one since.` : 'There was no profile before.') + ' To measure again the same way, leave it on: the app switches it off meanwhile.' + (i.sdr ? " Before you change the monitor's own controls step by step, take it off." : '') }))));
 }
 
@@ -167,7 +167,7 @@ function hdrEnding({ how, run, demo, sdr, old }) {
     return pictured(hdrRamps(run), "You're done",
       el('p', { text: `The correction is on, and stays on after a restart. Windows uses it for everything ${when}. You can take the meter off.` }),
       ...(sdr ? [] : [el('p', {}, 'If a game asks for a peak brightness, enter ', el('b', { text: `${fmt(run.newPeak, 0)} nits` }), '.')]),
-      hdrTiles(run),
+      hdrTiles(run), row(...compareButton(compareOf(run, demo))),
       el('p', { text: "Leave the monitor's settings as they are. The correction is only right for these" + (kept(run).length ? ':' : '.') }),
       ...keptList(run),
       el('p', { class: 'hint', text: 'To take the correction off later, open Easy Calibrate again. The button is on the first page.' }),
@@ -225,6 +225,7 @@ function hdrRamps(run, past) {
   if (run.afterResult) sets.push({ label: `${past ? 'After' : 'Now'}: average error ${fmt(run.afterScore.grayAvg)}`, grays: grays(run.afterResult) });
   return rampPicture(sets);
 }
+const compareOf = (run, demo) => ({ display: run.display.key, name: run.display.name, sdr: run.sdr, demo });
 const row = (...kids) => el('div', { class: 'adjust-row' }, ...kids);
 // closeHDR leaves without a correction. Before anything was done, that is only
 // a step back to Setup.
@@ -316,7 +317,7 @@ function hdrDone(run) {
   return [pictured(hdrRamps(run), run.afterScore.grayAvg < 3 ? 'Your grays are on target' : 'The correction is on', hdrTiles(run), ...notesOf(run),
     el('p', { text: 'The correction is on, and you can take the meter off. Windows uses it for everything ' + (run.sdr ? 'while HDR is off' : 'in HDR') + ', and after a restart too.' }),
     el('p', { class: 'hint', text: "Keep the monitor's settings as they are now" + (kept(run).length ? ', listed below.' : '.') + (run.sdr ? '' : ` Games that ask for a peak brightness: enter ${fmt(run.newPeak, 0)} nits.`) }),
-    row(button('Keep it', 'primary', () => endHDR('kept', 'close')), button('Take it off', 'secondary', () => endHDR('off', 'undo', { display: run.display.key }))),
+    row(button('Keep it', 'primary', () => endHDR('kept', 'close')), button('Take it off', 'secondary', () => endHDR('off', 'undo', { display: run.display.key })), ...compareButton(compareOf(run, state.hdr.demo))),
     ...keptList(run),
     el('p', { class: 'hint', text: 'You can also take it off later, from Setup' + (old && !old.startsWith('Easy Calibrate') ? `, or in Settings › System › Display › Color profile by choosing “${old}”.` : '.') }),
     el('details', {}, el('summary', { text: 'White looks tinted? Change it by eye' }),

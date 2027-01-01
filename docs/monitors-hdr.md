@@ -96,6 +96,18 @@ Open questions:
 - So the app checks that Windows now reports the new profile's brightness values. They always differ a little from the old ones for this reason. If they don't show up in 3 seconds, it switches HDR off and on, which makes Windows read the profile again.
 - Programs started inside some other apps get a private copy of the registry. Windows then never sees the change. The check catches that as well.
 
+## Before and after
+
+**See before and after** is on the results page, the last page, the first page (for a correction in use) and under Past results. It switches the correction off and on in Windows, so the whole screen changes, other windows included. The page shows grays and colors to look at, or a picture of your own. The code is in `compare.go` and `web/static/compare.js`.
+
+- **Before** is the monitor without any correction, as it was measured: the app's neutral profile is used, as while measuring. It isn't a profile you had before, if that one corrected something too.
+- **The correction always comes back:** on closing it, on closing or reloading the page, on quitting, on starting anything else, and after 5 minutes. After a crash it comes back when the app is started again.
+- Each switch checks that Windows really uses the profile, as for a new correction. If Windows doesn't take it by itself, HDR goes off and on, which takes some seconds.
+- In HDR, a web page is only as bright as Windows makes SDR content. So the page doesn't show what the correction does to the brightest grays. An HDR video or game in another window does.
+- A TV or monitor corrected step by step has its changes in its own menu, which the app can't switch.
+
+Tested on the simulated monitor only, not on Windows yet.
+
 ## Past results
 
 Each run is saved in the `hdr` or `sdr` folder of the sessions when a step ends. **Past results**, at the top of the page, lists them together with the step-by-step sessions and opens the same results page, with the scores as they were shown at the time. Runs by v0.3.0 and its test versions are there too. A run is marked "In use now" if its profile is the one Windows has as the default. An older one can't be switched back on, because the app deletes its earlier profiles once a new one has passed. Runs that ended before the monitor was measured, and the demo's runs on a monitor, aren't listed.
