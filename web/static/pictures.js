@@ -139,6 +139,7 @@ const TILES = {
   wide: (s) => { tileScreen(s); tileLamps(s, 5, 9); },
   led: (s) => { tileScreen(s); tileLamps(s, 5, 4); },
   oled: (s) => { tileScreen(s, '#000'); svgEl(s, 'circle', { cx: 42, cy: 25, r: 7, fill: '#f4f4f4' }); },
+  rgboled: (s) => { tileScreen(s, '#000'); [34, 42, 50].forEach((cx) => svgEl(s, 'circle', { cx, cy: 25, r: 3.5, fill: '#f4f4f4' })); },
   qdoled: (s) => { tileScreen(s, '#000'); [[42, 18], [34, 31], [50, 31]].forEach(([cx, cy]) => svgEl(s, 'circle', { cx, cy, r: 5, fill: '#f4f4f4' })); },
   tubes: (s) => { tileScreen(s); [15, 25, 35].forEach((y) => svgEl(s, 'path', { d: `M18 ${y}H66`, ...TILE_LINE, stroke: '#f4f4f4' })); },
   crt: (s) => { svgEl(s, 'rect', { x: 10, y: 4, width: 64, height: 50, rx: 6, ...TILE_LINE }); svgEl(s, 'path', { d: 'M18 14Q42 9 66 14Q69 29 66 44Q42 49 18 44Q15 29 18 14Z', ...TILE_LINE, stroke: '#f4f4f4' }); },

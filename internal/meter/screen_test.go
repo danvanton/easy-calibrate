@@ -55,6 +55,13 @@ const spyder5Real = ` -y n|l                Spyder5: Generic Non-Refresh Display
     l|c                Other: l = LCD, c = CRT
 `
 
+// Files for both kinds of OLED, as on a real laptop: one for LG's white OLED
+// TVs, and one for the kind with red, green and blue pixels.
+const spyder5OLED = spyder5Plain + `    a                  Spyder5: LED WOLED (LG OLED 6-Series)
+    o                  Spyder5: LED OLED (EDR for OLED created with primaries R, G, B, White)
+    b                  Spyder5: LED OLED (Sony PVM_2541 & Samsung Galaxy S7 & LEN4140)
+`
+
 func TestParseTypes(t *testing.T) {
 	for name, c := range map[string]struct {
 		list  string
@@ -69,6 +76,8 @@ func TestParseTypes(t *testing.T) {
 			map[string]string{ScreenTube: "r", ScreenLED: "e", ScreenCCFL: "f"}, nil},
 		"Display Pro with the maker's types": {displayPro, "i1D3", 7,
 			map[string]string{ScreenTube: "r", ScreenLED: "e", ScreenCCFL: "1", ScreenWide: "h", ScreenQLED: "_a"}, nil},
+		"files for two kinds of OLED": {spyder5OLED, "Spyder5", 5,
+			map[string]string{ScreenTube: "r", ScreenOLED: "a", ScreenRGB: "b"}, nil},
 		"two meters": {spyder5Plain + strings.Replace(displayPro, "-y", "  ", 1), "Spyder5", 2, map[string]string{ScreenTube: "r"}, []string{"i1D3"}},
 		"none":       {"", "", 0, map[string]string{}, nil},
 	} {

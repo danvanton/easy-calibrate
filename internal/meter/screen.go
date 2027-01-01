@@ -18,13 +18,14 @@ import (
 // the screen. So meters have a setting for some of these, and take a
 // correction file for the rest.
 const (
-	ScreenLED  = "led"    // LCD with white LEDs
-	ScreenWide = "wide"   // LCD with LEDs for more color, without quantum dots
-	ScreenQLED = "qled"   // LCD with quantum dots
-	ScreenOLED = "oled"   // white OLED
-	ScreenQD   = "qdoled" // QD-OLED
-	ScreenCCFL = "ccfl"   // LCD with fluorescent tubes
-	ScreenTube = "tube"   // plasma or CRT
+	ScreenLED  = "led"     // LCD with white LEDs
+	ScreenWide = "wide"    // LCD with LEDs for more color, without quantum dots
+	ScreenQLED = "qled"    // LCD with quantum dots
+	ScreenOLED = "oled"    // white OLED
+	ScreenRGB  = "rgboled" // OLED with red, green and blue pixels, as in laptops
+	ScreenQD   = "qdoled"  // QD-OLED
+	ScreenCCFL = "ccfl"    // LCD with fluorescent tubes
+	ScreenTube = "tube"    // plasma or CRT
 )
 
 // screens are their names, and how ArgyllCMS's list words a setting for them.
@@ -38,6 +39,7 @@ var screens = []struct {
 	{ScreenWide, "Wide color LED", regexp.MustCompile(`(?i)\bpfs\b|wide gamut led`), nil},
 	{ScreenQLED, "Quantum dot", regexp.MustCompile(`(?i)quantum|\bqled\b`), regexp.MustCompile(`(?i)oled`)},
 	{ScreenOLED, "OLED", regexp.MustCompile(`(?i)\bwoled\b|white oled`), nil},
+	{ScreenRGB, "Laptop OLED", regexp.MustCompile(`(?i)\boled`), regexp.MustCompile(`(?i)woled|wrgb|white|\bqd|\blg\b`)},
 	{ScreenQD, "QD-OLED", regexp.MustCompile(`(?i)\bqd.?oled\b`), nil},
 	{ScreenCCFL, "Older LCD", regexp.MustCompile(`(?i)ccfl`), regexp.MustCompile(`(?i)wide|laptop`)},
 	{ScreenTube, "Plasma or tube", regexp.MustCompile(`(?i)^(generic )?refresh display|^crt display`), nil},

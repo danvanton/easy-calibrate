@@ -75,7 +75,7 @@ Tried on an ASUS Zenbook Q539ZD with test build 10 and a Spyder5. SDR: gray erro
 Open questions:
 
 - ASUS's MyASUS (Splendid) [uses color profiles](https://www.asus.com/us/support/faq/1045740/) for its own modes. It may put them back over the app's, or the other way round.
-- Laptop OLEDs, such as the [Samsung panel in the Zenbook Q539ZD](https://www.notebookcheck.net/Asus-Zenbook-Flip-15-Q539ZD-OLED-display-is-40-percent-dimmer-than-what-the-manufacturer-is-advertising.631712.0.html), have red, green and blue pixels. The meters' OLED setting the app looks for is for the white OLEDs in LG TVs, so "OLED" may pick a wrong one on a meter that has it (the Spyder5 has none).
+- Laptop OLEDs, such as the [Samsung panel in the Zenbook Q539ZD](https://www.notebookcheck.net/Asus-Zenbook-Flip-15-Q539ZD-OLED-display-is-40-percent-dimmer-than-what-the-manufacturer-is-advertising.631712.0.html), have red, green and blue pixels, unlike LG's TVs. The run above used the meter setting for the TVs, so its white may be a little off. Setup now has "Laptop OLED" for them, see [screen-type.md](screen-type.md).
 - The correction is for one brightness, and laptops change theirs often.
 
 ## The profile
