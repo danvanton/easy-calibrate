@@ -4,6 +4,12 @@
   "monitor": true,
   "rgbMax": 100,
   "open": "Press the control button on the monitor's bottom edge, then push it up. Or use the remote, or the OSD Sidekick app.",
+  "screen": {
+    "type": "qled",
+    "why": "Gigabyte's specifications say it has quantum dots.",
+    "files": "There are several for this monitor in DisplayCAL's database, measured by other owners. Look for FV43U with the type CCSS.",
+    "filesUrl": "https://colorimetercorrections.displaycal.net/?html=1&instrument=*&manufacturer_id=GBT&type=*"
+  },
   "places": {
     "picture": {
       "path": ["Settings", "Picture"],
@@ -46,6 +52,7 @@
     "If you use HDR_Movie or HDR_Game instead: Dark Enhance, Light Enhance and Color Enhance at 0 or off. They change the picture on top of what the app corrects."
   ],
   "sources": [
+    {"url": "https://www.gigabyte.com/Monitor/AORUS-FV43U/sp", "for": "The screen type: 43 inch VA, QD Display. Tom's Hardware's review also has a W-LED edge array with a quantum dot filter."},
     {"url": "https://inquirecontent2.ingrammicro.com/User-Manual/1068646422.pdf", "for": "Gigabyte's FV43U manual: every name in a path, User Define with Red, Green and Blue, hue and saturation for six colors, and the control button."},
     {"url": "https://www.tomshardware.com/reviews/gigabyte-aorus-fv43u-review-king-of-the-43-inch-class", "for": "Picture modes, Contrast 50, Gamma 2.2, Color Space, Local Dimming, the Brightness values, and Red 100, Green 97, Blue 99 as a calibrated setting, which is where the highest value of 100 is taken from."},
     {"url": "https://www.tomshardware.com/reviews/gigabyte-aorus-fv43u-review-king-of-the-43-inch-class/3", "for": "sRGB mode being a bit warm with no adjustments."},

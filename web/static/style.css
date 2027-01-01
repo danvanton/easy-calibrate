@@ -119,6 +119,16 @@ footer button.small { float: none; display: block; margin-top: 12px; }
 .tile-pic svg { display: block; }
 .tile-text { flex: 1; }
 .tile-text small { display: block; font-size: 15px; line-height: 1.35; color: var(--muted); }
+.tiles.many { grid-template-columns: minmax(0, 1fr); }
+.many .tile { padding: 10px 14px; gap: 12px; }
+.many .tile-pic { width: 52px; }
+.many .tile-pic svg { width: 100%; height: auto; }
+@media (min-width: 640px) { .tiles.many { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.tag { display: inline-block; margin-left: 10px; padding: 1px 9px; border-radius: 999px; background: var(--text); color: #1a1a1a; font-size: 14px; font-weight: 700; }
+#screen-meter { background: #2e2e2e; border-radius: 14px; padding: 14px 16px; margin: 16px 0; }
+#screen-meter p:first-child { margin-top: 0; }
+#screen-meter p:last-child { margin-bottom: 0; }
+#screen-meter button { padding: 0; min-height: 44px; }
 .ready-list { margin: 0 0 20px; padding-left: 22px; }
 .ready-list li { margin: 8px 0; }
 #answers { margin: 0; }

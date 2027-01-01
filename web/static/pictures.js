@@ -125,10 +125,20 @@ const TILES = {
   quick: (s) => tileBars(s, [44, 22]),
   thorough: (s) => tileBars(s, [44, 22, 14, 8, 6]),
   meter: (s) => { svgEl(s, 'path', { d: 'M42 2V16', ...TILE_LINE }); svgEl(s, 'circle', { cx: 42, cy: 34, r: 19, fill: '#2e2e2e', stroke: '#f4f4f4', 'stroke-width': 3 }); svgEl(s, 'circle', { cx: 42, cy: 34, r: 7, fill: '#d6d6d6' }); },
+  unknown: (s) => { tileScreen(s); svgEl(s, 'path', { d: 'M34 20A8 8 0 1 1 42 29V33', ...TILE_LINE, stroke: '#f4f4f4' }); svgEl(s, 'circle', { cx: 42, cy: 40, r: 2.2, fill: '#f4f4f4' }); },
+  dots: (s) => { tileScreen(s); [14, 25, 36].forEach((y) => [20, 31, 42, 53, 64].forEach((x) => svgEl(s, 'circle', { cx: x, cy: y, r: 3, fill: '#f4f4f4' }))); },
+  wide: (s) => { tileScreen(s); tileLamps(s, 5, 9); },
+  led: (s) => { tileScreen(s); tileLamps(s, 5, 4); },
+  oled: (s) => { tileScreen(s, '#000'); svgEl(s, 'circle', { cx: 42, cy: 25, r: 7, fill: '#f4f4f4' }); },
+  qdoled: (s) => { tileScreen(s, '#000'); [[42, 18], [34, 31], [50, 31]].forEach(([cx, cy]) => svgEl(s, 'circle', { cx, cy, r: 5, fill: '#f4f4f4' })); },
+  tubes: (s) => { tileScreen(s); [15, 25, 35].forEach((y) => svgEl(s, 'path', { d: `M18 ${y}H66`, ...TILE_LINE, stroke: '#f4f4f4' })); },
+  crt: (s) => { svgEl(s, 'rect', { x: 10, y: 4, width: 64, height: 50, rx: 6, ...TILE_LINE }); svgEl(s, 'path', { d: 'M18 14Q42 9 66 14Q69 29 66 44Q42 49 18 44Q15 29 18 14Z', ...TILE_LINE, stroke: '#f4f4f4' }); },
   demo: (s) => { svgEl(s, 'circle', { cx: 42, cy: 30, r: 22, fill: 'none', stroke: 'var(--pic-line)', 'stroke-width': 3, 'stroke-dasharray': '6 5' }); svgEl(s, 'path', { d: 'M36 20L52 30L36 40Z', fill: '#f4f4f4' }); },
 };
 const TILE_LINE = { fill: 'none', stroke: 'var(--pic-line)', 'stroke-width': 3, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' };
 function tileRamp(s, grays, y) { grays.forEach((g, i) => svgEl(s, 'rect', { x: 4 + i * 15.2, y, width: 15.4, height: 36, fill: `rgb(${g}, ${g}, ${g})` })); svgEl(s, 'rect', { x: 4, y, width: 76, height: 36, ...TILE_LINE, 'stroke-width': 2 }); }
+function tileScreen(s, fill = 'none') { svgEl(s, 'rect', { x: 6, y: 2, width: 72, height: 46, rx: 3, ...TILE_LINE, fill }); }
+function tileLamps(s, n, height) { for (let i = 0; i < n; i++) svgEl(s, 'rect', { x: 13 + i * 12.5, y: 40 - height, width: 8, height, fill: '#f4f4f4' }); }
 function tileBars(s, hs) { hs.forEach((h, i) => svgEl(s, 'rect', { x: 8 + i * 14, y: 52 - h, width: 10, height: h, fill: i === hs.length - 1 ? '#f4f4f4' : '#6e6e6e' })); svgEl(s, 'path', { d: 'M4 54H80', ...TILE_LINE, 'stroke-width': 2 }); }
 
 function drawTiles() {

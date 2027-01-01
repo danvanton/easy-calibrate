@@ -46,6 +46,7 @@ type SpotreadConfig struct {
 	Path        string        // spotread executable; searched for if empty
 	DisplayType string        // spotread -y value, e.g. "l" or "e"; meter default if empty
 	Correction  string        // .ccss or .ccmx file passed with -X
+	Screen      string        // kind of screen, such as ScreenQLED; only for the record
 	ExtraArgs   []string      // anything else, passed through as is
 	Mode        Mode          //
 	Timeout     time.Duration // per reading; Spyder5 readings near black can be slow
@@ -131,7 +132,11 @@ func (s *Spotread) args() []string {
 
 // Describe implements Meter.
 func (s *Spotread) Describe() string {
-	return fmt.Sprintf("ArgyllCMS spotread (%s mode) %s", s.cfg.Mode, strings.Join(s.args(), " "))
+	d := fmt.Sprintf("ArgyllCMS spotread (%s mode) %s", s.cfg.Mode, strings.Join(s.args(), " "))
+	if n := ScreenName(s.cfg.Screen); n != "" {
+		d += ", screen type: " + n
+	}
+	return d
 }
 
 // Read implements Meter.

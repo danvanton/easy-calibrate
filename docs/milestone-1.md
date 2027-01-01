@@ -68,7 +68,7 @@ Uses the `ffmpeg` that comes with the ready-made downloads (see [packaging](../p
 
 - The ready-made downloads include ArgyllCMS. Otherwise install it: the app looks for `spotread` on the PATH and in the usual install folders, or takes a path.
 - On Windows the Spyder5 needs ArgyllCMS's own USB driver (see ArgyllCMS's Windows install notes). The Windows download has a button for it in Setup.
-- To unlock the Spyder5's display types, Setup has a button that runs ArgyllCMS's `oeminst` on the Datacolor software or installer you already own. Vendor files are never shipped with the app.
+- To unlock the Spyder5's display types (see [screen-type.md](screen-type.md)), Setup has a button that runs ArgyllCMS's `oeminst` on the Datacolor software or installer you already own. Vendor files are never shipped with the app.
 - `spotread` runs with `-e -x` (emissive, absolute nits), plus `-y` display type and `-X` correction if chosen.
 - **Session mode** (default on macOS and Linux) keeps one `spotread` running and presses a key for each reading. **One-shot mode** (default on Windows) runs `spotread -O` for each reading, because Windows consoles don't reliably take key presses through a pipe. Both are selectable.
 - Every reading keeps spotread's raw result line, so the math can be redone later.

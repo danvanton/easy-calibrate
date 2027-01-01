@@ -106,6 +106,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/prep", s.handlePrep)
 	mux.HandleFunc("POST /api/fine", s.handleFine)
 	mux.HandleFunc("POST /api/meter/test", s.handleMeterTest)
+	mux.HandleFunc("POST /api/meter/types", s.handleMeterTypes)
+	mux.HandleFunc("POST /api/meter/correction", s.handleCorrection)
 	mux.HandleFunc("POST /api/meter/driver", s.handleMeterDriver)
 	mux.HandleFunc("POST /api/meter/vendor-data", s.handleVendorData)
 	mux.HandleFunc("POST /api/patterns", s.handlePatterns)
@@ -310,7 +312,9 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 type meterReq struct {
 	Kind        string `json:"kind"` // spotread or sim
 	Path        string `json:"path"`
+	Screen      string `json:"screen"` // kind of screen, such as "qled"
 	DisplayType string `json:"displayType"`
+	TypeName    string `json:"typeName"` // the meter's own name for DisplayType
 	Correction  string `json:"correction"`
 	Mode        string `json:"mode"`
 }
@@ -348,6 +352,7 @@ func (s *Server) openMeter(r *http.Request, req meterReq, su session.Setup) (met
 	if req.DisplayType != "" {
 		cfg.DisplayType = req.DisplayType
 	}
+	cfg.Screen = req.Screen
 	if req.Mode != "" {
 		cfg.Mode = meter.Mode(req.Mode)
 	}
@@ -422,6 +427,7 @@ func (s *Server) handleNewSession(w http.ResponseWriter, r *http.Request) {
 	s.m, s.simTV, s.meterOK = m, tv, ""
 	req.Setup.Meter = m.Describe()
 	req.Setup.MeterKind, req.Setup.MeterPath = req.Meter.Kind, req.Meter.Path
+	req.Setup.Screen, req.Setup.TypeName = req.Meter.Screen, req.Meter.TypeName
 	req.Setup.DisplayType, req.Setup.Correction, req.Setup.MeterMode = req.Meter.DisplayType, req.Meter.Correction, req.Meter.Mode
 	if tv != nil {
 		// The simulated TV's own menu values.
@@ -500,6 +506,7 @@ func (s *Server) ensureMeterLocked() error {
 	if su.Correction != "" {
 		cfg.Correction = su.Correction
 	}
+	cfg.Screen = su.Screen
 	if su.MeterMode != "" {
 		cfg.Mode = meter.Mode(su.MeterMode)
 	}

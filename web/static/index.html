@@ -153,24 +153,49 @@ Light sensor: Off</textarea></label>
               <button type="button" id="install-driver" class="secondary">Install the meter driver</button>
               <p class="hint">The maker's own app may not see the meter while this driver is in use. READ ME FIRST.txt says how to switch back.</p>
             </div>
-            <p><b>Spyder4 and Spyder5 display types (optional).</b> The meter works without this. It adds the maker's settings for more kinds of screen, copied from the Datacolor software you already have. We aren't allowed to include them.</p>
-            <label>Datacolor installer file <input name="vendorFile" placeholder="leave empty if the Datacolor software is installed here"></label>
-            <button type="button" id="vendor-data" class="secondary">Add the display types</button>
+            <p><b>The maker's screen types (optional).</b> For a Spyder4, a Spyder5 and the i1Display Pro family. The meter works without this. It adds the maker's settings for more kinds of screen, copied from the software that came with the meter. We aren't allowed to include them.</p>
+            <label>The maker's installer file <input name="vendorFile" placeholder="leave empty if the software is installed here"></label>
+            <button type="button" id="vendor-data" class="secondary">Add the screen types</button>
             <p class="hint" id="setup-result" role="status"></p>
           </details>
           <details>
             <summary>Meter options</summary>
             <label>spotread path <input name="spotreadPath" placeholder="found automatically"></label>
-            <label>Display type (spotread -y) <input name="displayType" placeholder="meter default"></label>
-            <label>Correction file (.ccss or .ccmx) <input name="correction" placeholder="none"></label>
             <label>How to run spotread
               <select name="meterMode"><option value="session">One long-running spotread (faster)</option><option value="oneshot">New spotread for each reading</option></select>
             </label>
-            <p class="hint">A Spyder4 or Spyder5 has more display types after the one-time setup above.</p>
           </details>
         </div>
         <div class="adjust-row"><button type="button" id="test-meter" class="secondary">Test meter</button>
         <span id="test-result" class="hint" role="status"></span></div>
+      </div>
+      <div class="page" data-page="screen" hidden>
+        <h2>What kind of screen is it?</h2>
+        <p class="lead">Meters see each kind a little differently. If you aren't sure, leave it at “I don't know”.</p>
+        <p id="screen-advice" hidden></p>
+        <div class="tiles many">
+          <label class="tile"><span class="tile-pic" data-tile="unknown"></span><span class="tile-text"><b>I don't know</b><small>The meter stays at its usual setting.</small></span><input type="radio" name="screenType" value="" checked></label>
+          <label class="tile"><span class="tile-pic" data-tile="dots"></span><span class="tile-text"><b>Quantum dot</b><small>Sold as QLED, QD or Quantum Dot. Many Mini LED screens are too.</small></span><input type="radio" name="screenType" value="qled"></label>
+          <label class="tile"><span class="tile-pic" data-tile="wide"></span><span class="tile-text"><b>Wide color LED</b><small>An LCD with 90% or more of DCI-P3, and no mention of quantum dots.</small></span><input type="radio" name="screenType" value="wide"></label>
+          <label class="tile"><span class="tile-pic" data-tile="led"></span><span class="tile-text"><b>Ordinary LED</b><small>Most office monitors, laptops and cheaper TVs.</small></span><input type="radio" name="screenType" value="led"></label>
+          <label class="tile"><span class="tile-pic" data-tile="oled"></span><span class="tile-text"><b>OLED</b><small>Each pixel makes its own light, so black is fully black.</small></span><input type="radio" name="screenType" value="oled"></label>
+          <label class="tile"><span class="tile-pic" data-tile="qdoled"></span><span class="tile-text"><b>QD-OLED</b><small>An OLED that is sold as QD-OLED.</small></span><input type="radio" name="screenType" value="qdoled"></label>
+          <label class="tile"><span class="tile-pic" data-tile="tubes"></span><span class="tile-text"><b>Older LCD</b><small>Lit by fluorescent tubes (CCFL), mostly from before 2010.</small></span><input type="radio" name="screenType" value="ccfl"></label>
+          <label class="tile"><span class="tile-pic" data-tile="crt"></span><span class="tile-text"><b>Plasma or tube</b><small>A plasma TV, or a CRT.</small></span><input type="radio" name="screenType" value="tube"></label>
+        </div>
+        <div id="screen-meter" role="status"></div>
+        <details id="correction-file">
+          <summary>Use a correction file</summary>
+          <p class="hint" id="correction-where"></p>
+          <label>File from your downloads (.ccss) <input type="file" id="correction-pick" accept=".ccss,.ccmx"></label>
+        </details>
+        <details>
+          <summary>Other settings of the meter</summary>
+          <label>Setting (spotread -y)
+            <select name="displayType"><option value="">The meter's usual setting</option></select>
+          </label>
+          <label>Path of a .ccss or .ccmx file (spotread -X) <input name="correction" placeholder="none"></label>
+        </details>
       </div>
       <div class="page" data-page="patterns" hidden>
         <h2>Put the patterns on a USB stick</h2>
@@ -372,6 +397,7 @@ Light sensor: Off</textarea></label>
 <script src="profiles.js"></script>
 <script src="screen.js"></script>
 <script src="setup.js"></script>
+<script src="screentype.js"></script>
 <script src="prep.js"></script>
 <script src="hdr.js"></script>
 <script src="app.js"></script>
