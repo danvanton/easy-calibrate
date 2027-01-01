@@ -38,10 +38,15 @@ func sensitivity(s *session.Session, control string) (float64, bool) {
 	if v, ok := s.Sensitivity[session.SensName(control)]; ok && v > 0 {
 		return v, true
 	}
+	return usual(control), false
+}
+
+// usual is the sensitivity assumed for a control until it has been tried.
+func usual(control string) float64 {
 	if strings.HasSuffix(control, "Offset") {
-		return DefaultOffSens, false
+		return DefaultOffSens
 	}
-	return DefaultGainSens, false
+	return DefaultGainSens
 }
 
 // advise returns the changes to make next, or the reason to stop.
@@ -107,6 +112,7 @@ func suggest(s *session.Session, controls []string, e session.Eval) (Suggestion,
 	for i, c := range controls {
 		sens, tried := sensitivity(s, c)
 		limit := limitOf(s, c)
+		seen := curveOf(s, c)
 		most := probeClicks
 		if tried {
 			most = maxClicks
@@ -118,8 +124,14 @@ func suggest(s *session.Session, controls []string, e session.Eval) (Suggestion,
 					continue
 				}
 				next := rgb
-				next[i] *= math.Max(0, 1+d*sens/100)
+				next[i] *= seen.factor(s.Controls[c], to, sens)
 				if de := score(next); de < bestDE-1e-9 {
+					if n > 1 && seen.unproven(to) {
+						next[i] = rgb[i] * seen.factor(s.Controls[c], to, couldBe(s, controls, c, sens))
+						if score(next) > now {
+							continue
+						}
+					}
 					bestDE, ch, delta = de, i, d
 				}
 			}
@@ -167,6 +179,7 @@ func describeTint(s *session.Session, controls []string, b colorsci.Balance) str
 type group struct {
 	from, to      map[string]float64
 	before, after *session.Reading
+	ids           []int // of the adjustments
 }
 
 // newGroups returns the phase's changes that were read but not learned from
@@ -175,6 +188,22 @@ func newGroups(s *session.Session, phase string, cycle int) (out []group) {
 	if s.Learned == nil {
 		s.Learned = map[int]bool{}
 	}
+	for _, g := range groups(s, phase, cycle) {
+		if s.Learned[g.ids[len(g.ids)-1]] {
+			continue
+		}
+		for _, id := range g.ids {
+			s.Learned[id] = true
+		}
+		if len(g.from) > 0 && g.before != nil && g.after != nil {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// groups returns the phase's changes that were read.
+func groups(s *session.Session, phase string, cycle int) (out []group) {
 	adjs := s.PhaseAdjustments(phase, cycle)
 	for i := 0; i < len(adjs); {
 		j := i
@@ -185,14 +214,12 @@ func newGroups(s *session.Session, phase string, cycle int) (out []group) {
 				g.from[a.Control] = a.Before
 			}
 			g.to[a.Control] = a.After
+			g.ids = append(g.ids, a.ID)
 		}
 		first, last := adjs[i], adjs[j-1]
 		i = j
-		if first.ReadingAfter == 0 || s.Learned[last.ID] {
+		if first.ReadingAfter == 0 {
 			continue
-		}
-		for _, a := range adjs[:j] {
-			s.Learned[a.ID] = true
 		}
 		for c, v := range g.from {
 			if g.to[c] == v {
@@ -201,47 +228,57 @@ func newGroups(s *session.Session, phase string, cycle int) (out []group) {
 			}
 		}
 		g.before, g.after = s.Reading(first.ReadingBefore), s.Reading(last.ReadingAfter)
-		if len(g.from) > 0 && g.before != nil && g.after != nil {
-			out = append(out, g)
-		}
+		out = append(out, g)
 	}
 	return out
 }
 
+// channelChanges is how much more light the channel of each control moved in g
+// gives than before (natural log). It is compared with the channels that
+// weren't touched, so that the TV getting dimmer as it warms up isn't taken for
+// an effect. That needs at least one untouched channel; without one, or if some
+// other setting that may have moved the colors was changed too, ok is false.
+func channelChanges(controls []string, g group) (out map[string]float64, ok bool) {
+	var ratio [3]float64
+	b, a := g.before.Eval.Balance, g.after.Eval.Balance
+	for i, v := range [3][2]float64{{b.R, a.R}, {b.G, a.G}, {b.B, a.B}} {
+		if v[0] < minBalance || v[1] < minBalance {
+			return nil, false
+		}
+		ratio[i] = math.Log(v[1] / v[0])
+	}
+	still, n, ours := 0.0, 0, 0
+	for i, c := range controls {
+		if _, moved := g.from[c]; moved {
+			ours++
+		} else {
+			still += ratio[i]
+			n++
+		}
+	}
+	if n == 0 || ours < len(g.from) {
+		return nil, false
+	}
+	out = map[string]float64{}
+	for i, c := range controls {
+		if _, moved := g.from[c]; moved {
+			out[c] = ratio[i] - still/float64(n)
+		}
+	}
+	return out, true
+}
+
 // learn updates the sensitivities and limits from this phase's new changes.
-//
-// A channel is compared with the ones that weren't touched, so that the TV
-// getting dimmer as it warms up isn't taken for an effect. That needs at least
-// one untouched channel. Changes that came with one to some other setting
-// teach nothing, since that may have moved the colors too.
 func learn(s *session.Session, phase string, cycle int) {
 	controls := phaseControls(s, phase)
 	for _, g := range newGroups(s, phase, cycle) {
-		var ratio [3]float64 // natural log of each channel's change
-		usable := true
-		b, a := g.before.Eval.Balance, g.after.Eval.Balance
-		for i, v := range [3][2]float64{{b.R, a.R}, {b.G, a.G}, {b.B, a.B}} {
-			if v[0] < minBalance || v[1] < minBalance {
-				usable = false
-				break
-			}
-			ratio[i] = math.Log(v[1] / v[0])
-		}
-		still, n, ours := 0.0, 0, 0
-		for i, c := range controls {
-			if _, moved := g.from[c]; moved {
-				ours++
-			} else {
-				still += ratio[i]
-				n++
-			}
-		}
-		if !usable || n == 0 || ours < len(g.from) {
+		changes, ok := channelChanges(controls, g)
+		if !ok {
 			continue
 		}
-		for i, c := range controls {
-			if from, moved := g.from[c]; moved {
-				learnMove(s, c, from, g.to[c], 100*(math.Exp(ratio[i]-still/float64(n))-1))
+		for _, c := range controls {
+			if v, moved := changes[c]; moved {
+				learnMove(s, c, g.from[c], g.to[c], 100*(math.Exp(v)-1))
 			}
 		}
 	}
