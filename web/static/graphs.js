@@ -146,10 +146,12 @@ let graphFor = '';
 // renderGraphs draws state.graph. With the last few tries on screen the full
 // gray graphs are folded away, since they only change during a sweep.
 function renderGraphs(graph) {
-  const key = JSON.stringify(graph || null);
+  const unfold = ['before', 'sweep', 'done'].includes(state.step.phase); // the grays are changing, or this is the report
+  const key = unfold + JSON.stringify(graph || null);
   if (key === graphFor) return; // nothing new: keep what the user opened
   graphFor = key;
-  const steps = graph && graph.steps, tries = graph && graph.tries;
+  const steps = graph && graph.steps;
+  const tries = graph && graph.tries && graph.tries.tries.length > 1 ? graph.tries : null; // one dot says nothing
   $('graphs').hidden = !steps && !tries;
   $('try-result').hidden = !tries || !tries.message;
   $('tries').hidden = !tries;
@@ -158,8 +160,7 @@ function renderGraphs(graph) {
   if (tries) renderTries(tries, later);
   if (steps) {
     const box = $('steps-graph');
-    const mode = steps.phase + !!tries;
-    if (box.dataset.mode !== mode) { box.dataset.mode = mode; box.open = !tries; }
+    if (box.dataset.mode !== String(unfold)) { box.dataset.mode = unfold; box.open = unfold; }
     renderSteps(steps, later);
   }
   for (const f of later) f();

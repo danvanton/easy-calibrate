@@ -238,7 +238,14 @@ function fillSetup(p) {
   startProfile = p;
   history.pushState(null, '', '#');
   render(); // makes the fields the first time
-  const f = $('setup-form'), su = p.setup, controls = su.controls || {}, settings = su.settings || {};
+  fillAnswers(p.setup);
+  $('kept-values').hidden = true;
+  goToPage('ready');
+}
+
+// fillAnswers puts the answers of an earlier calibration into Setup.
+function fillAnswers(su) {
+  const f = $('setup-form'), controls = su.controls || {}, settings = su.settings || {};
   f.device.value = su.monitor ? 'monitor' : 'tv';
   switchDevice(!!su.monitor);
   f.hdrMode.value = 'off'; // saved profiles are for the step-by-step way
@@ -269,11 +276,8 @@ function fillSetup(p) {
     if (inp.closest('details') && inp.value !== '') inp.closest('details').open = true;
   }
   f.settings.value = settingNames(settings).filter((k) => !own.includes(k)).map((k) => `${k}: ${settings[k]}`).join('\n');
-  $('kept-values').hidden = true;
   updateSetupVisibility();
   updateTV();
-  renderSetupProfile();
-  window.scrollTo(0, 0);
 }
 
 function renderSetupProfile() {
@@ -282,5 +286,5 @@ function renderSetupProfile() {
   if (!startProfile) return;
   box.className = 'checklist';
   box.replaceChildren(el('p', {}, 'Filled in from ', el('a', { href: '#profile/' + startProfile.id, text: startProfile.name }),
-    `. Set the ${device()} to these values, or change any that differ, then start.`));
+    `. Set the ${device()} to these values, or change any that differ here, then start.`));
 }

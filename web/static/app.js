@@ -57,20 +57,29 @@ function render() {
   $('quit').hidden = !state.canQuit;
   const s = state.session;
   setDevice(s ? s.setup.monitor : $('setup-form').device.value === 'monitor');
+  let stages = [[], -1];
   const page = renderProfiles();
   const hdr = renderHDR(!s && !page);
   $('setup').hidden = !!s || page || hdr;
   $('guided').hidden = !s || page;
   if (!s) {
+    if (hdr) stages = hdrStages();
     $('badge').textContent = hdr ? `${state.hdr.run.display.name} · ${state.hdr.run.sdr ? 'SDR' : 'HDR'}` : '';
     renderSetup();
     renderSetupProfile();
+    renderSetupPage();
+    if (!page && !hdr) {
+      const f = $('setup-form');
+      stages = hdrChosen() ? [HDR_STAGES, 0] : [stagesOf({ color: f.color.checked, brightness: f.brightness.checked }, 'setup').names, 0];
+    }
   } else {
     const su = s.setup;
     $('badge').textContent = [su.tv, su.pictureMode, su.format.toUpperCase()].filter(Boolean).join(' · ');
     renderStep();
     renderLog();
+    if (!page) stages = stepStages(state.step, su);
   }
+  renderStages(...stages);
   renderJob();
   renderStage();
   // Another window may be showing the patterns and reading them.
@@ -153,9 +162,10 @@ function updateSetupVisibility() {
   renderHDRSetup();
   $('spotread-opts').hidden = f.meterKind.value !== 'spotread';
   const guided = guidedSetup();
-  $('own-settings').hidden = guided; // asked one by one later
+  $('own-color').hidden = guided; // asked one by one later
   $('gamma-row').hidden = guided || (f.format.value !== 'sdr' && device() === 'TV');
   $('color-values').hidden = !f.color.checked;
+  if (state && !state.session) render();
 }
 
 // guidedSetup is whether to be led through the picture settings first. Its
@@ -174,6 +184,7 @@ const DEFAULTS = {
 // still have the other one's starting values.
 function switchDevice(monitor) {
   const f = $('setup-form'), was = DEFAULTS[device()];
+  reviewing = false;
   if (monitor === (device() === 'monitor')) return;
   setDevice(monitor);
   for (const [n, v] of Object.entries(DEFAULTS[device()])) if (f[n] && f[n].value === was[n]) f[n].value = v;
@@ -214,8 +225,9 @@ function renderWhere(st) {
     if (box.dataset.for === key) continue; // keep "Can't find it?" open across refreshes
     box.dataset.for = key;
     const steps = el('ol', {}, el('li', { text: w.open }), el('li', {}, 'Go to ', menuPath(w.path, w.likely)));
+    if (st.kind === 'prep') steps.lastChild.replaceChildren('Go down to the line that is lit above.'); // the picture has the path
     for (const c of controls) if (w.pick && w.pick[c]) steps.append(el('li', { text: w.pick[c] }));
-    box.replaceChildren(el('b', { text: 'Where to find it' }), steps);
+    box.replaceChildren(steps);
     if (w.likely) box.append(el('p', { class: 'hint', text: 'Dashed names come from similar models, so yours may word them differently.' }));
     if (w.note) box.append(el('p', { class: 'hint', text: w.note }));
     const skip = st.kind === 'prep' ? 'say so below' : st.kind !== 'choose' ? 'use the skip button below' : 'continue without fine-tuning';
@@ -321,7 +333,8 @@ function blankSettings() {
 
 $('setup-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
-  if (hdrChosen()) return; // Enter in a field; it has its own button
+  if (setupPage === 'hdr-ready') return; // Enter in a field; it has its own button
+  if (setupPage !== 'ready') { nextPage(); return; }
   showError(null);
   const blank = blankSettings();
   const asked = $('blank-settings');
@@ -330,7 +343,7 @@ $('setup-form').addEventListener('submit', async (ev) => {
     $('blank-list').textContent = blank.join(', ');
     asked.hidden = false;
     $('start').textContent = 'Start anyway';
-    asked.scrollIntoView({ block: 'center' });
+    asked.scrollIntoView({ block: 'nearest' });
     return;
   }
   asked.hidden = true;
@@ -431,19 +444,20 @@ function schedulePoll(ms) {
 function renderStep() {
   const st = state.step;
   const s = state.session;
-  $('step-title').textContent = st.title || '';
-  $('step-progress').textContent = st.progress || '';
-  $('step-progress').hidden = !st.progress;
-  $('step-file').textContent = st.patch && st.kind !== 'done' && !s.setup.monitor ? '▶ ' + st.patch.file : '';
-  $('step-message').textContent = st.message || '';
+  renderHeading(st, s);
   $('read-row').hidden = st.kind !== 'read' || !!s.setup.monitor;
   $('stage-row').hidden = st.kind === 'done' || !s.setup.monitor;
+  $('stage-row').classList.toggle('after', st.kind !== 'read'); // the change comes first
   $('read').disabled = busy;
   $('read').textContent = busy ? 'Reading…' : 'Read';
 
   const last = lastReading(s, st);
   const ev = st.eval || (last && last.eval);
   $('eval').hidden = !ev || st.kind === 'done';
+  if ($('eval').dataset.for !== s.id) { // beside the pattern there is room for it
+    $('eval').dataset.for = s.id;
+    $('eval').open = !!s.setup.monitor;
+  }
   if (ev) renderEval(ev, s.setup.passDE);
 
   const [kind, item] = st.phase.split(':');
@@ -460,6 +474,7 @@ function renderStep() {
 
   renderPrep(st);
   renderRedo();
+  $('trouble').hidden = st.kind === 'done' || ['redo-row', 'skip-row', 'leave-row'].every((id) => $(id).hidden);
   $('note').hidden = !state.note || noteSeen();
   $('note-text').textContent = state.note || '';
 
@@ -483,7 +498,7 @@ function renderStep() {
     return `${phase} round ${round}: ${v}`;
   });
   $('stops').replaceChildren(...stops.map((t) => el('li', { text: t })));
-  $('stops-box').hidden = !stops.length;
+  $('stops-box').hidden = !stops.length || st.kind === 'done';
 
   $('report').hidden = st.kind !== 'done';
   if (st.kind === 'done') loadReport();
@@ -499,7 +514,8 @@ function renderChanges(st) {
   if ($('suggestion').hidden) return;
   const changes = st.changes || [];
   const now = state.session.controls;
-  $('suggest-text').replaceChildren(...changes.map((c) => el('div', { text: c.text })));
+  $('step-find').textContent = st.find || '';
+  $('step-find').hidden = !st.find || !!st.where;
   $('suggest-why').textContent = [...new Set(changes.map((c) => c.why))].join(' ');
   $('close-menu').hidden = $('adj-fix-row').hidden = enter;
   if (pick) $('adj-fix-row').hidden = true;
@@ -509,6 +525,7 @@ function renderChanges(st) {
   if (box.dataset.for !== key) {
     box.dataset.for = key;
     $('adj-fix').checked = false;
+    ownValues = enter || (pick && !changes[0].choice);
     box.replaceChildren(...st.controls.map((c) => {
       const to = changes.find((x) => x.control === c);
       if (pick) return el('label', { class: 'change' }, `${c} now says`, el('input', { type: 'text', 'data-adjust': c, value: to.choice || '', placeholder: 'for example 2.4' }));
@@ -520,10 +537,25 @@ function renderChanges(st) {
   renderFix();
 }
 
+// ownValues: the fields are open, because the TV shows something else than the
+// app suggested, or because there is nothing to suggest.
+let ownValues = false;
 function renderFix() {
-  const enter = state.step.kind === 'enter';
-  $('adj-save').textContent = enter ? `This is what the ${device()} shows` : $('adj-fix').checked ? "Fix the app's numbers" : `The ${device()} now shows these values`;
+  const { kind, changes = [] } = state.step;
+  const one = changes.length === 1 ? changes[0] : null;
+  $('adj-own').hidden = !ownValues;
+  $('adj-other').hidden = ownValues;
+  $('adj-save').textContent = kind === 'enter' ? `This is what the ${device()} shows`
+    : $('adj-fix').checked ? "Fix the app's numbers"
+      : ownValues || !one ? `The ${device()} now shows these values`
+        : `The ${device()} now says ${one.choice || signed(one.to)}`;
 }
+$('adj-other').addEventListener('click', () => {
+  ownValues = true;
+  renderFix();
+  const first = document.querySelector('#adj-fields .change input');
+  if (first) { first.focus(); first.select(); }
+});
 $('adj-fix').addEventListener('change', () => {
   // Nothing was changed on the TV, so start from the numbers the app has.
   for (const inp of document.querySelectorAll('[data-adjust]')) {
@@ -533,6 +565,57 @@ $('adj-fix').addEventListener('change', () => {
   }
   renderFix();
 });
+
+// The step in a few words: what to do, and where it is in the whole.
+function headingOf(st, s) {
+  const changes = st.changes || [];
+  if (st.kind === 'adjust') {
+    const [c] = changes;
+    return changes.length > 1 ? `Change these ${changes.length} settings` : `${c.to > c.from ? 'Raise' : 'Lower'} ${c.control} to ${signed(c.to)}`;
+  }
+  if (st.kind === 'pick') return changes[0].choice ? `Set ${changes[0].control} to ${changes[0].choice}` : `Change ${changes[0].control}`;
+  const file = st.patch && /^(\d+) - /.exec(st.patch.file);
+  if (st.kind !== 'read' || s.setup.monitor || !file || st.phase.startsWith('prep:')) return st.title || '';
+  const last = (s.readings || []).at(-1);
+  const same = last && last.level === st.patch.level && (last.color || '') === (st.patch.color || '');
+  return same ? `Keep file ${Number(file[1])} playing` : `Play file ${Number(file[1])} on the TV`;
+}
+
+function stepStages(st, setup) {
+  const { names, at } = stagesOf(setup, st.phase);
+  const color = /^color:(\w+)$/.exec(st.phase);
+  const count = (st.progress || '').replace(/^\D*(?=\d)/, '');
+  const shown = st.title === headingOf(st, state.session);
+  return [names, at, [color ? color[1].toLowerCase() : shown || st.kind === 'done' ? '' : st.title, count].filter(Boolean).join(', ')];
+}
+
+let stepFor = '';
+function renderHeading(st, s) {
+  const done = st.kind === 'done' && reportFor === reportKey(s) && lastReport;
+  const title = headingOf(st, s);
+  $('step-title').textContent = done ? resultTitle(done) : title;
+  $('step-message').textContent = done ? resultText(done) : st.message || '';
+  $('step-file').textContent = st.patch && st.kind === 'read' && !s.setup.monitor ? st.patch.file : '';
+  const pic = done ? reportRamps(done) : stepPicture(st, s);
+  $('picture').hidden = !pic;
+  $('picture').replaceChildren(...(pic ? [pic] : []));
+  // Each step is a new screen, so it starts at the top.
+  const key = [s.id, st.phase, st.kind, title].join('|');
+  if (stepFor && stepFor !== key && !stage) window.scrollTo(0, 0);
+  if (stepFor !== key) $('trouble').open = false;
+  stepFor = key;
+}
+
+// resultTitle and resultText say how it went, from the report.
+function resultTitle(rep) {
+  if (!rep.after) return 'Calibration finished';
+  if (rep.after.avgDE >= rep.passDE) return rep.before && rep.after.avgDE < rep.before.avgDE ? 'Closer, but not there yet' : 'Measured again';
+  return 'Your grays are on target';
+}
+function resultText(rep) {
+  const went = (name, a, b) => b && (a ? `${name} went from ${fmt(a.avgDE)} to ${fmt(b.avgDE)}.` : `${name} are at ${fmt(b.avgDE)}.`);
+  return [went('Grays', rep.before, rep.after), went('Colors', rep.colorBefore, rep.colorAfter), `That is the average error, and under ${fmt(rep.passDE)} is good.`].filter(Boolean).join(' ');
+}
 
 function lastReading(s, st) {
   if (!s || !s.readings) return null;
@@ -546,7 +629,7 @@ function lastReading(s, st) {
 function renderEval(ev, pass) {
   const de = $('eval-de');
   de.textContent = fmt(ev.de);
-  de.className = deClass(ev.de, pass);
+  de.className = ev.de < pass ? 'good' : ''; // no alarm colors: it is being worked on
   const bars = $('bars');
   bars.replaceChildren();
   if (ev.targetX) {
@@ -719,12 +802,7 @@ $('end').addEventListener('click', async () => {
     const { controls, setup } = state.session;
     await api('POST', '/api/session/close');
     await refresh();
-    // After a reload, Setup may still be on the other kind.
-    $('setup-form').device.value = setup.monitor ? 'monitor' : 'tv';
-    updateSetupVisibility();
-    for (const inp of controlInputs()) {
-      if (controls[inp.dataset.control] !== undefined) inp.value = controls[inp.dataset.control];
-    }
+    fillAnswers({ ...setup, controls });
     const f = $('setup-form').elements;
     const gamma = /^\s*gamma\s*(\/[^:]*)?:/i;
     const [, now] = Object.entries(setup.settings || {}).find(([k]) => gamma.test(k + ':')) || [];
@@ -736,7 +814,7 @@ $('end').addEventListener('click', async () => {
       f.settings.value = lines.join('\n');
     }
     $('kept-values').hidden = false;
-    $('start-values').open = true;
+    goToPage(setupPages().includes('values') ? 'values' : 'ready');
   } catch (e) { showError(e); }
 });
 
@@ -762,13 +840,20 @@ function renderLog() {
 // ---------- Report ----------
 
 let reportFor = '';
+let lastReport = null;
+const reportKey = (s) => s.id + ':' + s.readings.map((r) => r.id).join() + JSON.stringify([s.start, s.end]);
 async function loadReport() {
   const s = state.session;
-  const key = s.id + ':' + s.readings.map((r) => r.id).join() + JSON.stringify([s.start, s.end]);
+  const key = reportKey(s);
   if (reportFor === key) return;
   reportFor = key;
+  lastReport = null;
   try {
-    renderReport(await api('GET', '/api/report'));
+    const rep = await api('GET', '/api/report');
+    if (reportFor !== key) return;
+    lastReport = rep;
+    renderReport(rep);
+    if (state.session && state.step.kind === 'done') renderHeading(state.step, state.session);
   } catch (e) { showError(e); }
 }
 
@@ -791,7 +876,7 @@ function renderReport(rep) {
       el('td', { text: a && a.targetY ? fmt(a.targetY, 2) : '–' }),
       el('td', { text: a && a.targetY ? (a.lumErrPct >= 0 ? '+' : '') + fmt(a.lumErrPct) + ' %' : '–' })));
   }
-  card.append(el('div', { style: 'overflow-x:auto' }, table));
+  card.append(numbersBox(table));
   const flagged = rep.rows.filter((r) => r.note);
   if (flagged.length) card.append(el('ul', { class: 'hint' }, ...flagged.map((r) => el('li', {}, el('b', { text: r.name }), ': ' + r.note))));
   for (const n of rep.advice || []) card.append(el('p', { text: n }));
@@ -826,10 +911,11 @@ function renderReport(rep) {
     list.append(el('li', {}, el('b', { text: c }), ' ' + COLOR_PARTS.filter((p) => `${c} ${p}` in end).map((p) => `${p} ${value(`${c} ${p}`)}`).join(' · ')));
   }
   changes.append(list, el('p', { class: 'hint', text: 'Write these down or take a photo of the ' + device() + '\'s menu. Each input and picture mode keeps its own settings.' }));
-  box.append(card);
+  box.append(changes, card); // the settings first: they are what to write down
   if (rep.colorRows) box.append(colorCard(rep));
-  box.append(changes);
 }
+
+const numbersBox = (...inside) => el('details', {}, el('summary', { text: 'Show the numbers' }), el('div', { class: 'scroll' }, ...inside));
 
 function summary(rep, before, after, noun) {
   const sum = el('div', { class: 'summary' });
@@ -859,21 +945,20 @@ function colorCard(rep) {
       el('td', { text: off(r.before) }),
       el('td', { text: off(r.after) })));
   }
-  card.append(el('div', { style: 'overflow-x:auto' }, table),
-    el('p', { class: 'hint', text: 'Off: hue / saturation / brightness against the target.' }));
+  card.append(numbersBox(table, el('p', { class: 'hint', text: 'Off: hue / saturation / brightness against the target.' })));
   return card;
 }
 
 // colorChart plots each color's CIE 1931 x, y: where it should be, where it
 // was, and where it is now.
-function colorChart(rows) {
+const colorChart = (rows) => fluid((width) => {
   const ns = 'http://www.w3.org/2000/svg';
-  const w = 640, h = 400, pad = 40, x0 = 0.1, x1 = 0.75, y0 = 0, y1 = 0.75;
+  const w = width, h = Math.round(Math.min(400, width * 0.85)), pad = 40, x0 = 0.1, x1 = 0.75, y0 = 0, y1 = 0.75;
   const X = (v) => pad + (v - x0) / (x1 - x0) * (w - pad * 2);
-  const Y = (v) => h - pad - (v - y0) / (y1 - y0) * (h - pad * 1.5);
+  const Y = (v) => h - pad - (v - y0) / (y1 - y0) * (h - pad * 2);
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
-  svg.setAttribute('width', '100%');
+  svg.setAttribute('width', w);
   svg.setAttribute('role', 'img');
   svg.setAttribute('aria-label', 'Chromaticity of each color before and after, against its target. The table below has the numbers.');
   const mk = (tag, attrs, text, parent = svg) => {
@@ -900,7 +985,7 @@ function colorChart(rows) {
     if (!t) continue;
     const g = mk('g', {});
     const parts = [];
-    const pts = [['before', r.before, '#868d98'], ['after', r.after, '#6aa8ff']].filter((p) => p[1]);
+    const pts = [['before', r.before, '#8d8d8d'], ['after', r.after, 'var(--accent)']].filter((p) => p[1]);
     if (pts.length === 2) mk('line', { x1: X(r.before.x), y1: Y(r.before.yc), x2: X(r.after.x), y2: Y(r.after.yc), stroke: 'var(--muted)', 'stroke-width': 1 }, '', g);
     mk('rect', { x: t[0] - 7, y: t[1] - 7, width: 14, height: 14, fill: 'none', stroke: 'var(--text)', 'stroke-width': 1.5 }, '', g);
     for (const [name, e, fill] of pts) {
@@ -911,40 +996,58 @@ function colorChart(rows) {
     mk('circle', { cx: t[0], cy: t[1], r: 22, fill: 'transparent' }, '', g);
     mk('title', {}, `${r.name}, target x ${fmt((r.after || r.before).targetX, 4)} y ${fmt((r.after || r.before).targetYc, 4)}\n${parts.join('\n')}`, g);
   }
-  // Legend, in the empty corner.
-  const lx = w - pad - 120;
-  [['rect', 'target'], ['#868d98', 'before'], ['#6aa8ff', 'after']].forEach(([k, label], i) => {
-    const ly = Y(y1) + 12 + i * 20;
+  // Legend, in a row above the chart.
+  [['rect', 'target'], ['#8d8d8d', 'before'], ['var(--accent)', 'after']].forEach(([k, label], i) => {
+    const lx = pad + 10 + i * 76, ly = 8;
     if (k === 'rect') mk('rect', { x: lx - 6, y: ly - 6, width: 12, height: 12, fill: 'none', stroke: 'var(--text)', 'stroke-width': 1.5 });
     else mk('circle', { cx: lx, cy: ly, r: 4.5, fill: k });
     mk('text', { x: lx + 14, y: ly + 4 }, label);
   });
   return svg;
+});
+
+// fluid draws a chart at the real width of its box, so that the text in it is
+// as large on a phone as on a laptop.
+function fluid(draw) {
+  const box = el('div', { class: 'plot chart' });
+  box.draw = () => {
+    if (!box.clientWidth) return;
+    box.drawnAt = box.clientWidth;
+    box.replaceChildren(draw(box.clientWidth));
+  };
+  plotSizes.observe(box); // also draws it once it is on the page
+  return box;
 }
 
-function chart(rep) {
+const chart = (rep) => fluid((width) => {
   const ns = 'http://www.w3.org/2000/svg';
-  const w = 640, h = 180, pad = 28;
+  const w = width, h = 180, pad = 28;
   const rows = rep.rows;
   const maxDE = Math.max(rep.passDE * 1.5, ...rows.flatMap((r) => [r.before ? r.before.de : 0, r.after ? r.after.de : 0]));
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('viewBox', `0 0 ${w} ${h + 24}`);
-  svg.setAttribute('width', '100%');
+  svg.setAttribute('width', w);
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', 'Error of each gray step before and after. The numbers are in the table below.');
   const mk = (tag, attrs) => { const e = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); svg.append(e); return e; };
   const y = (v) => h - (v / maxDE) * (h - pad) ;
   const bw = (w - pad * 2) / rows.length;
-  mk('line', { x1: pad, x2: w - pad, y1: y(rep.passDE), y2: y(rep.passDE), stroke: '#4cc38a', 'stroke-dasharray': '4 4' });
+  mk('line', { x1: pad, x2: w - pad, y1: y(rep.passDE), y2: y(rep.passDE), stroke: 'var(--muted)', 'stroke-dasharray': '4 4' });
   rows.forEach((r, i) => {
     const x = pad + i * bw;
-    if (r.before) mk('rect', { x: x + bw * 0.12, width: bw * 0.36, y: y(r.before.de), height: h - y(r.before.de), fill: '#5b616b' });
-    if (r.after) mk('rect', { x: x + bw * 0.52, width: bw * 0.36, y: y(r.after.de), height: h - y(r.after.de), fill: '#6aa8ff' });
+    if (r.before) mk('rect', { x: x + bw * 0.12, width: bw * 0.36, y: y(r.before.de), height: h - y(r.before.de), fill: 'var(--chart-before)' });
+    if (r.after) mk('rect', { x: x + bw * 0.52, width: bw * 0.36, y: y(r.after.de), height: h - y(r.after.de), fill: 'var(--accent)' });
     const t = mk('text', { x: x + bw / 2, y: h + 16, 'text-anchor': 'middle' });
-    t.textContent = r.level + '%';
+    if (bw > 34 || r.level % 20 === 0) t.textContent = r.level + '%';
   });
-  const lg = mk('text', { x: pad, y: 12 });
-  lg.textContent = `grey: before · blue: after · dashed: target ${fmt(rep.passDE)}`;
+  const key = (x, fill, text) => { mk('rect', { x, y: 3, width: 10, height: 10, fill }); mk('text', { x: x + 15, y: 12 }).textContent = text; };
+  key(pad, 'var(--chart-before)', 'before');
+  key(pad + 70, 'var(--accent)', 'after');
+  mk('line', { x1: pad + 128, x2: pad + 146, y1: 8, y2: 8, stroke: 'var(--muted)', 'stroke-dasharray': '4 4' });
+  mk('text', { x: pad + 152, y: 12 }).textContent = `target ${fmt(rep.passDE)}`;
   return svg;
-}
+});
 
 bindStage();
+bindSetup();
 refresh();

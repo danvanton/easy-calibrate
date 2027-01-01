@@ -8,9 +8,9 @@ let prepBusy = false;
 function renderPrep(st) {
   const p = st.prep;
   $('prep').hidden = !p || st.kind !== 'prep';
-  $('prep-nav').hidden = !p;
+  $('prep-nav').hidden = !p || !p.back;
+  $('leave-row').hidden = !p;
   if (!p) return;
-  $('prep-back').hidden = !p.back;
   $('prep-back').disabled = $('prep-leave').disabled = prepBusy || busy;
   if (st.kind !== 'prep') return;
 

@@ -42,10 +42,8 @@ var monitorTexts = []struct {
 	re *regexp.Regexp
 	to string
 }{
-	{regexp.MustCompile(`Play (“[^”]*”)(?: on the TV)?(?:, wait for it to settle)?, then press Read\.`), "The app shows $1 and reads it."},
-	{regexp.MustCompile(`Play “[^”]*”, then press Read, so that`), "The app reads it again, so that"},
-	{regexp.MustCompile(`Play “[^”]*” and press Read to check your change\.|Keep the same pattern playing and press Read to check your change\.`), "The app reads it again to check your change."},
-	{regexp.MustCompile(`Play “[^”]*”\. Keep`), "Keep"},
+	{regexp.MustCompile(`(?:Press Read when the file is playing|Wait for the picture to settle, then press Read)\.`), "The app shows the pattern and reads it."},
+	{regexp.MustCompile(`Keep the same pattern playing and press Read to check your change\.`), "The app reads it again to check your change."},
 	{regexp.MustCompile(`Make sure the TV is playing “[^”]*”, wait for it to settle, then press Read\.`), "Check that the meter is flat on the square. The app then reads it again."},
 	{regexp.MustCompile(` Then press Read, with the same pattern playing\.`), " The app keeps reading."},
 	{regexp.MustCompile(` From here the files go in order\.`), ""},
@@ -53,7 +51,7 @@ var monitorTexts = []struct {
 	{regexp.MustCompile(`Was the TV still playing “[^”]*”\?`), "Did the meter slip off the square, or was something covering it?"},
 	{regexp.MustCompile(`^Adjust Gain \(round \d+\)$`), "Adjust red, green and blue"},
 	{regexp.MustCompile(`^Set the best Gain values$`), "Set the best red, green and blue"},
-	{regexp.MustCompile(`Open the TV's white balance menu \(2-point\),`), "In the monitor's menu, set the color temperature to the choice that lets you change red, green and blue (often called User or Custom),"},
+	{regexp.MustCompile(`Open the TV's 2-point white balance menu\.`), "In the monitor's menu, set the color temperature to the choice that lets you change red, green and blue, often called User or Custom."},
 	{regexp.MustCompile(`Open the TV's color tuner \([^)]*\),`), "Open the monitor's color settings for single colors (often called 6-axis color),"},
 	{regexp.MustCompile(`lower the TV's Backlight now, not Brightness,`), "lower the monitor's Brightness now"},
 	{regexp.MustCompile(`TV's Backlight setting`), "monitor's Brightness setting"},
@@ -79,7 +77,7 @@ func reword(s *session.Session, st *Step) {
 	if !s.Setup.Monitor {
 		return
 	}
-	st.Title, st.Message = Words(s, st.Title), Words(s, st.Message)
+	st.Title, st.Message, st.Find = Words(s, st.Title), Words(s, st.Message), Words(s, st.Find)
 	for i := range st.Changes {
 		c := &st.Changes[i]
 		c.Text, c.Why = Words(s, c.Text), Words(s, c.Why)

@@ -27,7 +27,7 @@ func TestMonitorRange(t *testing.T) {
 func TestWords(t *testing.T) {
 	s := session.New(session.Setup{Monitor: true}, "")
 	for in, want := range map[string]string{
-		"Play “50% gray” on the TV, wait for it to settle, then press Read. White comes first.":                                                   "The app shows “50% gray” and reads it. White comes first.",
+		"Wait for the picture to settle, then press Read. White comes first.":                                                                     "The app shows the pattern and reads it. White comes first.",
 		"The 50% gray reading is almost black (0.01 nits). Is “50% gray” playing, and is the meter on the pattern? If not, fix that and redo it.": "The 50% gray reading is almost black (0.01 nits). Is the meter flat on the square in the middle of the screen? If not, fix that and redo it.",
 	} {
 		if got := Words(s, in); got != want {

@@ -147,7 +147,7 @@ func fineStep(s *session.Session, level float64) (Step, bool) {
 
 	if len(rs) == 0 || (len(adjs) > 0 && adjs[len(adjs)-1].ReadingAfter == 0) {
 		step.Kind = "read"
-		step.Message = fmt.Sprintf("Play “%s”, then press Read.", p.File)
+		step.Message = readFile
 		if len(rs) > 0 {
 			step.Message = "Keep the same pattern playing and press Read to check your change."
 		}
@@ -169,8 +169,7 @@ func fineStep(s *session.Session, level float64) (Step, bool) {
 		return Step{}, true
 	}
 	step.Kind, step.Changes, step.Eval, step.Pass = "adjust", changes, &ev, ev.DE < s.Setup.PassDE
-	step.Message = fmt.Sprintf("Open the TV's %d-point white balance menu, pick the %s%% step, make this change, then enter what the TV shows now. "+
-		"If the TV didn't start where the app says, move it by the same number of clicks. Error %.1f (fine-tuning aims for %.1f).",
-		s.FinePoints, fmtNum(level), ev.DE, goal)
+	step.Find = fmt.Sprintf("Open the TV's %d-point white balance menu, and pick the %s%% step.", s.FinePoints, fmtNum(level))
+	step.Message = fmt.Sprintf("Error %.1f. Fine-tuning aims for %.1f. If the TV didn't start where the app says, move it by the same number of clicks.", ev.DE, goal)
 	return step, false
 }

@@ -37,7 +37,7 @@ func TestMonitorSession(t *testing.T) {
 		st := state(t, h)
 		step := st.Step
 		phases[strings.SplitN(step.Phase, ":", 2)[0]] = true
-		texts := []string{step.Title, step.Message, st.Note}
+		texts := []string{step.Title, step.Message, step.Find, st.Note}
 		for _, c := range step.Changes {
 			texts = append(texts, c.Text, c.Why)
 			if c.Choice == "" && (c.To < -50 || c.To > 100) {

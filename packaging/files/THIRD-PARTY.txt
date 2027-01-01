@@ -22,7 +22,9 @@ EASY CALIBRATE ITSELF
 Copyright (C) 2026 danvanton. Free software under the GNU AGPL, version 3 or
 later (Easy-Calibrate-AGPLv3.txt), with no warranty. Its source is in the same
 file as above, and at https://github.com/danvanton/easy-calibrate
-It is written in Go and contains the Go runtime (Go.txt).
+It is written in Go and contains the Go runtime (Go.txt), and the font
+Atkinson Hyperlegible, by the Braille Institute, under the SIL Open Font License
+(Atkinson-Hyperlegible-OFL.txt).
 
 Datacolor's calibration data is not included. Easy Calibrate isn't affiliated
 with or endorsed by any TV or meter maker.

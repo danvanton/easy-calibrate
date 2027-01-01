@@ -103,7 +103,7 @@ func brightnessStep(s *session.Session) (Step, bool) {
 	if s.Stops[stopKey(s)] == "" {
 		if len(rs) == 0 || (len(adjs) > 0 && adjs[len(adjs)-1].ReadingAfter == 0) {
 			step.Kind = "read"
-			step.Message = fmt.Sprintf("The TV's Brightness setting decides how light the dark grays are. Play “%s”, then press Read.", p.File)
+			step.Message = "The TV's Brightness setting decides how light the dark grays are. " + readFile
 			if len(rs) > 0 {
 				step.Message = "Keep the same pattern playing and press Read to check your change."
 			}
@@ -191,7 +191,7 @@ func brightnessStep(s *session.Session) (Step, bool) {
 	step.Kind = "adjust"
 	step.Changes = []Suggestion{newSuggestion(session.Brightness, from, from+delta,
 		fmt.Sprintf("%s measures %s nits and should be %s, so the dark parts of the picture are %s than they should be.", p.Name, nits(last.XYZ.Y), nits(target), how))}
-	step.Message = "Change the TV's Brightness setting (not Backlight), then enter what the TV shows now."
+	step.Find = "It is the TV's Brightness setting, not Backlight."
 	return step, false
 }
 
@@ -301,7 +301,7 @@ func contrastStep(s *session.Session) (Step, bool) {
 			p, step.Progress = lo, "2 of 2"
 		}
 		step.Kind, step.Patch = "read", &p
-		step.Message = fmt.Sprintf("Two bright steps show whether the TV keeps the detail in bright parts. Play “%s”, then press Read.", p.File)
+		step.Message = "Two bright steps show whether the TV keeps the detail in bright parts. " + readFile
 		return step, false
 	}
 
@@ -321,7 +321,7 @@ func contrastStep(s *session.Session) (Step, bool) {
 	}
 	step.Kind, step.Patch = "adjust", &hi
 	step.Title = "Lower Contrast"
-	step.Message = "Change the TV's Contrast setting, then enter what the TV shows now."
+	step.Find = "It is the TV's Contrast setting."
 	step.Changes = []Suggestion{newSuggestion(session.Contrast, from, from-contrastClicks,
 		fmt.Sprintf("%s has almost as much %s as %s (%.0f%%), so detail in the brightest parts is lost.", lo.Name, []string{"red", "green", "blue"}[ch], hi.Name, share*100))}
 	return step, false
@@ -341,6 +341,6 @@ func peakStep(s *session.Session) (Step, bool) {
 	}
 	p := s.Patch(levels[n])
 	return Step{Kind: "read", Phase: PhasePeak, Cycle: s.Cycle, Patch: &p, Title: "Measure white again",
-		Message:  fmt.Sprintf("The picture settings have changed. Play “%s”, then press Read, so that the white balance is scored against the picture as it is now.", p.File),
+		Message:  "The picture settings have changed, so the white balance needs a new white to be scored against. " + readFile,
 		Progress: fmt.Sprintf("%d of %d", n+1, len(levels))}, false
 }

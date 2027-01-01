@@ -179,7 +179,7 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 			return Step{}, true
 		}
 		return Step{Kind: "read", Phase: phase, Cycle: 1, Patch: &p, Title: "Colors: measure the reference",
-			Message: fmt.Sprintf("The grayscale is done; now the colors. Play “%s”, then press Read. Colors are scored against this white.", p.File)}, false
+			Message: "The grayscale is done; now the colors. Press Read when the file is playing. Colors are scored against this white."}, false
 	}
 
 	step := Step{Phase: phase, Cycle: 1, Patch: &p, Title: "Adjust " + color, Controls: s.Setup.ColorControls(color)}
@@ -204,7 +204,7 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 	adjs := s.PhaseAdjustments(phase, 1)
 	if len(rs) == 0 || (len(adjs) > 0 && adjs[len(adjs)-1].ReadingAfter == 0) {
 		step.Kind = "read"
-		step.Message = fmt.Sprintf("Play “%s”, then press Read.", p.File)
+		step.Message = readFile
 		if len(rs) > 0 {
 			step.Message = "Keep the same pattern playing and press Read to check your change."
 		}
@@ -229,8 +229,8 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 		return step, false
 	}
 	step.Kind, step.Changes = "adjust", []Suggestion{sug}
-	step.Message = "Open the TV's color tuner (in its calibration or expert picture settings), pick " + color +
-		", make this change, then enter what the TV shows now. " + StatusLine(ev, s.Setup.PassDE) + wideNote(s, rs[0].Eval)
+	step.Find = "Open the TV's color tuner (in its calibration or expert picture settings), and pick " + color + "."
+	step.Message = StatusLine(ev, s.Setup.PassDE) + wideNote(s, rs[0].Eval)
 	return step, false
 }
 
