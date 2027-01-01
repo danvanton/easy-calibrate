@@ -55,7 +55,7 @@ Seen on one PC (GeForce RTX 5070 Ti): a profile with altered curves tinted the d
 
 ## Undo
 
-What to put back is written to `hdr/undo.json` in the sessions folder before anything changes. Setup has a **Take it off** button for as long as a correction is in use. The app only ever removes profiles whose name starts with “Easy Calibrate HDR”. By hand: Settings › System › Display › Color profile.
+What to put back is written to `hdr/undo.json` in the sessions folder before anything changes. Setup has a **Take it off** button for as long as a correction is in use. The app only ever removes profiles whose name starts with “Easy Calibrate”. The name also has the monitor, the brightest white in nits (the number to enter in games) and the date. By hand: Settings › System › Display › Color profile.
 
 ## Seen on a real monitor
 
@@ -63,7 +63,9 @@ First run on an AORUS FV43U in HDR 1000 with a Spyder5 (2026-12-31, before corre
 
 The same 50 % gray read 62 nits after a darker patch and 51 to 52 after a brighter one, with the same tint. So the grays are read from dark to bright, and a dark gray comes before the colors. The repeats are only compared, and the correction isn't worked out from them.
 
-The first correction on it (GeForce RTX 5070 Ti, matrix and curves both applied) took the gray error from 4.0 to 2.1, the color error from 8.6 to 1.9 and the brightness of the grays from 27 to 2 % off. 20 to 70 % gray came out neutral. 75 % and up kept their tint: the monitor goes from 625 to 788 nits between 75 and 80 % signal, most of it by 77 %, and the app had assumed an even rise. That is why the top is now searched. That search hasn't been tried on a real monitor yet.
+The first correction on it (GeForce RTX 5070 Ti, matrix and curves both applied) took the gray error from 4.0 to 2.1, the color error from 8.6 to 1.9 and the brightness of the grays from 27 to 2 % off. 20 to 70 % gray came out neutral. 75 % and up kept their tint: the monitor goes from 625 to 788 nits between 75 and 80 % signal, most of it by 77 %, and the app had assumed an even rise. That is why the top is now searched.
+
+With that search, the next run took the gray error from 4.4 to 1.0, with whites neutral up to 100 %. The brightest white went from 763 to 680 nits, because the rest of its light was bluish. The color error went from 8.5 to 2.5. It was 1.9 before; part of that is a change in how the colors are fitted, part is that the monitor itself measured differently (red by 10 %). Neither way of fitting predicts the corrected colors better: the monitor isn't quite three channels that add up, and gives about 20 % less extra light than that predicts when red is pushed up inside a strong red. Getting colors closer would take a second round that starts from the readings after correcting.
 
 ## Not known yet
 

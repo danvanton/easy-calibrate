@@ -85,6 +85,7 @@ type Runner struct {
 	m      meter.Meter
 	screen Screen
 	cancel context.CancelFunc
+	named  time.Time // the time in the newest profile name
 	busy   bool
 	done   chan struct{} // closed when the work in progress ends
 }
@@ -375,7 +376,7 @@ func (r *Runner) beginNeutral(ctx context.Context, key string) error {
 			return nil
 		}
 	}
-	p := &Profile{Description: "Easy Calibrate: no correction, while measuring", Min: d.Min, Peak: d.Peak, Full: math.Min(d.Full, d.Peak), Primaries: d.Primaries, Matrix: identity, SDR: r.sdr}
+	p := &Profile{Min: d.Min, Peak: d.Peak, Full: math.Min(d.Full, d.Peak), Primaries: d.Primaries, Matrix: identity, SDR: r.sdr}
 	if r.sdr { // Windows may not know these with HDR off
 		if !(p.Full >= 50 && p.Min < p.Full/10) {
 			p.Min, p.Peak, p.Full = 0.2, 250, 250
@@ -426,7 +427,9 @@ func (r *Runner) switchTo(key, name string) error {
 	return nil
 }
 
-func profileName(display string, sdr, neutral bool) string {
+// profileName is what Windows shows in its settings. peak is the brightest
+// white the profile allows, 0 for the one that is only used while measuring.
+func (r *Runner) profileName(display string, peak float64) string {
 	clean := strings.Map(func(c rune) rune {
 		if c < ' ' || c > '~' || strings.ContainsRune(`\/:*?"<>|.`, c) {
 			return '-'
@@ -436,16 +439,23 @@ func profileName(display string, sdr, neutral bool) string {
 	if len(clean) > 40 {
 		clean = clean[:40]
 	}
-	// Windows remembers profiles by name, so each one gets its own.
 	prefix := hdrPrefix
-	if sdr {
+	if r.sdr {
 		prefix = sdrPrefix
 	}
-	name := prefix + clean + " " + time.Now().Format("2006-01-02 150405.000")
-	if neutral {
-		name += " measuring"
+	what := "measuring"
+	if peak > 0 {
+		what = fmt.Sprintf("%.0f nits", peak)
 	}
-	return strings.ReplaceAll(name, ".", "-") + ".icm"
+	// Windows remembers profiles by name, so each one gets its own.
+	now := time.Now().Truncate(time.Second)
+	r.mu.Lock()
+	if !now.After(r.named) {
+		now = r.named.Add(time.Second)
+	}
+	r.named = now
+	r.mu.Unlock()
+	return prefix + clean + " " + what + " " + now.Format("2006-01-02 150405")
 }
 
 // install has Windows use a profile, and makes sure that it does: Windows
@@ -458,11 +468,17 @@ func (r *Runner) install(ctx context.Context, d Display, p *Profile, neutral boo
 	if math.Abs(p.Peak-d.Peak) < 2 && math.Abs(p.Full-d.Full) < 2 {
 		p.Full -= 3
 	}
+	peak := p.Peak
+	if neutral {
+		peak = 0
+	}
+	// Some places in Windows show the description, others the file's name.
+	p.Description = r.profileName(d.Name, peak)
+	name := p.Description + ".icm"
 	data, err := p.Encode(time.Now())
 	if err != nil {
 		return "", err
 	}
-	name := profileName(d.Name, r.sdr, neutral)
 
 	r.mu.Lock()
 	u, known := r.undos[d.Key]
@@ -683,11 +699,9 @@ func (r *Runner) use(ctx context.Context, c *Correction) error {
 	if err != nil {
 		return err
 	}
-	p := &Profile{Description: "Easy Calibrate HDR: " + d.Name + ", " + time.Now().Format("2006-01-02 15:04"),
-		Min: st.Display.Min, Peak: c.Peak, Full: c.Full, Primaries: st.Display.Primaries, Matrix: c.Matrix, Curves: c.Curves}
+	p := &Profile{Min: st.Display.Min, Peak: c.Peak, Full: c.Full, Primaries: st.Display.Primaries, Matrix: c.Matrix, Curves: c.Curves}
 	if r.sdr {
 		p.SDR, p.Gamma, p.Min, p.Primaries = true, c.Gamma, c.Min, c.Primaries
-		p.Description = strings.Replace(p.Description, "HDR", "SDR", 1)
 	}
 	if p.Min >= p.Full/10 { // nonsense from the monitor
 		p.Min = 0

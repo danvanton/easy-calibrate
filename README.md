@@ -6,7 +6,7 @@ Easy Calibrate makes the test patterns, reads your meter, and tells you which TV
 
 **Status: early. Tried on one real TV so far, a Hisense 55U8H with a Spyder5.** It covers grayscale (2-point white balance, with optional 10- or 20-point fine-tuning) and colors (the TV's color tuner) for SDR and HDR10, with patterns played from a USB stick in the TV's own media player and a Datacolor Spyder5 read through ArgyllCMS. The first TV it's built around is a Hisense 55U8H. See [milestone 1](docs/milestone-1.md) (grayscale) and [milestone 2](docs/milestone-2.md) (colors), and [milestone 3](docs/milestone-3.md) (brightness and contrast, and what the first real session changed). For the 55U8H it also says where each setting is in the menus; other TVs can be [added](docs/tv-profiles.md).
 
-It can also calibrate a [computer monitor](docs/monitors.md) with HDR off: the app shows the patterns on the monitor itself and reads them one after another, without a USB stick. With HDR on, or to leave the monitor's own controls alone, on Windows 11, it makes a [color profile](docs/monitors-hdr.md) that corrects the monitor, games included. Both are new and haven't been tried on a real monitor yet.
+It can also calibrate a [computer monitor](docs/monitors.md) with HDR off: the app shows the patterns on the monitor itself and reads them one after another, without a USB stick. With HDR on, or to leave the monitor's own controls alone, on Windows 11, it makes a [color profile](docs/monitors-hdr.md) that corrects the monitor, games included. Both are new. So far only the HDR correction has been tried on a real monitor.
 
 ## Try it
 

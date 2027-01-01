@@ -2,6 +2,7 @@ package hdr
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
@@ -69,6 +70,9 @@ func TestRun(t *testing.T) {
 		t.Errorf("in use: %s, made %s, %d profiles", s.current, st.Profile, len(s.profiles))
 	}
 	first := st.Profile
+	if !strings.Contains(first, fmt.Sprintf(" %.0f nits ", st.NewPeak)) {
+		t.Errorf("no peak of %v nits in %q", st.NewPeak, first)
+	}
 
 	// White by eye replaces the profile without measuring again.
 	must(t, r.TrimWhite([3]float64{0, 0, -5}))
