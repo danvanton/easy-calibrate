@@ -1,18 +1,19 @@
 # One video for a whole check, and the control finder
 
-Tested with simulated TVs and meters, and in the demo in Chromium. Not tried yet with a real TV. The simulated "Spyder" takes as long as a real Spyder5 did in two calibrations of an AORUS FV43U in HDR (2027-01-01, ArgyllCMS 3.5.0, one start of spotread per reading): 4.2 seconds from about 14 nits up, 10 at 2.3 nits, 18 at 1 nit, and 21 below that.
+Tested with simulated TVs and meters, and in the demo in Chromium. First tried on a real TV, a Hisense 55U8H with a Spyder5 (2027-01-01): the meter read, but the video wasn't found. The user had played the finder by mistake, and stopped the second try after less than two minutes, so it isn't known whether it works there. The simulated "Spyder" takes as long as a real Spyder5 did in two calibrations of an AORUS FV43U in HDR (2027-01-01, ArgyllCMS 3.5.0, one start of spotread per reading): 4.2 seconds from about 14 nits up, 10 at 2.3 nits, 18 at 1 nit, and 21 below that.
 
 With those times the normal videos suit a Spyder5: in the simulation it misses 1 or 2 patterns in every 40, or 1 in 20 with 5% gray steps, and the app asks for those one by one. With the videos for a slow meter it misses none, but they take nearly twice as long.
 
 ## The videos
 
-`easycal patterns` and Setup make two more files per format. They are in the same folder as the others and sort first.
+`easycal patterns` and Setup make two more files per format. They are in the same folder as the others. One sorts first and the other last.
 
 | File | What is in it | Length |
 |---|---|---|
-| `00 - HDR10 all patterns (18 patterns, 16 s each).mp4` | Every pattern of the before and after check | about 8 minutes (11 with 5% gray steps, 6 without colors) |
-| `00 - HDR10 control finder (19 patterns, 16 s each).mp4` | White, and the grays from 10% to 95% in steps of 5% | about 8 minutes |
+| `00 All patterns HDR10 (18 patterns, 16 s each).mp4` | Every pattern of the before and after check | about 8 minutes (11 with 5% gray steps, 6 without colors) |
+| `99 Control finder HDR10 (19 patterns, 16 s each).mp4` | White, and the grays from 10% to 95% in steps of 5% | about 8 minutes |
 
+- TVs cut long names off, so the number and what is in a file come first. Until test build 13, both videos started with "00 - HDR10", and on a Hisense 55U8H they looked the same. Files with the old names still work: the app says what they are called.
 - Each pattern is up for 16 seconds, and dark grays (20% and under) for 30, because meters are slowest in the dark. "Slow meter" in Setup, or `-hold 30`, makes it 30 and 56 seconds.
 - They start with 10 seconds of black, and the first four patterns come again at the end.
 - Dark and light patterns take turns, so that each change is a big one.
@@ -22,6 +23,8 @@ With those times the normal videos suit a Spyder5: in the simulation it misses 1
 The app can't see when the user presses play, and there are no sync marks. `internal/follow` keeps reading and looks for the starting times at which the readings so far fit the patterns. It usually knows after five patterns.
 
 - **A reading only counts if it fitted in one pattern's time,** for every starting time that is still possible. The simulated tests check that no reading of two mixed patterns gets through.
+- **If the readings fit another of the app's videos,** it says which one seems to be playing, and waits for the right one.
+- **While it looks,** the page shows the newest reading. If the video isn't found or is stopped, the readings are kept in `video/<date>-not-read.json` in the sessions folder.
 - **Patterns that were missed are asked for one by one,** from their own files.
 - **A meter that is too slow for the video is told so** after the first light patterns: two readings have to fit in a pattern's time.
 - A paused video, another video, or none gives an error and no readings. One case can get through with a meter as slow as the Spyder5: playing the video with 5% gray steps when the one with 10% steps is asked for. In 4 of 80 simulated tries the app took it for the right one, with some wrong readings. So check the file name.

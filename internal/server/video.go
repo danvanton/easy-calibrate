@@ -3,8 +3,10 @@ package server
 import (
 	"context"
 	"errors"
+	"log"
 	"math/rand"
 	"net/http"
+	"path/filepath"
 	"time"
 
 	"github.com/danvanton/easy-calibrate/internal/follow"
@@ -19,9 +21,12 @@ type videoRun struct {
 	Running bool   `json:"running"`
 	File    string `json:"file"`
 	follow.Status
-	Error   string `json:"error,omitempty"`
-	TooSlow bool   `json:"tooSlow,omitempty"` // the meter needs the slower video
-	cancel  context.CancelFunc
+	// Readings taken so far, and the newest, to show that the meter works.
+	Readings int     `json:"readings"`
+	Nits     float64 `json:"nits"`
+	Error    string  `json:"error,omitempty"`
+	TooSlow  bool    `json:"tooSlow,omitempty"` // the meter needs the slower video
+	cancel   context.CancelFunc
 }
 
 const (
@@ -109,11 +114,28 @@ func (s *Server) startVideoLocked() error {
 // followVideo reads the video and stores the result, unless the session has
 // moved on. It holds readMu, which startVideoLocked took.
 func (s *Server) followVideo(ctx context.Context, src follow.Source, v patterns.Video, run *videoRun, sess *session.Session, phase string) {
-	res, err := follow.Follow(ctx, src, v, func(st follow.Status) {
+	rec := &recorder{Source: src, seen: func(n int, nits float64) {
+		s.mu.Lock()
+		run.Readings, run.Nits = n, nits
+		s.mu.Unlock()
+	}}
+	res, err := follow.Follow(ctx, rec, v, func(st follow.Status) {
 		s.mu.Lock()
 		run.Status = st
 		s.mu.Unlock()
-	})
+	}, patterns.Videos(v.Format)...)
+	s.mu.Lock()
+	found := run.Found
+	s.mu.Unlock()
+	if err != nil {
+		dir := ""
+		if s.cfg.SessionDir != "" {
+			dir = filepath.Join(s.cfg.SessionDir, "video")
+		}
+		if e := rec.save(dir, sess.ID, v.File, err.Error(), found); e != nil {
+			log.Printf("keeping the readings of the video: %v", e)
+		}
+	}
 	s.readMu.Unlock()
 	run.cancel()
 	s.mu.Lock()

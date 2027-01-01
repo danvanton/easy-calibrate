@@ -635,7 +635,7 @@ function headingOf(st, s) {
   }
   if (st.kind === 'pick') return changes[0].choice ? `Set ${changes[0].control} to ${changes[0].choice}` : `Change ${changes[0].control}`;
   if (st.video) return 'Play the video on the TV';
-  const file = st.patch && /^(\d+) - /.exec(st.patch.file);
+  const file = st.patch && /^(\d+) /.exec(st.patch.file);
   if (st.kind !== 'read' || s.setup.monitor || !file || st.phase.startsWith('prep:')) return st.title || '';
   const last = (s.readings || []).at(-1);
   const same = last && last.level === st.patch.level && (last.color || '') === (st.patch.color || '');

@@ -54,8 +54,8 @@ func newColorPatch(f Format, index int, name string) Patch {
 	return Patch{
 		Index: index, Level: level, Code10: y, Cb10: cb, Cr10: cr, Color: name,
 		Name:   label,
-		File:   fmt.Sprintf("%02d - %s color %s.mp4", index, f.Label(), label),
-		Title:  fmt.Sprintf("Easy Calibrate %s %02d - color %s", f.Label(), index, label),
+		File:   fmt.Sprintf("%02d %s %s.mp4", index, label, f.Label()),
+		Title:  fmt.Sprintf("%02d %s %s, Easy Calibrate", index, label, f.Label()),
 		Format: f,
 		Signal: level / 100,
 		Rel:    decodeColor(f, y, cb, cr, level/100),
