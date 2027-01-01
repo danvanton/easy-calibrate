@@ -1,6 +1,8 @@
 package hdr
 
 import (
+	"context"
+	"errors"
 	"math"
 
 	"github.com/danvanton/easy-calibrate/internal/colorsci"
@@ -62,4 +64,37 @@ func (c *Correction) dimmed(then, now float64) *Correction {
 		}
 	}
 	return &out
+}
+
+// tellPeak has Windows use a neutral profile with the screen's real peak.
+//
+// The peak in a profile changes the picture on a laptop's own screen. With one
+// for 1280 nits, the Zenbook spread the light of bright whites out up to there,
+// and reached its full 525 nits at 78 % signal. With one for 401 it got there
+// before 70 %. A correction measured with the first and used with the second
+// left everything above 60 % as green as it was. So the screen is measured with
+// the same peak that the correction's profile will have.
+func (r *Runner) tellPeak(ctx context.Context, d Display) error {
+	full := Patch{Kind: Full, Name: "Full white", Level: 100, RGB: [3]int{maxCode, maxCode, maxCode}, Window: 1}
+	rs, err := r.read(ctx, []Patch{gray(100), full}, nil, func(*State, []Reading) {})
+	if err != nil {
+		return err
+	}
+	told := [2]float64{math.Round(rs[0].XYZ.Y), math.Round(math.Min(rs[1].XYZ.Y, rs[0].XYZ.Y))}
+	if !(told[1] > 20) {
+		return errors.New("the meter saw almost no light. Is it flat on the square?")
+	}
+	if err := r.endNeutral(d.Key); err != nil {
+		return err
+	}
+	now, err := r.display(d.Key)
+	if err != nil {
+		return err
+	}
+	now.dim = d.dim
+	if err := r.neutral(ctx, now, told); err != nil {
+		return err
+	}
+	r.update(func(st *State) { st.Told = told })
+	return nil
 }

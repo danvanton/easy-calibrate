@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 	"testing"
+	"time"
 )
 
 // Windows dims a laptop's own screen in HDR, before the profile.
@@ -13,7 +14,13 @@ func TestDimmedScreen(t *testing.T) {
 		for _, original := range []bool{true, false} {
 			t.Run(fmt.Sprintf("%.2f, a profile before: %v", dim, original), func(t *testing.T) {
 				s := NewSim()
-				s.Dim, s.NeedsReload = dim, true
+				s.Dim, s.NeedsReload, s.Spreads = dim, true, true
+				if p := s.loaded; p != nil { // far more than it can do
+					p.Peak, p.Full = 2500, 2500
+					b, err := p.Encode(time.Unix(0, 0))
+					must(t, err)
+					s.profiles[SimOriginal] = b
+				}
 				if !original {
 					delete(s.profiles, SimOriginal)
 					s.current = ""
@@ -26,7 +33,7 @@ func TestDimmedScreen(t *testing.T) {
 				if st.Phase != Done || st.Error != "" || st.AfterScore.GrayAvg > 1 || st.AfterScore.LightAvg > 3 || st.AfterScore.ColorAvg > 1.5 {
 					t.Fatalf("%s %q %+v", st.Phase, st.Error, st.AfterScore)
 				}
-				if d, _ := s.Displays(); math.Abs(d[0].Peak/st.AfterScore.Peak-1) > 0.03 || !strings.Contains(st.Profile, fmt.Sprintf(" %.0f nits ", d[0].Peak)) {
+				if d, _ := s.Displays(); math.Abs(d[0].Peak/st.Told[0]-1) > 0.01 || math.Abs(st.NewPeak/st.AfterScore.Peak-1) > 0.03 || !strings.Contains(st.Profile, fmt.Sprintf(" %.0f nits ", st.NewPeak)) {
 					t.Errorf("Windows tells games %.0f nits, measured %.0f, called %s", d[0].Peak, st.AfterScore.Peak, st.Profile)
 				}
 				must(t, r.UndoNow(simKey))
