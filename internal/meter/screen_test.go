@@ -48,6 +48,13 @@ const displayPro = ` -y n|l                i1D3: Non-Refresh display [Default,CB
     _a                 i1D3: My TV: quantum dot
 `
 
+// What a real Spyder5 gave on Windows without the maker's types, next to a
+// serial port.
+const spyder5Real = ` -y n|l                Spyder5: Generic Non-Refresh Display [Default,CB1]
+    r|c                Spyder5: Generic Refresh Display [CB2]
+    l|c                Other: l = LCD, c = CRT
+`
+
 func TestParseTypes(t *testing.T) {
 	for name, c := range map[string]struct {
 		list  string
@@ -57,6 +64,7 @@ func TestParseTypes(t *testing.T) {
 		other []string
 	}{
 		"Spyder5": {spyder5Plain, "Spyder5", 2, map[string]string{ScreenTube: "r"}, nil},
+		"a real Spyder5": {spyder5Real, "Spyder5", 2, map[string]string{ScreenTube: "r"}, nil},
 		"Spyder5 with the maker's types": {spyder5Full, "Spyder5", 7,
 			map[string]string{ScreenTube: "r", ScreenLED: "e", ScreenCCFL: "f"}, nil},
 		"Display Pro with the maker's types": {displayPro, "i1D3", 7,

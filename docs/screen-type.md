@@ -20,7 +20,7 @@ The app runs `spotread -?`, which lists what the meter that is plugged in can be
 | Plasma or tube | Generic Refresh Display | the same | Refresh display |
 | Quantum dot, OLED, QD-OLED | – | – | only if a file for it is added |
 
-The Spyder5's settings are from ArgyllCMS 3.5.0's source (`spyd2.c`), and the Display Pro's from its documentation. Neither list has been checked on a real meter yet.
+The Spyder5's settings are from ArgyllCMS 3.5.0's source (`spyd2.c`), and the Display Pro's from its documentation. The first column was checked with a real Spyder5 on Windows on January 1, 2027. The others haven't been checked on a real meter.
 
 ## Correction files
 
