@@ -80,7 +80,9 @@ With test build 11 and the "Laptop OLED" setting, SDR went from a gray error of 
 - It works out the dimming from the profile in use while measuring, and stops if that changes on the way.
 - The curves in a profile get the picture after the dimming, as far as we can tell, so they are made for that. If this is wrong, the check after the correction comes out worse and the correction is taken off.
 
-This has only been tried with a pretend screen so far.
+Measured with test build 12 at 100 % brightness: gray error 5.4 to 3.4, color error 7.7 to 1.6, brightness of grays 22 to 5 % off, white 526 to 525 nits. The grays came out right up to about 60 % signal, but everything above stayed as green as before.
+
+**The peak in the profile changes the picture on this screen.** With the old profile's 1280 nits, it spread bright whites out and reached its full 525 nits at 78 % signal. With the correction's 401 (481 before the dimming) it got there before 70 %, so the curves, measured with the first, no longer fit. We don't know whether the panel, the graphics driver or Windows does this. Now the app first reads the brightest white and a full white screen, tells Windows those in a neutral profile, measures with that, and keeps the same values in the correction's profile. Games are then told the screen's own peak (about 525), a little above the brightest neutral white (about 480), which is the number the app shows. This fix has only been tried with a pretend screen so far.
 
 Open questions:
 
