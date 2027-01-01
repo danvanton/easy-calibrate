@@ -58,6 +58,9 @@ type Sim struct {
 	// Dim makes it a laptop's own screen: Windows takes this share of the light
 	// (0.64) and says that the screen can do that much more. 0 for a monitor.
 	Dim float64
+	// Spreads: how soon it runs out of brightness depends on the peak in the
+	// profile, as on a Zenbook.
+	Spreads bool
 	// set is what the pretend monitor's own menu is set to: see Adjust.
 	set map[string]string
 	// OnShow is called for each patch shown.
@@ -322,6 +325,15 @@ func (s *Sim) XYZ() colorsci.XYZ {
 		// Runs out of brightness softly, as monitors do.
 		l[c] *= own[c]
 		top := s.Max[c] * most[c]
+		if s.Spreads {
+			over := 2.0
+			if s.loaded != nil {
+				over = math.Max(s.loaded.Peak/s.Dim/930, 1)
+			}
+			x := math.Min(l[c]/top, over)
+			l[c] = top * math.Min(x*(1+x/(over*over))/(1+x), 1)
+			continue
+		}
 		l[c] = top * math.Pow(1-math.Exp(-math.Pow(l[c]/top, 4)), 0.25)
 	}
 	if s.Jump > 0 {
