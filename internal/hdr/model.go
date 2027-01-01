@@ -25,6 +25,8 @@ type Options struct {
 	// Trim is a change to white by eye, in percent of red, green and blue, for
 	// when white measures right but still looks tinted.
 	Trim [3]float64 `json:"trim"`
+	// Gamma is the curve to aim for with HDR off: 2.2, 2.4 or srgb.
+	Gamma string `json:"gamma,omitempty"`
 }
 
 // MaxTrim is the largest change to white by eye, in percent.
@@ -39,6 +41,12 @@ type Correction struct {
 	// Limited: no neutral white was found near the monitor's peak, so the
 	// brightest white is clearly darker than it could be.
 	Limited bool
+
+	// Only with HDR off: the black level, and what the result looks like to
+	// programs that manage color themselves.
+	Min       float64
+	Primaries [4][2]float64
+	Gamma     string
 }
 
 const (
@@ -168,6 +176,19 @@ func Check(rs []Reading) error {
 	return nil
 }
 
+// trimOf is the change to white by eye as a factor for each channel. It only
+// ever takes light away, so white stays within reach.
+func trimOf(opt Options) (trim vec, err error) {
+	top := math.Max(opt.Trim[0], math.Max(opt.Trim[1], opt.Trim[2]))
+	for c, t := range opt.Trim {
+		if !(math.Abs(t) <= MaxTrim) {
+			return trim, fmt.Errorf("the change to white can be at most %d %%", MaxTrim)
+		}
+		trim[c] = (100 + t) / (100 + top)
+	}
+	return trim, nil
+}
+
 // Solve works out the correction. The monitor is taken to be three channels
 // that each have their own curve and add up:
 //
@@ -180,20 +201,14 @@ func Solve(rs []Reading, opt Options) (*Correction, error) {
 	if err := Check(rs); err != nil {
 		return nil, err
 	}
-	for _, t := range opt.Trim {
-		if !(math.Abs(t) <= MaxTrim) {
-			return nil, fmt.Errorf("the change to white can be at most %d %%", MaxTrim)
-		}
+	trim, err := trimOf(opt)
+	if err != nil {
+		return nil, err
 	}
 	gs := grays(rs)
 	panel, curves, err := model(rs, opt.Colors)
 	if err != nil {
 		return nil, err
-	}
-	var trim vec
-	top := math.Max(opt.Trim[0], math.Max(opt.Trim[1], opt.Trim[2]))
-	for c := range trim { // only ever takes light away, so white stays within reach
-		trim[c] = (100 + opt.Trim[c]) / (100 + top)
 	}
 	toWhite := to2020.scaleCols(trim).mul(to2020.inverse())
 	// The matrix leaves the brightness of white alone. That part goes into the
@@ -483,21 +498,35 @@ func Evaluate(rs []Reading) (Score, []Result) {
 	return s, out
 }
 
-// Doubts are reasons to trust the readings less. Nothing waits for them.
-func Doubts(rs []Reading) []string {
-	var out []string
-	lo, hi := math.Inf(1), 0.0
+// repeats is the range that the reference gray measured when it came back.
+func repeats(rs []Reading) (lo, hi float64) {
+	lo = math.Inf(1)
 	for _, r := range rs {
 		if r.Patch.Kind == Gray && r.Patch.Level == refLevel && r.Patch.Repeat {
 			lo, hi = math.Min(lo, r.XYZ.Y), math.Max(hi, r.XYZ.Y)
 		}
 	}
+	return lo, hi
+}
+
+// drift is a note if those differ.
+func drift(rs []Reading) []string {
+	var out []string
+	lo, hi := repeats(rs)
 	if hi > lo*1.03 {
 		out = append(out, fmt.Sprintf("The same gray measured between %.1f and %.1f nits during the run. Let the monitor warm up for 30 minutes, and check that the meter didn't move.", lo, hi))
 	}
-	if g, n := meanOf(rs, Gray, refLevel); n > 0 && hi > 0 {
-		if k := 100 * ((lo+hi)/2/g.Y - 1); math.Abs(k) > 6 {
-			out = append(out, fmt.Sprintf("The same gray measured %.0f nits after something darker and %.0f nits after something brighter. Local dimming can do that. The tint can still be corrected, but how bright grays are will keep varying with the picture.", g.Y, (lo+hi)/2))
+	return out
+}
+
+// Doubts are reasons to trust the readings less. Nothing waits for them.
+func Doubts(rs []Reading) []string {
+	out := drift(rs)
+	if lo, hi := repeats(rs); hi > 0 {
+		if g, n := meanOf(rs, Gray, refLevel); n > 0 {
+			if k := 100 * ((lo+hi)/2/g.Y - 1); math.Abs(k) > 6 {
+				out = append(out, fmt.Sprintf("The same gray measured %.0f nits after something darker and %.0f nits after something brighter. Local dimming can do that. The tint can still be corrected, but how bright grays are will keep varying with the picture.", g.Y, (lo+hi)/2))
+			}
 		}
 	}
 	if slices.ContainsFunc(grays(rs), func(g grayPoint) bool {

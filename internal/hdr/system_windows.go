@@ -11,13 +11,21 @@ import (
 	"unsafe"
 )
 
-// Supported says whether this computer can use an HDR color profile.
+// Supported says whether this computer can use these color profiles.
 const Supported = true
 
-type windows struct{}
+type windows struct{ sdr bool }
 
-// NewSystem is this computer's displays and color profiles.
-func NewSystem() System { return windows{} }
+// NewSystem is this computer's displays and color profiles, for HDR or SDR.
+func NewSystem(sdr bool) System { return windows{sdr} }
+
+// subtype is which of a display's two default profiles this is about.
+func (w windows) subtype() uintptr {
+	if w.sdr {
+		return subtypeSDR
+	}
+	return subtypeHDR
+}
 
 var (
 	mscms = syscall.NewLazyDLL("mscms.dll")
@@ -39,6 +47,7 @@ var (
 const (
 	scopeCurrentUser = 1 // needs no administrator rights
 	typeICC          = 0
+	subtypeSDR       = 7 // CPST_STANDARD_DISPLAY_COLOR_MODE
 	subtypeHDR       = 8 // CPST_EXTENDED_DISPLAY_COLOR_MODE
 )
 
@@ -89,9 +98,10 @@ type connected struct {
 	Display
 	path
 	device string // \\.\DISPLAY1
+	canHDR bool
 }
 
-func list() ([]connected, error) {
+func (w windows) list() ([]connected, error) {
 	paths, err := activePaths()
 	if err != nil {
 		return nil, fmt.Errorf("finding the monitors: %w", err)
@@ -144,14 +154,26 @@ func list() ([]connected, error) {
 				c.Primaries[i] = [2]float64{float64(xy[0]), float64(xy[1])}
 			}
 		}
-		c.Profile = c.defaultProfile()
+		// DISPLAYCONFIG_GET_ADVANCED_COLOR_INFO: on means HDR, or that Windows
+		// manages the colors in SDR.
+		color := struct {
+			infoHeader
+			flags, encoding, bits uint32
+		}{infoHeader: infoHeader{kind: 9, adapter: p.targetAdapter, id: p.target}}
+		color.size = uint32(unsafe.Sizeof(color))
+		if r, _, _ := procDisplayConfigGetInfo.Call(uintptr(unsafe.Pointer(&color))); r == 0 {
+			const supported, on = 1, 2
+			c.canHDR = color.flags&supported != 0
+			c.Auto = color.flags&on != 0 && !c.HDR
+		}
+		c.Profile = c.defaultProfile(w.subtype())
 		out = append(out, c)
 	}
 	return out, nil
 }
 
-func find(key string) (connected, error) {
-	all, err := list()
+func (w windows) find(key string) (connected, error) {
+	all, err := w.list()
 	if err != nil {
 		return connected{}, err
 	}
@@ -163,13 +185,13 @@ func find(key string) (connected, error) {
 	return connected{}, errors.New("the monitor is no longer connected")
 }
 
-// defaultProfile is the file name of the profile Windows uses in HDR.
-func (c connected) defaultProfile() string {
+// defaultProfile is the file name of the profile Windows uses.
+func (c connected) defaultProfile(subtype uintptr) string {
 	if procGetDisplayDefault.Find() != nil {
 		return ""
 	}
 	var name *[260]uint16
-	r, _, _ := procGetDisplayDefault.Call(scopeCurrentUser, c.sourceAdapter.arg(), uintptr(c.source), typeICC, subtypeHDR, uintptr(unsafe.Pointer(&name)))
+	r, _, _ := procGetDisplayDefault.Call(scopeCurrentUser, c.sourceAdapter.arg(), uintptr(c.source), typeICC, subtype, uintptr(unsafe.Pointer(&name)))
 	if check(r) != nil || name == nil {
 		return ""
 	}
@@ -181,8 +203,8 @@ func (c connected) defaultProfile() string {
 	return syscall.UTF16ToString(s)
 }
 
-func (windows) Displays() ([]Display, error) {
-	all, err := list()
+func (w windows) Displays() ([]Display, error) {
+	all, err := w.list()
 	out := make([]Display, len(all))
 	for i, c := range all {
 		out[i] = c.Display
@@ -190,12 +212,12 @@ func (windows) Displays() ([]Display, error) {
 	return out, err
 }
 
-func (windows) Open(key string) (Screen, error) {
-	c, err := find(key)
+func (w windows) Open(key string) (Screen, error) {
+	c, err := w.find(key)
 	if err != nil {
 		return nil, err
 	}
-	return openScreen(c.device)
+	return openScreen(c.device, w.sdr)
 }
 
 func profilePath(name string) (string, error) {
@@ -218,13 +240,13 @@ func (windows) ReadProfile(name string) ([]byte, error) {
 	return os.ReadFile(p)
 }
 
-func (windows) Install(key, name string, data []byte) error {
-	c, err := find(key)
+func (w windows) Install(key, name string, data []byte) error {
+	c, err := w.find(key)
 	if err != nil {
 		return err
 	}
 	if err := procAddDisplayAssociation.Find(); err != nil {
-		return errors.New("this version of Windows has no HDR color profiles. It takes Windows 11")
+		return errors.New("this version of Windows can't use these color profiles. It takes Windows 11")
 	}
 	// Windows copies the file to its own folder, under the same name.
 	dir, err := os.MkdirTemp("", "easy-calibrate")
@@ -239,7 +261,11 @@ func (windows) Install(key, name string, data []byte) error {
 	if r, _, err := procInstallColorProfile.Call(0, uintptr(unsafe.Pointer(wide(file)))); r == 0 {
 		return fmt.Errorf("adding the color profile to Windows: %w", err)
 	}
-	const makeDefault, forHDR = 1, 1
+	const makeDefault = 1
+	forHDR := uintptr(1)
+	if w.sdr {
+		forHDR = 0
+	}
 	r, _, _ := procAddDisplayAssociation.Call(scopeCurrentUser, uintptr(unsafe.Pointer(wide(name))), c.sourceAdapter.arg(), uintptr(c.source), makeDefault, forHDR)
 	if err := check(r); err != nil {
 		return fmt.Errorf("using the color profile: %w", err)
@@ -247,27 +273,31 @@ func (windows) Install(key, name string, data []byte) error {
 	return nil
 }
 
-func (windows) SetDefault(key, name string) error {
-	c, err := find(key)
+func (w windows) SetDefault(key, name string) error {
+	c, err := w.find(key)
 	if err != nil {
 		return err
 	}
-	r, _, _ := procSetDisplayDefault.Call(scopeCurrentUser, uintptr(unsafe.Pointer(wide(name))), typeICC, subtypeHDR, c.sourceAdapter.arg(), uintptr(c.source))
+	r, _, _ := procSetDisplayDefault.Call(scopeCurrentUser, uintptr(unsafe.Pointer(wide(name))), typeICC, w.subtype(), c.sourceAdapter.arg(), uintptr(c.source))
 	if err := check(r); err != nil {
 		return fmt.Errorf("switching to the color profile %s: %w", name, err)
 	}
 	return nil
 }
 
-func (windows) Remove(key, name string) error {
-	if !strings.HasPrefix(name, profilePrefix) {
+func (w windows) Remove(key, name string) error {
+	if !strings.HasPrefix(name, appPrefix) {
 		return errors.New("only Easy Calibrate's own color profiles are removed")
 	}
-	c, err := find(key)
+	c, err := w.find(key)
 	if err != nil {
 		return err
 	}
-	r, _, _ := procRemoveDisplayAssoc.Call(scopeCurrentUser, uintptr(unsafe.Pointer(wide(name))), c.sourceAdapter.arg(), uintptr(c.source), 1)
+	forHDR := uintptr(1)
+	if w.sdr {
+		forHDR = 0
+	}
+	r, _, _ := procRemoveDisplayAssoc.Call(scopeCurrentUser, uintptr(unsafe.Pointer(wide(name))), c.sourceAdapter.arg(), uintptr(c.source), forHDR)
 	err = check(r)
 	const deleteFile = 1
 	_, _, _ = procUninstallColorProfile.Call(0, uintptr(unsafe.Pointer(wide(name))), deleteFile)
@@ -277,8 +307,8 @@ func (windows) Remove(key, name string) error {
 	return nil
 }
 
-func (windows) Reload(key string) error {
-	c, err := find(key)
+func (w windows) Reload(key string) error {
+	c, err := w.find(key)
 	if err != nil {
 		return err
 	}
@@ -293,20 +323,35 @@ func (windows) Reload(key string) error {
 		}
 		return nil
 	}
-	if err := set(0); err != nil {
-		return fmt.Errorf("switching HDR off for a moment: %w", err)
+	is := func(hdr bool) bool {
+		for range 20 {
+			if d, e := w.find(key); e == nil && d.HDR == hdr {
+				return true
+			}
+			time.Sleep(500 * time.Millisecond)
+		}
+		return false
+	}
+	// The other mode and back.
+	before, after := uint32(0), uint32(1)
+	if w.sdr {
+		if !c.canHDR {
+			return errors.New("the monitor has no HDR to switch on for a moment")
+		}
+		before, after = 1, 0
+	}
+	if err := set(before); err != nil {
+		return fmt.Errorf("switching HDR for a moment: %w", err)
 	}
 	time.Sleep(3 * time.Second)
 	for range 5 {
-		if err = set(1); err == nil {
-			for range 20 {
-				if d, e := find(key); e == nil && d.HDR {
-					return nil
-				}
-				time.Sleep(500 * time.Millisecond)
-			}
+		if set(after) == nil && is(after == 1) {
+			return nil
 		}
 		time.Sleep(time.Second)
+	}
+	if w.sdr {
+		return errors.New("HDR didn't go off again. Turn it off with Windows key + Alt + B")
 	}
 	return errors.New("HDR didn't come back on. Turn it on with Windows key + Alt + B")
 }

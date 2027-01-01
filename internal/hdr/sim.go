@@ -22,6 +22,10 @@ type Sim struct {
 	loaded   *Profile // what the graphics card applies
 	shown    Patch
 	rng      *rand.Rand
+	sdr      bool
+
+	// Plain22: the graphics card works with gamma 2.2 instead of sRGB.
+	Plain22 bool
 
 	// Panel turns the monitor's linear red, green and blue into XYZ.
 	Panel mat
@@ -78,6 +82,23 @@ func NewSim() *Sim {
 	return s
 }
 
+// NewSDRSim is the same with HDR off: a wide gamut monitor whose white is too
+// blue, without a color profile.
+func NewSDRSim() *Sim {
+	s := NewSim()
+	s.sdr, s.current, s.loaded, s.profiles = true, "", nil, map[string][]byte{}
+	s.Gamma, s.Max, s.Black = [3]float64{2.35, 2.25, 2.1}, vec{285, 290, 330}, 0.25
+	for c := range 3 { // about P3
+		var rgb [3]float64
+		rgb[c] = 1
+		v := fromXYZ(colorsci.RGBToXYZ(rgb, colorsci.P3D65))
+		for r := range 3 {
+			s.Panel[r][c] = v[r]
+		}
+	}
+	return s
+}
+
 // load is Windows reading the default profile. It ignores a bad one.
 func (s *Sim) load() {
 	s.loaded = nil
@@ -93,6 +114,10 @@ func (s *Sim) Displays() ([]Display, error) {
 	defer s.mu.Unlock()
 	d := Display{Key: simKey, Name: "AORUS FV43U (demo)", HDR: true, Bits: 10, Min: 0.0516, Peak: 1037.5, Full: 800, Profile: s.current,
 		Primaries: [4][2]float64{{0.6943, 0.3008}, {0.2197, 0.7129}, {0.1504, 0.0684}, {0.3135, 0.3291}}}
+	d.HDR = !s.sdr
+	if s.sdr {
+		d.Min, d.Peak, d.Full = 0.5, 270, 270
+	}
 	if p := s.loaded; p != nil {
 		d.Min, d.Peak, d.Full, d.Primaries = p.Min, p.Peak, p.Full, p.Primaries
 	}
@@ -154,6 +179,23 @@ func (s *Sim) XYZ() colorsci.XYZ {
 	for c := range v {
 		v[c] = float64(s.shown.RGB[c]) / maxCode
 	}
+	// How this mode turns signals into light and back, and what its red, green
+	// and blue are.
+	space, light, signal := to2020, colorsci.PQToNits, colorsci.NitsToPQ
+	if s.sdr {
+		space = fromSRGB
+		light = func(v float64) float64 { return decode(GammaSRGB, v) }
+		signal = func(l float64) float64 {
+			if l <= 0.04045/12.92 {
+				return l * 12.92
+			}
+			return 1.055*math.Pow(l, 1/2.4) - 0.055
+		}
+		if s.Plain22 {
+			light = func(v float64) float64 { return decode(Gamma22, v) }
+			signal = func(l float64) float64 { return math.Pow(l, 1/2.2) }
+		}
+	}
 	if p := s.loaded; p != nil {
 		m := mat(p.Matrix)
 		if s.Transposed {
@@ -165,11 +207,11 @@ func (s *Sim) XYZ() colorsci.XYZ {
 		}
 		var lin vec
 		for c := range v {
-			lin[c] = colorsci.PQToNits(v[c])
+			lin[c] = light(v[c])
 		}
-		lin = to2020.inverse().apply(m.apply(to2020.apply(lin)))
+		lin = space.inverse().apply(m.apply(space.apply(lin)))
 		for c := range v {
-			v[c] = math.Min(colorsci.NitsToPQ(math.Max(lin[c], 0)), 1)
+			v[c] = math.Min(signal(math.Max(lin[c], 0)), 1)
 			if n := len(p.Curves[c]); n > 1 {
 				at := v[c] * float64(n-1)
 				i := min(int(at), n-2)
@@ -180,6 +222,10 @@ func (s *Sim) XYZ() colorsci.XYZ {
 	}
 	var l vec
 	for c := range v {
+		if s.sdr {
+			l[c] = s.Max[c] * math.Pow(v[c], s.Gamma[c])
+			continue
+		}
 		l[c] = 100 * math.Pow(colorsci.PQToNits(v[c])/100, s.Gamma[c])
 		// Runs out of brightness softly, as monitors do.
 		l[c] = s.Max[c] * math.Pow(1-math.Exp(-math.Pow(l[c]/s.Max[c], 4)), 0.25)

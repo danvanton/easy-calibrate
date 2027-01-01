@@ -4,18 +4,68 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"path/filepath"
 
 	"github.com/danvanton/easy-calibrate/internal/hdr"
 	"github.com/danvanton/easy-calibrate/internal/meter"
 	"github.com/danvanton/easy-calibrate/internal/session"
 )
 
-// hdrState is the HDR monitor calibration, as part of the page's state.
+// profiling is correcting a monitor with a Windows color profile, in HDR or
+// with HDR off (sdr), on this computer or as a demo.
+type profiling struct {
+	demo, sdr bool
+	sys       hdr.System
+	sim       *hdr.Sim // for the demo
+	run       *hdr.Runner
+}
+
+func newProfiling(cfg Config) []*profiling {
+	var out []*profiling
+	for _, sdr := range []bool{false, true} {
+		sys, sim, dir := hdr.NewSystem(sdr), hdr.NewSim(), "hdr"
+		if sdr {
+			sim, dir = hdr.NewSDRSim(), "sdr"
+		}
+		real := &profiling{sdr: sdr, sys: sys, run: hdr.NewRunner(sys, sdr, filepath.Join(cfg.SessionDir, dir))}
+		real.run.Recover()
+		demo := &profiling{demo: true, sdr: sdr, sys: sim, sim: sim, run: hdr.NewRunner(sim, sdr, "")}
+		demo.run.Settle = cfg.SimDelay / 4
+		out = append(out, real, demo)
+	}
+	return out
+}
+
+func (s *Server) profilingFor(demo, sdr bool) *profiling {
+	for _, p := range s.profiling {
+		if p.demo == demo && p.sdr == sdr {
+			return p
+		}
+	}
+	return nil // there is one for each
+}
+
+// profilingNow is the one that is going on, or nil.
+func (s *Server) profilingNow() *profiling {
+	for _, p := range s.profiling {
+		if p.run.State().Phase != hdr.Idle {
+			return p
+		}
+	}
+	return nil
+}
+
+// hdrState is that calibration, as part of the page's state.
 type hdrState struct {
-	Supported bool            `json:"supported"`
-	Demo      bool            `json:"demo"`
-	Run       *hdr.State      `json:"run,omitempty"` // nil when none is going on
-	Installed []hdr.Installed `json:"installed"`
+	Supported bool        `json:"supported"`
+	Demo      bool        `json:"demo"`
+	Run       *hdr.State  `json:"run,omitempty"` // nil when none is going on
+	Installed []installed `json:"installed"`
+}
+
+type installed struct {
+	hdr.Installed
+	SDR bool `json:"sdr"`
 }
 
 // oneReading takes turns with everything else that reads the meter.
@@ -30,21 +80,17 @@ func (m oneReading) Read(ctx context.Context) (meter.Reading, error) {
 	return m.Meter.Read(ctx)
 }
 
-// hdrRunner is the one for the demo, or for this computer's own monitors.
-func (s *Server) hdrRunner(demo bool) *hdr.Runner {
-	if demo {
-		return s.hdrDemo
-	}
-	return s.hdrReal
-}
-
 func (s *Server) hdrView() *hdrState {
-	out := &hdrState{Supported: hdr.Supported, Installed: s.hdrReal.Installed()}
-	for _, demo := range []bool{true, false} {
-		if st := s.hdrRunner(demo).State(); st.Phase != hdr.Idle {
+	out := &hdrState{Supported: hdr.Supported, Installed: []installed{}}
+	for _, p := range s.profiling {
+		if !p.demo {
+			for _, i := range p.run.Installed() {
+				out.Installed = append(out.Installed, installed{i, p.sdr})
+			}
+		}
+		if st := p.run.State(); st.Phase != hdr.Idle && out.Run == nil {
 			st.Before, st.After = nil, nil // the page uses the results, which are smaller
-			out.Run, out.Demo = &st, demo
-			break
+			out.Run, out.Demo = &st, p.demo
 		}
 	}
 	return out
@@ -55,11 +101,8 @@ func (s *Server) handleHDRDisplays(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusForbidden, errHDRLocal)
 		return
 	}
-	var sys hdr.System = s.hdrSystem
-	if r.URL.Query().Get("demo") != "" {
-		sys = s.hdrSim
-	}
-	ds, err := sys.Displays()
+	q := r.URL.Query()
+	ds, err := s.profilingFor(q.Get("demo") != "", q.Get("sdr") != "").sys.Displays()
 	if err != nil {
 		fail(w, http.StatusConflict, err)
 		return
@@ -77,6 +120,7 @@ func (s *Server) handleHDR(w http.ResponseWriter, r *http.Request) {
 	}
 	var req struct {
 		Demo    bool        `json:"demo"`
+		SDR     bool        `json:"sdr"`
 		Display string      `json:"display"`
 		Meter   meterReq    `json:"meter"`
 		Options hdr.Options `json:"options"`
@@ -85,11 +129,12 @@ func (s *Server) handleHDR(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
-	run := s.hdrRunner(req.Demo)
+	p := s.profilingFor(req.Demo, req.SDR)
+	run := p.run
 	var err error
 	switch r.PathValue("step") {
 	case "begin":
-		err = s.beginHDR(r, run, req.Display, req.Demo, req.Meter)
+		err = s.beginHDR(r, p, req.Display, req.Options.Gamma, req.Meter)
 	case "measure":
 		err = run.Measure()
 	case "apply":
@@ -113,12 +158,12 @@ func (s *Server) handleHDR(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
-func (s *Server) beginHDR(r *http.Request, run *hdr.Runner, display string, demo bool, mr meterReq) error {
-	if s.hdrRunner(!demo).State().Phase != hdr.Idle {
+func (s *Server) beginHDR(r *http.Request, p *profiling, display, gamma string, mr meterReq) error {
+	if now := s.profilingNow(); now != nil && now != p {
 		return errors.New("another calibration is open. Close it first")
 	}
-	var m meter.Meter = hdr.SimMeter{Sim: s.hdrSim, Delay: s.cfg.SimDelay / 4}
-	if !demo {
+	var m meter.Meter = hdr.SimMeter{Sim: p.sim, Delay: s.cfg.SimDelay / 4}
+	if !p.demo {
 		if mr.Kind == "sim" {
 			return errors.New("the demo doesn't work with a real monitor")
 		}
@@ -133,7 +178,7 @@ func (s *Server) beginHDR(r *http.Request, run *hdr.Runner, display string, demo
 		return errors.New("end the other calibration first")
 	}
 	s.mu.Unlock()
-	if err := run.Begin(display, oneReading{m, s}); err != nil {
+	if err := p.run.Begin(display, gamma, oneReading{m, s}); err != nil {
 		_ = m.Close()
 		return err
 	}

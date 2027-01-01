@@ -52,7 +52,7 @@ func TestPatternPixels(t *testing.T) {
 	}
 	defer win.close()
 	pumpMessages()
-	for _, p := range Plan() {
+	for _, p := range append(Plan(), sdrPlan()...) {
 		fills := layout(w, h, p, 0.5)
 		if err := win.paint.show(fills); err != nil {
 			t.Fatal(err)
@@ -78,7 +78,7 @@ func TestPatternPixels(t *testing.T) {
 }
 
 func TestDisplays(t *testing.T) {
-	ds, err := NewSystem().Displays()
+	ds, err := NewSystem(false).Displays()
 	if err != nil {
 		t.Skip("no displays here:", err)
 	}
@@ -90,7 +90,7 @@ func TestDisplays(t *testing.T) {
 		if d.HDR {
 			continue
 		}
-		s, err := NewSystem().Open(d.Key)
+		s, err := NewSystem(false).Open(d.Key)
 		if err != nil {
 			t.Fatal(err)
 		}

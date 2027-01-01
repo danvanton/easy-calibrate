@@ -6,7 +6,7 @@
 // The app shows HDR10 patterns in a window of its own, because what a browser
 // shows in HDR depends on the browser. It measures them, works out the
 // correction (model.go), writes the profile (profile.go), has Windows load it
-// and measures again (run.go).
+// and measures again (run.go). With HDR off it does the same for SDR (sdr.go).
 package hdr
 
 import (
@@ -21,6 +21,7 @@ type Display struct {
 	Key  string `json:"key"`  // stays the same between restarts
 	Name string `json:"name"` // "AORUS FV43U"
 	HDR  bool   `json:"hdr"`  // HDR is on
+	Auto bool   `json:"auto"` // Windows manages the colors of SDR apps on it
 	Bits int    `json:"bits"` // per color, as sent to the monitor
 
 	// What Windows tells games the monitor can do. It comes from the active
@@ -31,7 +32,7 @@ type Display struct {
 	// Chromaticities of red, green, blue and white.
 	Primaries [4][2]float64 `json:"primaries"`
 
-	Profile string `json:"profile"` // file name of the default HDR profile, "" for none
+	Profile string `json:"profile"` // file name of the default profile for HDR (or SDR), "" for none
 }
 
 // System is what the calibration needs from the operating system. Windows is
@@ -48,7 +49,8 @@ type System interface {
 	SetDefault(key, name string) error
 	// Remove takes a profile off the display and deletes its installed copy.
 	Remove(key, name string) error
-	// Reload switches HDR off and on, which makes Windows read the profile again.
+	// Reload switches HDR off and on, or on and off, which makes Windows read
+	// the profile again.
 	Reload(key string) error
 }
 
@@ -69,7 +71,7 @@ type Screen interface {
 var ErrStopped = errors.New("stopped")
 
 // ErrUnsupported is returned by everything on systems other than Windows.
-var ErrUnsupported = errors.New("calibrating a monitor in HDR needs Windows 11, because the correction is a Windows color profile")
+var ErrUnsupported = errors.New("this needs Windows 11, because the correction is a Windows color profile")
 
 // Patch is one HDR10 pattern.
 type Patch struct {

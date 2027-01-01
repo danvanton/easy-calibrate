@@ -1,4 +1,4 @@
-# Computer monitors in HDR
+# Computer monitors: correcting with a Windows color profile
 
 With HDR on, most monitors lock their color controls. So the app doesn't guide the monitor's menu here. It makes a **Windows HDR color profile**, which the graphics card applies to everything on the screen. On one PC (Windows 11, GeForce RTX 5070 Ti) such a profile was seen to reach the desktop and an HDR game, Avatar: Frontiers of Pandora, in borderless and fullscreen.
 
@@ -31,6 +31,19 @@ The monitor is taken to be three channels, each with its own curve, that add up 
 Readings that can't be right, such as a brighter gray measuring darker, stop the calibration with a reason. Drift, and bright colors that don't add up to white, give a note. Grays under 10 nits may be much too dark, because local dimming does that. Refused readings are kept in `hdr/<date>-refused.json` in the sessions folder.
 
 Scores are the same as for TVs: tint of the grays in delta E 2000 relative to the measured peak, and the whole error of the colors relative to white at their level.
+
+## With HDR off
+
+Setup has the same thing for SDR, for people who want to leave the monitor's own controls alone (`sdr.go`). [monitors.md](monitors.md) is about the other way, which changes them. The steps, the undo and the profile format are the same. What differs:
+
+- **Patterns:** plain sRGB signals in the same window: 21 grays, the six full colors and a few mixed ones.
+- **Target:** gamma 2.2 (or 2.4, or the sRGB curve), D65 white, and sRGB colors unless that is turned off. Everything is relative to the brightest white that stays neutral, so some brightness is lost.
+- **Matrix and curves:** in SDR, Windows decodes the signal, applies the matrix, encodes it again and then applies the curves. Sources differ on whether it uses the sRGB curve or gamma 2.2 for that ([Microsoft](https://learn.microsoft.com/windows/win32/wcs/display-calibration-mhc), [dantmnf](https://github.com/dantmnf/MHC2/blob/master/pipeline.md)). So the matrix leaves grays alone and the curves do all of the white balance: grays then come out right either way.
+- **Programs that manage color themselves**, such as browsers and photo editors, read the profile. It describes the corrected monitor: sRGB, or the panel's own colors if those were kept.
+- **"Automatically manage color for apps" must be off.** Windows then uses profiles in another way.
+- **Loading:** if the profile doesn't show up by itself, the app switches HDR on and off for a moment. On a monitor without HDR it can't, and asks for a restart.
+
+Seen on one PC (GeForce RTX 5070 Ti): a profile with altered curves tinted the desktop, Avatar: Frontiers of Pandora and Bastion with HDR off. **The correction itself has only been tried on a simulated monitor.** Not known: whether the matrix works in SDR, and whether it reaches the mouse pointer, which [others report](https://github.com/dantmnf/MHC2) it may not. On an 8-bit connection, smooth gradients may show faint steps.
 
 ## The profile
 

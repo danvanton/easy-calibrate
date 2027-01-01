@@ -167,7 +167,7 @@ func physicalPixels() {
 
 // openScreen starts the pattern window's thread for a screen, by its Windows
 // name (such as \\.\DISPLAY1).
-func openScreen(device string) (Screen, error) {
+func openScreen(device string, sdr bool) (Screen, error) {
 	s := &screen{do: make(chan func()), quit: make(chan struct{}), gone: make(chan struct{})}
 	go func() {
 		runtime.LockOSThread() // never unlocked: the thread ends with the goroutine
@@ -186,7 +186,7 @@ func openScreen(device string) (Screen, error) {
 			}
 		}
 	}()
-	p := &pattern{s: s, device: device}
+	p := &pattern{s: s, device: device, sdr: sdr}
 	return p, nil
 }
 
@@ -204,6 +204,7 @@ func (s *screen) run(f func() error) error {
 type pattern struct {
 	s      *screen
 	device string
+	sdr    bool
 	win    *window
 	full   bool
 }
@@ -218,8 +219,8 @@ func (p *pattern) open(full bool) error {
 		if syscall.UTF16ToString(d.device[:]) != p.device {
 			return true
 		}
-		if d.colorSpace != colorSpaceHDR10 {
-			err = errors.New("HDR is off for this monitor. Turn it on with Windows key + Alt + B")
+		if hdr := d.colorSpace == colorSpaceHDR10; hdr == p.sdr {
+			err = errors.New("HDR was switched on or off meanwhile. Switch it back with Windows key + Alt + B")
 			return false
 		}
 		area := d.area
@@ -232,7 +233,11 @@ func (p *pattern) open(full bool) error {
 		if p.win, err = openWindow(factory, adapter, area); err != nil {
 			return false
 		}
-		if err = p.win.paint.hdr10(); err != nil {
+		// In SDR the colors are plain sRGB signals, which is the default.
+		if !p.sdr {
+			err = p.win.paint.hdr10()
+		}
+		if err != nil {
 			p.win.close()
 			p.win = nil
 			return false

@@ -21,18 +21,24 @@ func hdrWait(t *testing.T, h http.Handler, want hdr.Phase) *hdr.State {
 	return nil
 }
 
-func TestHDRMonitor(t *testing.T) {
+func TestHDRMonitor(t *testing.T) { testProfiling(t, false) }
+func TestSDRMonitor(t *testing.T) { testProfiling(t, true) }
+
+func testProfiling(t *testing.T, sdr bool) {
 	h := New(Config{SessionDir: t.TempDir(), SimDelay: time.Nanosecond}, fstest.MapFS{}).Handler()
 	step := func(name string, body map[string]any, code int) {
 		t.Helper()
-		body["demo"] = true
+		body["demo"], body["sdr"] = true, sdr
 		if w := post(t, h, "/api/hdr/"+name, body); w.Code != code {
 			t.Fatalf("%s: %d %s", name, w.Code, w.Body)
 		}
 	}
 	step("measure", map[string]any{}, 409) // nothing begun
 	step("begin", map[string]any{"display": "nope"}, 409)
-	step("begin", map[string]any{"display": "demo"}, 200)
+	step("begin", map[string]any{"display": "demo", "options": map[string]any{"gamma": "2.2"}}, 200)
+	if w := post(t, h, "/api/hdr/begin", map[string]any{"demo": true, "sdr": !sdr, "display": "demo", "options": map[string]any{"gamma": "2.2"}}); w.Code != 409 {
+		t.Errorf("two at once: %d", w.Code)
+	}
 	hdrWait(t, h, hdr.Placing)
 	step("measure", map[string]any{}, 200)
 	st := hdrWait(t, h, hdr.Review)

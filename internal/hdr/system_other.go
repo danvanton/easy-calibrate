@@ -4,10 +4,10 @@ package hdr
 
 type unsupported struct{}
 
-// NewSystem is this computer's displays and color profiles.
-func NewSystem() System { return unsupported{} }
+// NewSystem is this computer's displays and color profiles, for HDR or SDR.
+func NewSystem(bool) System { return unsupported{} }
 
-// Supported says whether this computer can use an HDR color profile.
+// Supported says whether this computer can use these color profiles.
 const Supported = false
 
 func (unsupported) Displays() ([]Display, error)         { return nil, ErrUnsupported }

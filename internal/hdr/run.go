@@ -35,6 +35,7 @@ const (
 type State struct {
 	Phase    Phase     `json:"phase"`
 	ID       string    `json:"id"`
+	SDR      bool      `json:"sdr,omitempty"` // with HDR off
 	Display  Display   `json:"display"`
 	Meter    string    `json:"meter"`
 	Progress int       `json:"progress"` // patches read
@@ -69,6 +70,7 @@ type undo struct {
 // Runner does one calibration at a time.
 type Runner struct {
 	sys System
+	sdr bool   // calibrates with HDR off
 	dir string // where runs and undo.json are kept, "" to keep nothing
 
 	// Settle is the wait after a patch appears, longer for dark ones.
@@ -87,9 +89,10 @@ type Runner struct {
 	done   chan struct{} // closed when the work in progress ends
 }
 
-// NewRunner makes one that keeps its files in dir.
-func NewRunner(sys System, dir string) *Runner {
-	r := &Runner{sys: sys, dir: dir, Settle: 1200 * time.Millisecond, LoadWait: 3 * time.Second, undos: map[string]undo{}}
+// NewRunner makes one that keeps its files in dir. The System must be for the
+// same mode, HDR or SDR.
+func NewRunner(sys System, sdr bool, dir string) *Runner {
+	r := &Runner{sys: sys, sdr: sdr, dir: dir, Settle: 1200 * time.Millisecond, LoadWait: 3 * time.Second, undos: map[string]undo{}}
 	if dir != "" {
 		if b, err := os.ReadFile(filepath.Join(dir, "undo.json")); err == nil {
 			if err := json.Unmarshal(b, &r.undos); err != nil {
@@ -168,12 +171,13 @@ func (r *Runner) State() State {
 }
 
 func (st State) scored() State {
+	evaluate := scienceOf(st.SDR).evaluate
 	if st.Phase != Measuring && len(st.Before) > 0 {
-		s, res := Evaluate(st.Before)
+		s, res := evaluate(st.Before, st.Options)
 		st.BeforeScore, st.BeforeResult = &s, res
 	}
 	if st.Phase != Checking && len(st.After) > 0 {
-		s, res := Evaluate(st.After)
+		s, res := evaluate(st.After, st.Options)
 		st.AfterScore, st.AfterResult = &s, res
 	}
 	return st
@@ -221,12 +225,16 @@ func (r *Runner) save() {
 		return
 	}
 	if err := writeJSON(filepath.Join(r.dir, r.st.ID+".json"), r.st.scored()); err != nil {
-		log.Printf("saving the HDR calibration: %v", err)
+		log.Printf("saving the calibration: %v", err)
 	}
 }
 
 // Begin shows the square to put the meter on. It takes over the meter.
-func (r *Runner) Begin(key string, m meter.Meter) error {
+// gamma is the curve to aim for, only used with HDR off.
+func (r *Runner) Begin(key, gamma string, m meter.Meter) error {
+	if r.sdr && !slices.Contains([]string{Gamma22, Gamma24, GammaSRGB}, gamma) {
+		return errors.New("unknown gamma")
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.busy {
@@ -236,11 +244,19 @@ func (r *Runner) Begin(key string, m meter.Meter) error {
 	if err != nil {
 		return err
 	}
-	if !d.HDR {
+	switch {
+	case r.sdr && d.HDR:
+		return fmt.Errorf("HDR is on for %s. Turn it off with Windows key + Alt + B, then try again", d.Name)
+	case r.sdr && d.Auto:
+		return fmt.Errorf("Windows manages the colors of %s by itself. In Settings › System › Display › Color profile, turn off “Automatically manage color for apps”, then try again", d.Name)
+	case !r.sdr && !d.HDR:
 		return fmt.Errorf("HDR is off for %s. Turn it on with Windows key + Alt + B, then try again", d.Name)
 	}
 	r.closeLocked()
-	r.st = State{Phase: Placing, ID: time.Now().Format("20060102-150405"), Display: d, Meter: m.Describe(), Options: Options{Curve: true, Colors: true}}
+	r.st = State{Phase: Placing, ID: time.Now().Format("20060102-150405"), Display: d, Meter: m.Describe(), SDR: r.sdr, Options: Options{Curve: true, Colors: true}}
+	if r.sdr {
+		r.st.Options.Gamma = gamma
+	}
 	r.m = m
 	if err := r.openScreen(); err != nil {
 		r.st, r.m = State{}, nil
@@ -308,10 +324,11 @@ func (r *Runner) Measure() error {
 			}
 		}()
 		key := r.State().Display.Key
+		sci := scienceOf(r.sdr)
 		if err := r.beginNeutral(ctx, key); err != nil {
 			return err
 		}
-		readings, err := r.read(ctx, Plan(), more, func(st *State, rs []Reading) { st.Before = rs })
+		readings, err := r.read(ctx, sci.plan(), sci.more, func(st *State, rs []Reading) { st.Before = rs })
 		r.mu.Lock()
 		e := r.endNeutral(key)
 		r.mu.Unlock()
@@ -319,14 +336,14 @@ func (r *Runner) Measure() error {
 			err = e
 		}
 		if err == nil {
-			if err = Check(readings); err != nil {
+			if err = sci.check(readings); err != nil {
 				r.saveRefused(readings, err)
 			}
 		}
 		if err != nil {
 			return err
 		}
-		r.update(func(st *State) { st.Phase, st.Notes = Review, Doubts(readings) })
+		r.update(func(st *State) { st.Phase, st.Notes = Review, sci.doubts(readings) })
 		return nil
 	})
 }
@@ -358,7 +375,15 @@ func (r *Runner) beginNeutral(ctx context.Context, key string) error {
 			return nil
 		}
 	}
-	p := &Profile{Description: "Easy Calibrate: no correction, while measuring", Min: d.Min, Peak: d.Peak, Full: math.Min(d.Full, d.Peak), Primaries: d.Primaries, Matrix: identity}
+	p := &Profile{Description: "Easy Calibrate: no correction, while measuring", Min: d.Min, Peak: d.Peak, Full: math.Min(d.Full, d.Peak), Primaries: d.Primaries, Matrix: identity, SDR: r.sdr}
+	if r.sdr { // Windows may not know these with HDR off
+		if !(p.Full >= 50 && p.Min < p.Full/10) {
+			p.Min, p.Peak, p.Full = 0.2, 250, 250
+		}
+		if _, err := p.Encode(time.Now()); err != nil {
+			p.Primaries = srgbPrimaries
+		}
+	}
 	r.closeScreen() // HDR may have to go off and on
 	_, err = r.install(ctx, d, p, true)
 	return err
@@ -401,7 +426,7 @@ func (r *Runner) switchTo(key, name string) error {
 	return nil
 }
 
-func profileName(display string, neutral bool) string {
+func profileName(display string, sdr, neutral bool) string {
 	clean := strings.Map(func(c rune) rune {
 		if c < ' ' || c > '~' || strings.ContainsRune(`\/:*?"<>|.`, c) {
 			return '-'
@@ -412,7 +437,11 @@ func profileName(display string, neutral bool) string {
 		clean = clean[:40]
 	}
 	// Windows remembers profiles by name, so each one gets its own.
-	name := profilePrefix + clean + " " + time.Now().Format("2006-01-02 150405.000")
+	prefix := hdrPrefix
+	if sdr {
+		prefix = sdrPrefix
+	}
+	name := prefix + clean + " " + time.Now().Format("2006-01-02 150405.000")
 	if neutral {
 		name += " measuring"
 	}
@@ -433,11 +462,11 @@ func (r *Runner) install(ctx context.Context, d Display, p *Profile, neutral boo
 	if err != nil {
 		return "", err
 	}
-	name := profileName(d.Name, neutral)
+	name := profileName(d.Name, r.sdr, neutral)
 
 	r.mu.Lock()
 	u, known := r.undos[d.Key]
-	if !known || (u.Current == "" && u.Neutral == "") || (d.Profile != u.Current && !strings.HasPrefix(d.Profile, profilePrefix)) {
+	if !known || (u.Current == "" && u.Neutral == "") || (d.Profile != u.Current && !strings.HasPrefix(d.Profile, appPrefix)) {
 		// The user's own choice, possibly made since the last calibration.
 		u.Original, u.Current = d.Profile, ""
 	}
@@ -530,7 +559,7 @@ func (r *Runner) waitLoaded(ctx context.Context, key string, p *Profile) error {
 	if ok, err := wait(); ok || err != nil {
 		return err
 	}
-	return errors.New("Windows didn't take the color profile, so your earlier one was put back. Turn HDR off and on with Windows key + Alt + B, then try again")
+	return errors.New("Windows didn't take the color profile, so everything was put back as it was. Turn HDR off and on with Windows key + Alt + B, or restart the computer, then try again")
 }
 
 func sleep(ctx context.Context, d time.Duration) error {
@@ -604,13 +633,15 @@ func (r *Runner) Apply(opt Options) error {
 	return r.start([]Phase{Review, Done, Reverted}, Loading, func(ctx context.Context) (err error) {
 		opt.Trim = [3]float64{} // by eye comes after measuring: see TrimWhite
 		st := r.State()
-		c, err := Solve(st.Before, opt)
+		opt.Gamma = st.Options.Gamma
+		sci := scienceOf(r.sdr)
+		c, err := sci.solve(st.Before, opt)
 		if err != nil {
 			r.update(func(st *State) { st.Phase = Review })
 			return err
 		}
 		r.update(func(st *State) {
-			st.Options, st.After, st.Notes = opt, nil, Doubts(st.Before)
+			st.Options, st.After, st.Notes = opt, nil, sci.doubts(st.Before)
 			if c.Limited {
 				st.Notes = append(st.Notes, fmt.Sprintf("The brightest neutral white the app could find is %.0f nits, so the correction stops there.", c.Peak))
 			}
@@ -621,7 +652,7 @@ func (r *Runner) Apply(opt Options) error {
 			return err
 		}
 		r.update(func(st *State) { st.Phase = Checking })
-		after, err := r.read(ctx, CheckPlan(), nil, func(st *State, rs []Reading) { st.After = rs })
+		after, err := r.read(ctx, sci.checkPlan(), nil, func(st *State, rs []Reading) { st.After = rs })
 		if err != nil {
 			// Unchecked corrections aren't left on.
 			r.update(func(st *State) { st.Phase, st.After, st.Profile = Review, nil, "" })
@@ -630,8 +661,8 @@ func (r *Runner) Apply(opt Options) error {
 			}
 			return err
 		}
-		was, _ := Evaluate(st.Before)
-		is, _ := Evaluate(after)
+		was, _ := sci.evaluate(st.Before, opt)
+		is, _ := sci.evaluate(after, opt)
 		if is.Total() >= was.Total() {
 			if err := r.Undo(st.Display.Key); err != nil {
 				r.update(func(st *State) { st.Phase = Done })
@@ -654,6 +685,10 @@ func (r *Runner) use(ctx context.Context, c *Correction) error {
 	}
 	p := &Profile{Description: "Easy Calibrate HDR: " + d.Name + ", " + time.Now().Format("2006-01-02 15:04"),
 		Min: st.Display.Min, Peak: c.Peak, Full: c.Full, Primaries: st.Display.Primaries, Matrix: c.Matrix, Curves: c.Curves}
+	if r.sdr {
+		p.SDR, p.Gamma, p.Min, p.Primaries = true, c.Gamma, c.Min, c.Primaries
+		p.Description = strings.Replace(p.Description, "HDR", "SDR", 1)
+	}
 	if p.Min >= p.Full/10 { // nonsense from the monitor
 		p.Min = 0
 	}
@@ -673,7 +708,7 @@ func (r *Runner) TrimWhite(trim [3]float64) error {
 		st := r.State()
 		opt := st.Options
 		opt.Trim = trim
-		c, err := Solve(st.Before, opt)
+		c, err := scienceOf(r.sdr).solve(st.Before, opt)
 		if err != nil {
 			return err
 		}
@@ -697,6 +732,7 @@ func (r *Runner) Undo(key string) error {
 	if err := r.switchTo(key, u.Original); err != nil {
 		return err
 	}
+	was, e := r.display(key)
 	var failed error
 	names := u.Ours
 	if u.Neutral != "" {
@@ -712,7 +748,35 @@ func (r *Runner) Undo(key string) error {
 		return failed
 	}
 	delete(r.undos, key)
-	return r.saveUndos()
+	if err := r.saveUndos(); err != nil {
+		return err
+	}
+	if u.Original == "" && e == nil && was.HDR != r.sdr { // in use right now
+		return r.waitUnloaded(was)
+	}
+	return nil
+}
+
+// waitUnloaded makes sure that Windows stops using the last profile when none
+// takes its place. As with loading, the brightness values show it.
+func (r *Runner) waitUnloaded(was Display) error {
+	gone := func() bool {
+		for end := time.Now().Add(r.LoadWait); ; time.Sleep(r.LoadWait / 12) {
+			if d, err := r.display(was.Key); err == nil && (d.Peak != was.Peak || d.Full != was.Full || d.Min != was.Min) {
+				return true
+			}
+			if !time.Now().Before(end) {
+				return false
+			}
+		}
+	}
+	if gone() {
+		return nil
+	}
+	if err := r.sys.Reload(was.Key); err != nil {
+		return errors.New("the correction is removed, but Windows may go on using it until you sign out or restart")
+	}
+	return nil
 }
 
 // UndoNow is Undo for the page: not in the middle of something, and it ends

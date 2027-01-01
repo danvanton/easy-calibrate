@@ -62,7 +62,7 @@ function render() {
   $('setup').hidden = !!s || page || hdr;
   $('guided').hidden = !s || page;
   if (!s) {
-    $('badge').textContent = hdr ? `${state.hdr.run.display.name} · HDR` : '';
+    $('badge').textContent = hdr ? `${state.hdr.run.display.name} · ${state.hdr.run.sdr ? 'SDR' : 'HDR'}` : '';
     renderSetup();
     renderSetupProfile();
   } else {

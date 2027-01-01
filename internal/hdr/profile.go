@@ -22,6 +22,12 @@ type Profile struct {
 	// blue after it. Both are applied by the graphics card.
 	Matrix [3][3]float64
 	Curves [3][]float64 // values 0 to 1, evenly spaced; empty for no change
+
+	// SDR is for a profile to use with HDR off. Programs that manage color
+	// themselves read those, so it also describes the corrected monitor the
+	// way ICC asks. Gamma is its curve: 2.2, 2.4 or srgb.
+	SDR   bool
+	Gamma string
 }
 
 // Neutral says whether the profile leaves the picture as it is.
@@ -124,10 +130,26 @@ func (p *Profile) Encode(now time.Time) ([]byte, error) {
 		return xyzTag(c[0]/c[1], 1, (1-c[0]-c[1])/c[1]), nil
 	}
 	gamma := append([]byte("curv"), 0, 0, 0, 0, 0, 0, 0, 1, 2, 0x33, 0, 0) // 2.2; not used in HDR
+	adapt := identity
+	if p.SDR {
+		switch p.Gamma {
+		case Gamma24:
+			gamma[12], gamma[13] = 2, 0x66
+		case GammaSRGB:
+			gamma = append([]byte("para"), 0, 0, 0, 0, 0, 3, 0, 0)
+			for _, v := range []float64{2.4, 1 / 1.055, 0.055 / 1.055, 1 / 12.92, 0.04045} {
+				gamma = be.AppendUint32(gamma, s15(v))
+			}
+		}
+		var err error
+		if adapt, err = toD50(p.Primaries[3]); err != nil {
+			return nil, err
+		}
+	}
 	sf := append([]byte("sf32"), 0, 0, 0, 0)
 	for r := range 3 {
 		for c := range 3 {
-			sf = be.AppendUint32(sf, s15(identity[r][c]))
+			sf = be.AppendUint32(sf, s15(adapt[r][c]))
 		}
 	}
 	type tag struct {
@@ -139,6 +161,13 @@ func (p *Profile) Encode(now time.Time) ([]byte, error) {
 		d, err := chroma(p.Primaries[i])
 		if err != nil {
 			return nil, err
+		}
+		if p.SDR {
+			d = xyzTag(d50[0], d50[1], d50[2])
+			if i < 3 {
+				v := adapt.apply(columns(p.Primaries).col(i))
+				d = xyzTag(v[0], v[1], v[2])
+			}
 		}
 		tags = append(tags, tag{sig, d})
 	}
@@ -242,6 +271,33 @@ func ParseProfile(b []byte) (*Profile, error) {
 	return p, nil
 }
 
-// profilePrefix starts the name of every profile the app makes. Others are
-// never changed or removed.
-const profilePrefix = "Easy Calibrate HDR "
+var d50 = vec{0.9642, 1, 0.8249}
+
+// toD50 is the Bradford adaptation from a white point to D50, which ICC
+// profiles are written for.
+func toD50(white [2]float64) (mat, error) {
+	if !(white[0] > 0 && white[1] > 0 && white[0]+white[1] < 1) {
+		return mat{}, fmt.Errorf("impossible white: x %.3f, y %.3f", white[0], white[1])
+	}
+	cone := mat{{0.8951, 0.2664, -0.1614}, {-0.7502, 1.7135, 0.0367}, {0.0389, -0.0685, 1.0296}}
+	from, to := cone.apply(vec{white[0] / white[1], 1, (1 - white[0] - white[1]) / white[1]}), cone.apply(d50)
+	return cone.inverse().mul(mat{{to[0] / from[0], 0, 0}, {0, to[1] / from[1], 0}, {0, 0, to[2] / from[2]}}).mul(cone), nil
+}
+
+// columns are red, green and blue as XYZ, in the amounts that add up to white.
+func columns(xy [4][2]float64) mat {
+	var m mat
+	for c := range 3 {
+		m[0][c], m[1][c], m[2][c] = xy[c][0]/xy[c][1], 1, (1-xy[c][0]-xy[c][1])/xy[c][1]
+	}
+	w := xy[3]
+	return m.scaleCols(m.inverse().apply(vec{w[0] / w[1], 1, (1 - w[0] - w[1]) / w[1]}))
+}
+
+// Every profile the app makes starts with appPrefix. Others are never changed
+// or removed.
+const (
+	appPrefix = "Easy Calibrate "
+	hdrPrefix = appPrefix + "HDR "
+	sdrPrefix = appPrefix + "SDR "
+)

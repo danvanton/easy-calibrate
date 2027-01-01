@@ -35,6 +35,11 @@
     {"name": "Black Equalizer", "path": ["Settings", "Gaming", "Black Equalizer"], "note": "It makes dark grays lighter or darker. Set it how you want to keep it."},
     {"name": "HDR", "path": ["Settings", "Display", "HDR"], "note": "Only for HDMI. Calibrate with HDR off in Windows too."}
   ],
+  "sdr": [
+    "Settings › Picture: pick the picture mode you want to use, and keep it. Set Brightness the way you like it now.",
+    "Settings › Picture › Local Dimming, DCR and Advance Contrast: off. They change the light with the picture, so nothing would measure right.",
+    "Low Blue Light: 0. Black Equalizer: the way you want to keep it."
+  ],
   "hdr": [
     "Settings › Picture: choose HDR 1000. Tom's Hardware measured it as the most accurate HDR mode. It locks the other picture settings and keeps local dimming on, which is fine.",
     "If you use HDR_Movie or HDR_Game instead: Dark Enhance, Light Enhance and Color Enhance at 0 or off. They change the picture on top of what the app corrects."

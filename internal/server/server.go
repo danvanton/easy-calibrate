@@ -20,7 +20,6 @@ import (
 	"time"
 
 	"github.com/danvanton/easy-calibrate/internal/guide"
-	"github.com/danvanton/easy-calibrate/internal/hdr"
 	"github.com/danvanton/easy-calibrate/internal/meter"
 	"github.com/danvanton/easy-calibrate/internal/patterns"
 	"github.com/danvanton/easy-calibrate/internal/session"
@@ -51,10 +50,8 @@ type Server struct {
 
 	readMu sync.Mutex // one meter reading at a time
 
-	// Calibrating a monitor in HDR: this computer's own, and the demo's.
-	hdrSystem        hdr.System
-	hdrSim           *hdr.Sim
-	hdrReal, hdrDemo *hdr.Runner
+	// Correcting a monitor with a Windows color profile.
+	profiling []*profiling
 }
 
 type patternJob struct {
@@ -71,11 +68,8 @@ func New(cfg Config, ui fs.FS) *Server {
 	if cfg.SimDelay == 0 {
 		cfg.SimDelay = 400 * time.Millisecond
 	}
-	s := &Server{cfg: cfg, ui: ui, hdrSystem: hdr.NewSystem(), hdrSim: hdr.NewSim()}
-	s.hdrReal = hdr.NewRunner(s.hdrSystem, filepath.Join(cfg.SessionDir, "hdr"))
-	s.hdrReal.Recover()
-	s.hdrDemo = hdr.NewRunner(s.hdrSim, "")
-	s.hdrDemo.Settle = cfg.SimDelay / 4
+	s := &Server{cfg: cfg, ui: ui}
+	s.profiling = newProfiling(cfg)
 	if sess, err := session.Latest(cfg.SessionDir); err == nil && sess != nil && sess.Phase != guide.PhaseDone {
 		s.sess = sess
 		s.advanceLocked()
@@ -230,7 +224,9 @@ func (s *Server) handleQuit(w http.ResponseWriter, r *http.Request) {
 
 // Close stops a pattern job in progress and lets go of the meter.
 func (s *Server) Close() {
-	s.hdrReal.Close()
+	for _, p := range s.profiling {
+		p.run.Close()
+	}
 	s.mu.Lock()
 	m := s.m
 	s.m = nil
@@ -412,8 +408,8 @@ func (s *Server) handleNewSession(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, errors.New("monitors are calibrated in HDR on a page of their own"))
 		return
 	}
-	if s.hdrReal.State().Phase != hdr.Idle {
-		fail(w, http.StatusConflict, errors.New("close the HDR calibration first"))
+	if s.profilingNow() != nil {
+		fail(w, http.StatusConflict, errors.New("close the other calibration first"))
 		return
 	}
 	m, tv, err := s.openMeter(r, req.Meter, req.Setup)

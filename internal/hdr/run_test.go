@@ -12,7 +12,7 @@ import (
 
 func runner(t *testing.T, s *Sim, dir string) *Runner {
 	t.Helper()
-	r := NewRunner(s, dir)
+	r := NewRunner(s, s.sdr, dir)
 	r.Settle, r.LoadWait = 0, 4*time.Millisecond
 	return r
 }
@@ -40,7 +40,7 @@ func must(t *testing.T, err error) {
 
 func measured(t *testing.T, r *Runner, s *Sim) {
 	t.Helper()
-	must(t, r.Begin(simKey, SimMeter{Sim: s}))
+	must(t, r.Begin(simKey, Gamma22, SimMeter{Sim: s}))
 	must(t, r.Measure())
 	if st := wait(t, r); st.Phase != Review || st.Error != "" || len(st.Before) < len(Plan()) {
 		t.Fatalf("after measuring: %s %q, %d readings", st.Phase, st.Error, len(st.Before))
@@ -65,7 +65,7 @@ func TestRun(t *testing.T) {
 	if st.Phase != Done || st.Error != "" || st.AfterScore.Total() > st.BeforeScore.Total()/3 {
 		t.Fatalf("%s %q %+v", st.Phase, st.Error, st.AfterScore)
 	}
-	if s.current != st.Profile || !strings.HasPrefix(st.Profile, profilePrefix) || len(s.profiles) != 2 {
+	if s.current != st.Profile || !strings.HasPrefix(st.Profile, appPrefix) || len(s.profiles) != 2 {
 		t.Errorf("in use: %s, made %s, %d profiles", s.current, st.Profile, len(s.profiles))
 	}
 	first := st.Profile
@@ -130,7 +130,7 @@ func TestStopAndRecover(t *testing.T) {
 	made := wait(t, r).Profile
 
 	// Stopped halfway through measuring again: the correction comes back.
-	must(t, r.Begin(simKey, SimMeter{Sim: s}))
+	must(t, r.Begin(simKey, Gamma22, SimMeter{Sim: s}))
 	half := make(chan bool)
 	s.OnShow = func(p Patch) {
 		if p.Level == 40 {
@@ -186,7 +186,7 @@ func TestRefusedReadingsAreKept(t *testing.T) {
 	s, dir := NewSim(), t.TempDir()
 	s.Panel = s.Panel.scaleCols(vec{0.2, 0.2, 0.2}) // as if the meter hangs beside the square
 	r := runner(t, s, dir)
-	must(t, r.Begin(simKey, SimMeter{Sim: s}))
+	must(t, r.Begin(simKey, Gamma22, SimMeter{Sim: s}))
 	must(t, r.Measure())
 	if st := wait(t, r); st.Phase != Placing || st.Error == "" {
 		t.Fatalf("not refused: %s %q", st.Phase, st.Error)
@@ -210,7 +210,7 @@ func TestRefusedReadingsAreKept(t *testing.T) {
 func TestStepsShowAtOnce(t *testing.T) {
 	s := NewSim()
 	r := runner(t, s, "")
-	must(t, r.Begin(simKey, SimMeter{Sim: s}))
+	must(t, r.Begin(simKey, Gamma22, SimMeter{Sim: s}))
 	for _, step := range []struct {
 		do   func() error
 		want Phase

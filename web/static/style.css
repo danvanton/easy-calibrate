@@ -179,6 +179,7 @@ body.reading main { display: none; }
 
 /* Calibrating a monitor in HDR */
 body:not(.hdr-setup) .hdr-only, body.hdr-setup .not-hdr { display: none !important; }
+body.hdr-on .hdr-off-only { display: none !important; }
 #hdr-setup ul { padding-left: 20px; }
 #hdr-setup li { margin: 6px 0; }
 #hdr .summary span { display: block; }

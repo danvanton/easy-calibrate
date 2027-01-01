@@ -1,6 +1,6 @@
 # Computer monitors
 
-This page is about calibrating with HDR off. With HDR on it works differently: see [monitors-hdr.md](monitors-hdr.md).
+This page is about calibrating with HDR off. With HDR on, or to leave the monitor's own controls alone, it works differently: see [monitors-hdr.md](monitors-hdr.md).
 
 Choose "A computer monitor" in Setup. The app shows the patterns on the monitor itself, full screen in the browser, and reads them one after another. It stops only when there is a setting to change. No USB stick.
 
@@ -23,7 +23,7 @@ Choose "A computer monitor" in Setup. The app shows the patterns on the monitor 
 
 ## What can spoil the readings
 
-The app guides the monitor's own controls and makes no color profile, because games and HDR ignore profiles. The patterns therefore have to reach the monitor unchanged.
+The app guides the monitor's own controls and makes no color profile, because that keeps the most brightness and works on every computer. (Ordinary profiles are also ignored by games; the Windows 11 kind in [monitors-hdr.md](monitors-hdr.md) is not.) The patterns therefore have to reach the monitor unchanged.
 
 | Cause | What the app does |
 |---|---|

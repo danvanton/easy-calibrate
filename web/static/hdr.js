@@ -1,17 +1,20 @@
 'use strict';
 
-// Calibrating a monitor in HDR. The patterns are in a window of the app's own,
+// Correcting a monitor with a Windows color profile, in HDR or with HDR off
+// (SDR). The patterns are in a window of the app's own,
 // not in the browser, and the server takes the readings; this page only says
 // what comes next. The correction is a Windows color profile (internal/hdr).
 // Uses the helpers in app.js and the charts in graphs.js.
 
-const hdrChosen = () => device() === 'monitor' && $('setup-form').hdrMode.value === 'on';
+const hdrOn = () => $('setup-form').hdrMode.value === 'on';
+const hdrChosen = () => device() === 'monitor' && (hdrOn() || $('setup-form').sdrWay.value === 'profile');
+const runSDR = () => !!(state.hdr && state.hdr.run && state.hdr.run.sdr);
 const hdrDemo = () => $('setup-form').meterKind.value === 'sim';
 
 async function hdrStep(step, body = {}) {
   showError(null);
   try {
-    await api('POST', '/api/hdr/' + step, { demo: !!(state.hdr && state.hdr.demo), ...body });
+    await api('POST', '/api/hdr/' + step, { demo: !!(state.hdr && state.hdr.demo), sdr: runSDR(), ...body });
   } catch (e) { showError(e); }
   await refresh();
 }
@@ -22,16 +25,17 @@ let hdrAsked = 0;
 function renderHDRSetup() {
   const on = hdrChosen();
   document.body.classList.toggle('hdr-setup', on);
+  document.body.classList.toggle('hdr-on', hdrOn());
   const box = $('hdr-setup');
   box.hidden = !on;
-  const key = on ? `${hdrDemo()}` : '';
+  const key = on ? `${hdrDemo()} ${hdrOn()}` : '';
   if (!on || box.dataset.for === key) return;
   box.dataset.for = key;
   loadHDRDisplays();
 }
 
 async function loadHDRDisplays() {
-  const box = $('hdr-setup'), ask = ++hdrAsked, demo = hdrDemo();
+  const box = $('hdr-setup'), ask = ++hdrAsked, demo = hdrDemo(), sdr = !hdrOn();
   const show = (...kids) => box.replaceChildren(el('fieldset', {}, el('legend', { text: '3. Get ready' }), ...kids));
   if (!state.local) { show(el('p', { text: 'Open Easy Calibrate on the computer the monitor is connected to.' })); return; }
   if (!state.hdr.supported && !demo) {
@@ -40,27 +44,39 @@ async function loadHDRDisplays() {
   }
   let displays;
   try {
-    displays = await api('GET', '/api/hdr/displays' + (demo ? '?demo=1' : ''));
+    displays = await api('GET', '/api/hdr/displays?' + (demo ? 'demo=1&' : '') + (sdr ? 'sdr=1' : ''));
   } catch (e) { if (ask === hdrAsked) show(el('p', { class: 'warn', text: e.message }), again()); return; }
-  const ready = displays.filter((d) => d.hdr);
+  const ready = displays.filter((d) => d.hdr !== sdr && !(sdr && d.auto));
   const notes = ready.length ? await api('GET', '/api/tv?name=' + encodeURIComponent(ready[0].name)).catch(() => null) : null;
   if (ask !== hdrAsked) return;
+  if (!ready.length && sdr) {
+    const auto = displays.find((d) => d.auto);
+    show(auto
+      ? el('p', {}, el('b', { text: `Windows manages the colors of ${auto.name} by itself.` }), ' In Settings › System › Display › Color profile, turn off “Automatically manage color for apps”.')
+      : el('p', {}, el('b', { text: 'HDR is on.' }), ' Press Windows key + Alt + B to turn it off.'), again());
+    return;
+  }
   if (!ready.length) {
     show(el('p', {}, el('b', { text: 'HDR is off on ' + (displays.length > 1 ? 'every screen.' : 'this screen.') }), ' Press Windows key + Alt + B to turn it on.'), again());
     return;
   }
   const pick = el('select', { id: 'hdr-display' }, ...ready.map((d) => el('option', { value: d.key, text: d.name })));
+  const gamma = el('select', { id: 'hdr-gamma' }, ...[['2.2', 'Gamma 2.2'], ['2.4', 'Gamma 2.4'], ['srgb', 'sRGB']].map(([value, text]) => el('option', { value, text })));
   show(
     ready.length > 1 ? el('label', {}, 'Which one?', pick) : el('p', {}, el('b', { text: ready[0].name })),
     el('p', { text: 'Set these first, then leave them alone. The correction is only right for the settings it was made with.' }),
-    el('ul', {}, ...((notes && notes.hdr) || [
+    el('ul', {}, ...((notes && notes[sdr ? 'sdr' : 'hdr']) || (sdr ? [
+      "In the monitor's menu: pick the picture mode you want to use, and set its brightness the way you like it.",
+      'Turn off local dimming, dynamic contrast, low blue light and anything else that changes the picture by itself.',
+    ] : [
       "In the monitor's menu: turn off anything that changes dark, bright or color by itself, often called Dark, Light or Color Enhance.",
       'Local dimming: the way you normally use it.',
-    ]).concat([
+    ])).concat([
       'In Windows: Night light off. In the graphics card\'s own app: color settings at their defaults.',
       'Let the monitor warm up for 30 minutes, and make the room dark.',
     ]).map((t) => el('li', { text: t }))),
-    button('Show me where to put the meter', 'primary', () => hdrStep('begin', { demo, display: pick.value, meter: meterRequest() })));
+    ...(sdr ? [el('label', {}, 'Brightness curve', gamma), el('p', { class: 'hint', text: 'Gamma 2.2 is what most monitors, games and websites expect. 2.4 is darker, for films in a dark room.' })] : []),
+    button('Show me where to put the meter', 'primary', () => hdrStep('begin', { demo, sdr, display: pick.value, meter: meterRequest(), options: { gamma: gamma.value } })));
 }
 const again = () => button('Look again', 'secondary', loadHDRDisplays);
 
@@ -69,9 +85,9 @@ function renderHDRInstalled() {
   const list = (state.hdr && state.hdr.installed) || [];
   $('hdr-installed').hidden = !list.length;
   $('hdr-installed').replaceChildren(...list.map((i) => el('div', { class: 'card' },
-    el('p', {}, el('b', { text: i.name }), ' uses an HDR color profile made by Easy Calibrate.'),
-    button('Take it off', 'secondary', () => hdrStep('undo', { demo: false, display: i.key })),
-    el('p', { class: 'hint', text: (i.original ? `This puts “${i.original}” back.` : 'There was no profile before.') + ' To calibrate again, leave it on: the app switches it off while measuring.' }))));
+    el('p', {}, el('b', { text: i.name }), ` uses a color profile made by Easy Calibrate ${i.sdr ? 'when HDR is off' : 'in HDR'}.`),
+    button('Take it off', 'secondary', () => hdrStep('undo', { demo: false, sdr: i.sdr, display: i.key })),
+    el('p', { class: 'hint', text: (i.original ? `This puts “${i.original}” back.` : 'There was no profile before.') + ' To measure again the same way, leave it on: the app switches it off meanwhile.' + (i.sdr ? " Before you change the monitor's own controls step by step, take it off." : '') }))));
 }
 
 // ---------- The steps ----------
@@ -103,7 +119,7 @@ function hdrPlace() {
   return [hdrCard('Put the meter on the gray square',
     el('p', { text: 'Lay it flat against the screen, in the middle of the square. If the square covers this text, move this window.' }),
     row(button('Start measuring', 'primary', () => hdrStep('measure')), closeHDR('Leave')),
-    el('p', { class: 'hint', text: 'The monitor goes black except for the patterns, for about 6 to 10 minutes. The line at the bottom shows how far it is. Click the patterns to stop.' }),
+    el('p', { class: 'hint', text: `The monitor goes black except for the patterns, for about ${runSDR() ? '5 to 8' : '6 to 10'} minutes. The line at the bottom shows how far it is. Click the patterns to stop.` }),
     el('p', { class: 'hint', text: 'This only measures. If your color profile already corrects colors, it is switched off meanwhile, and the screen may go dark for a few seconds.' }))];
 }
 
@@ -157,8 +173,10 @@ function hdrOptions(run) {
     return [el('label', { class: 'inline' }, input, el('span', { text })), el('p', { class: 'hint', text: hint })];
   };
   return [
-    ...box('colors', run.options.colors, 'Correct colors too', 'Red, green, blue and everything between them.'),
-    ...box('curve', run.options.curve, 'Correct how bright each gray is', 'Follows the HDR10 standard. Turn this off if you like how light or dark the picture is now, or if local dimming makes shadows too bright afterwards.'),
+    ...box('colors', run.options.colors, 'Correct colors too', run.sdr
+      ? 'Limits the colors to sRGB, which is what games and websites are made for. Turn this off to keep the stronger colors of a wide gamut monitor.'
+      : 'Red, green, blue and everything between them.'),
+    ...box('curve', run.options.curve, 'Correct how bright each gray is', (run.sdr ? `Follows ${run.options.gamma === 'srgb' ? 'the sRGB curve' : 'gamma ' + run.options.gamma}.` : 'Follows the HDR10 standard.') + ' Turn this off if you like how light or dark the picture is now' + (run.sdr ? '.' : ', or if local dimming makes shadows too bright afterwards.')),
   ];
 }
 const applyHDR = () => hdrStep('apply', { options: { colors: $('hdr-colors').checked, curve: $('hdr-curve').checked, trim: [0, 0, 0] } });
@@ -175,8 +193,8 @@ function hdrDone(run) {
     el('input', { type: 'number', min: '-15', max: '15', step: '1', value: String(run.options.trim[i]), 'data-trim': '' }))));
   const old = run.display.profile;
   return [hdrCard('The correction is on', hdrTiles(run), ...notesOf(run),
-    el('p', { text: 'You can take the meter off. Windows uses the correction for everything in HDR, and after a restart too.' }),
-    el('p', { class: 'hint', text: `Keep the monitor's settings as they are now. Games that ask for a peak brightness: enter ${fmt(run.newPeak, 0)} nits.` }),
+    el('p', { text: 'You can take the meter off. Windows uses the correction for everything ' + (run.sdr ? 'while HDR is off' : 'in HDR') + ', and after a restart too.' }),
+    el('p', { class: 'hint', text: "Keep the monitor's settings as they are now." + (run.sdr ? '' : ` Games that ask for a peak brightness: enter ${fmt(run.newPeak, 0)} nits.`) }),
     row(button('Keep it', 'primary', () => hdrStep('close')), button('Take it off', 'secondary', () => hdrStep('undo', { display: run.display.key }))),
     el('p', { class: 'hint', text: 'You can also take it off later, from Setup' + (old && !old.startsWith('Easy Calibrate') ? `, or in Settings › System › Display › Color profile by choosing “${old}”.` : '.') }),
     el('details', {}, el('summary', { text: 'White looks tinted? Change it by eye' }),

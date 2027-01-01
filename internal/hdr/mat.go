@@ -46,6 +46,8 @@ func (m mat) mul(n mat) (out mat) {
 	return out
 }
 
+func (m mat) col(c int) vec { return vec{m[0][c], m[1][c], m[2][c]} }
+
 // scaleCols multiplies each column, which is m times a diagonal matrix.
 func (m mat) scaleCols(s vec) mat {
 	for r := range 3 {

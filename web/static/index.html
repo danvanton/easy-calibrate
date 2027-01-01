@@ -23,7 +23,7 @@
   <!-- Setup: shown when there is no session -->
   <section id="setup" hidden>
     <p class="lead monitor-only not-hdr">Calibrate your monitor's grays and colors one step at a time. The app shows the patterns on the monitor, reads them by itself, and stops when there is a setting to change.</p>
-    <p class="lead hdr-only">Calibrate your monitor for HDR. The app measures it, makes a Windows color profile that corrects the grays and colors, and measures again to check.</p>
+    <p class="lead hdr-only">Calibrate your monitor without changing its own controls. The app measures it, makes a Windows color profile that corrects the grays and colors, and measures again to check.</p>
     <p class="lead tv-only">Calibrate your TV's grayscale and colors one step at a time. Answer a few questions, make the pattern files for a USB stick, then follow the steps.</p>
 
     <div id="hdr-installed" hidden></div>
@@ -41,7 +41,13 @@
           <label class="inline"><input type="radio" name="hdrMode" value="off" checked> Off</label>
           <label class="inline"><input type="radio" name="hdrMode" value="on"> On</label>
         </div>
-        <p class="hint monitor-only">They are two separate calibrations. With HDR off, the app guides the monitor's own controls. Most monitors lock those in HDR, so there the app makes a Windows color profile, which also works in HDR games.</p>
+        <p class="hint monitor-only">They are two separate calibrations. Most monitors lock their controls in HDR, so there the app makes a Windows color profile, which also works in HDR games. With HDR off, you can choose:</p>
+        <div class="monitor-only hdr-off-only">
+          <label class="inline"><input type="radio" name="sdrWay" value="controls" checked> Change the monitor's own controls, step by step</label>
+          <p class="hint">Keeps the most brightness and works with every computer. Best if the monitor has Red, Green and Blue controls.</p>
+          <label class="inline"><input type="radio" name="sdrWay" value="profile"> Leave the monitor's controls alone</label>
+          <p class="hint">The app measures, and corrects the picture with a Windows color profile. It works on its own, and you can take it off again. It costs a little brightness.</p>
+        </div>
         <div class="not-hdr">
         <label><span class="tv-only">TV model</span><span class="monitor-only">Monitor model</span> <input name="tv" value="Hisense 55U8H"></label>
         <p class="hint" id="tv-known"></p>

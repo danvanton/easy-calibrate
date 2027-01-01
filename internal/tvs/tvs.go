@@ -64,7 +64,9 @@ type Profile struct {
 	SetupNote  string           `json:"setupNote,omitempty"`
 	Setup      []Setting        `json:"setup,omitempty"`
 	// HDR is how to set a monitor before calibrating it in HDR.
-	HDR     []string `json:"hdr,omitempty"`
+	HDR []string `json:"hdr,omitempty"`
+	// SDR is the same for correcting it with a color profile, with HDR off.
+	SDR     []string `json:"sdr,omitempty"`
 	Sources []Source `json:"sources"`
 }
 
