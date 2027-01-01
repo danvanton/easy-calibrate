@@ -53,7 +53,7 @@ function goToPage(id) {
 }
 
 async function nextPage() {
-  if (setupPage === 'device' && !onTV()) await lookForMonitors();
+  if (['device', 'hdr'].includes(setupPage) && !onTV()) await lookForMonitors();
   const pages = setupPages();
   // A changed answer can bring up questions that weren't asked, so only the
   // ones that depend on nothing else go straight back to the list.

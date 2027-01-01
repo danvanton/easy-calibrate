@@ -39,13 +39,17 @@
         </div>
       </div>
       <div class="page" data-page="hdr" hidden>
-        <h2>Is HDR on in Windows?</h2>
-        <p class="lead">HDR on and HDR off are two separate calibrations.</p>
+        <div id="mode-seen" aria-live="polite" hidden></div>
+        <div id="mode-ask">
+        <h2>SDR or HDR?</h2>
+        <p class="lead">They are two separate calibrations. HDR means that “Use HDR” is on in Windows.</p>
+        <p id="mode-screens" class="lead" hidden></p>
         <div class="tiles">
-          <label class="tile"><span class="tile-pic" data-tile="sdr"></span><span class="tile-text"><b>Off</b><small>Start here if you want to do both.</small></span><input type="radio" name="hdrMode" value="off" checked></label>
-          <label class="tile"><span class="tile-pic" data-tile="hdr"></span><span class="tile-text"><b>On</b><small>The app makes a Windows color profile, which also works in HDR games.</small></span><input type="radio" name="hdrMode" value="on"></label>
+          <label class="tile"><span class="tile-pic" data-tile="sdr"></span><span class="tile-text"><b>SDR</b><small>HDR is off. Start here if you want to do both.</small></span><input type="radio" name="hdrMode" value="off" checked></label>
+          <label class="tile"><span class="tile-pic" data-tile="hdr"></span><span class="tile-text"><b>HDR</b><small>HDR is on. The app makes a Windows color profile, which also works in HDR games.</small></span><input type="radio" name="hdrMode" value="on"></label>
         </div>
-        <p class="hint">Some monitors share Brightness, Contrast or Red, Green and Blue between the two. If you change those later, measure the other one again.</p>
+        </div>
+        <p class="hint" id="mode-shared">Some monitors share Brightness, Contrast or Red, Green and Blue between the two. If you change those later, measure the other one again.</p>
       </div>
       <div class="page" data-page="hdr-guided" hidden>
         <h2>How should it be corrected?</h2>
@@ -57,7 +61,7 @@
       </div>
       <div class="page" data-page="way" hidden>
         <h2>How should it be corrected?</h2>
-        <p class="lead">With HDR off, the monitor's own controls can be enough.</p>
+        <p class="lead">In SDR, the monitor's own controls can be enough.</p>
         <div class="tiles">
           <label class="tile"><span class="tile-pic" data-tile="controls"></span><span class="tile-text"><b>With the monitor's own controls</b><small>Step by step. Keeps the most brightness and works with every computer. Best if the monitor has Red, Green and Blue controls.</small></span><input type="radio" name="sdrWay" value="controls" checked></label>
           <label class="tile"><span class="tile-pic" data-tile="profile"></span><span class="tile-text"><b>With a Windows color profile only</b><small>Leaves the monitor's controls as they are now. You can take it off again. It costs a little brightness. Choose this for a laptop's own screen.</small></span><input type="radio" name="sdrWay" value="profile"></label>
