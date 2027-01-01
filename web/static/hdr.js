@@ -92,7 +92,8 @@ async function loadHDRDisplays() {
     lead.textContent = guides(d) ? 'Before you start:' : 'Set these first, then leave them alone. The correction is only right for the settings it was made with.';
     todo.replaceChildren(...((d.builtIn && [
       'Plug in the charger. On battery, many laptops change the brightness by themselves.',
-      'Set the brightness you normally use. The correction is made at that brightness.',
+      sdr ? 'Set the brightness you normally use. The correction is made at that brightness.'
+        : 'Set the brightness you normally use, then leave it and “HDR content brightness” in Windows alone. Windows dims HDR with them, and the correction allows for that.',
       'In Windows, Settings › System › Display › Brightness: turn off anything that changes the brightness by itself.',
       "In the laptop maker's own app, such as MyASUS: the normal color mode, and no eye care or vivid mode. Leave it that way, as these can use color profiles too.",
     ]) || (hdrGuided() && ["The monitor's own settings come after this, one at a time."]) || (notes && notes[sdr ? 'sdr' : 'hdr']) || (sdr ? [
