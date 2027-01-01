@@ -48,19 +48,19 @@
         <p class="hint">Some monitors share Brightness, Contrast or Red, Green and Blue between the two. If you change those later, measure the other one again.</p>
       </div>
       <div class="page" data-page="hdr-guided" hidden>
-        <h2>Do you want help with the monitor's HDR settings first?</h2>
-        <p class="lead">Getting the monitor close first leaves less for the color profile to correct.</p>
+        <h2>How should it be corrected?</h2>
+        <p class="lead">In HDR, the correction is always a Windows color profile. Setting the monitor's own controls first leaves less for it to correct.</p>
         <div class="tiles">
-          <label class="tile"><span class="tile-pic" data-tile="guide"></span><span class="tile-text"><b>Yes, guide me</b><small>The app compares its HDR modes, then helps with the settings your monitor lets you change. Skipped for a laptop's own screen.</small></span><input type="radio" name="hdrGuided" value="yes" checked></label>
-          <label class="tile"><span class="tile-pic" data-tile="profile"></span><span class="tile-text"><b>No, keep my current settings</b><small>Goes straight to measuring the monitor and making the color profile.</small></span><input type="radio" name="hdrGuided" value="no"></label>
+          <label class="tile"><span class="tile-pic" data-tile="controls"></span><span class="tile-text"><b>With the monitor's own controls first, then a Windows color profile</b><small>Step by step. The app compares the monitor's HDR modes, then helps with the settings it lets you change.</small></span><input type="radio" name="hdrGuided" value="yes" checked></label>
+          <label class="tile"><span class="tile-pic" data-tile="profile"></span><span class="tile-text"><b>With a Windows color profile only</b><small>Leaves the monitor's controls as they are now. Choose this for a laptop's own screen.</small></span><input type="radio" name="hdrGuided" value="no"></label>
         </div>
       </div>
       <div class="page" data-page="way" hidden>
         <h2>How should it be corrected?</h2>
-        
+        <p class="lead">With HDR off, the monitor's own controls can be enough.</p>
         <div class="tiles">
           <label class="tile"><span class="tile-pic" data-tile="controls"></span><span class="tile-text"><b>With the monitor's own controls</b><small>Step by step. Keeps the most brightness and works with every computer. Best if the monitor has Red, Green and Blue controls.</small></span><input type="radio" name="sdrWay" value="controls" checked></label>
-          <label class="tile"><span class="tile-pic" data-tile="profile"></span><span class="tile-text"><b>With a Windows color profile</b><small>Leaves the controls alone. It works on its own, and you can take it off again. It costs a little brightness. Choose this for a laptop's own screen.</small></span><input type="radio" name="sdrWay" value="profile"></label>
+          <label class="tile"><span class="tile-pic" data-tile="profile"></span><span class="tile-text"><b>With a Windows color profile only</b><small>Leaves the monitor's controls as they are now. You can take it off again. It costs a little brightness. Choose this for a laptop's own screen.</small></span><input type="radio" name="sdrWay" value="profile"></label>
         </div>
         <p class="hint">You can do both: the controls first, then the profile.</p>
       </div>

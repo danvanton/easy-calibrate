@@ -15,7 +15,7 @@ Windows 11 only. On other systems, and without a meter, the demo works. The code
 
 ## The monitor's own settings first
 
-Optional, in HDR only. Setup asks "Do you want help with the monitor's HDR settings first?". The less the profile has to correct, the less brightness it costs. **Tested on the simulated monitor only.**
+Optional, in HDR only. Setup asks "How should it be corrected?", as with HDR off, and the answer is "With the monitor's own controls first, then a Windows color profile". For a laptop with no other screen connected, it isn't asked in either mode. The less the profile has to correct, the less brightness it costs. **Tested on the simulated monitor only.**
 
 1. **HDR modes.** You pick a mode in the monitor's menu and type its name. 14 patterns later the app has its gray, color and brightness errors. The closest of two or three is recommended. Between two that are about as close (one point), the brighter one wins, and one that is over 25 % brighter than the closest is mentioned. Light that changes with what was shown before counts against a mode, because no correction can remove it.
 2. **What can be changed.** You tick what isn't locked in that mode. If that's nothing, the app goes on to measuring.

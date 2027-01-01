@@ -7,8 +7,15 @@
 // Uses the helpers in app.js and the charts in graphs.js.
 
 const hdrOn = () => $('setup-form').hdrMode.value === 'on';
-const hdrChosen = () => device() === 'monitor' && (hdrOn() || $('setup-form').sdrWay.value === 'profile');
-const hdrGuided = () => hdrOn() && $('setup-form').hdrGuided.value === 'yes';
+const hdrChosen = () => device() === 'monitor' && (hdrOn() || laptopOnly || $('setup-form').sdrWay.value === 'profile');
+const hdrGuided = () => hdrOn() && !laptopOnly && $('setup-form').hdrGuided.value === 'yes';
+// laptopOnly: the only screen here is a laptop's own. It has no controls, so
+// Setup doesn't ask about them.
+let laptopOnly = false;
+async function lookForMonitors() {
+  const ds = state.local && state.hdr && state.hdr.supported ? await api('GET', '/api/hdr/displays').catch(() => []) : [];
+  laptopOnly = ds.length > 0 && ds.every((d) => d.builtIn);
+}
 const runSDR = () => !!(state.hdr && state.hdr.run && state.hdr.run.sdr);
 const hdrDemo = () => $('setup-form').meterKind.value === 'sim';
 
