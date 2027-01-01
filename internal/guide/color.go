@@ -218,7 +218,16 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 		return Step{}, true
 	}
 	ev := last.Eval
-	step.Kind, step.Changes, step.Eval, step.Pass = "adjust", []Suggestion{sug}, &ev, ev.DE < s.Setup.PassDE
+	step.Eval, step.Pass = &ev, ev.DE < s.Setup.PassDE
+	if slices.ContainsFunc(step.Controls, func(c string) bool { _, ok := s.Controls[c]; return !ok }) {
+		// Taking them to be 0 would make a monitor that starts at 50 seem to
+		// take 50 clicks for the first change.
+		step.Kind = "enter"
+		step.Message = "Open the TV's color tuner (in its calibration or expert picture settings), pick " + color +
+			", and enter what it says now without changing it, so the app can count from there. Many monitors start at 50, not 0."
+		return step, false
+	}
+	step.Kind, step.Changes = "adjust", []Suggestion{sug}
 	step.Message = "Open the TV's color tuner (in its calibration or expert picture settings), pick " + color +
 		", make this change, then enter what the TV shows now. " + StatusLine(ev, s.Setup.PassDE)
 	return step, false

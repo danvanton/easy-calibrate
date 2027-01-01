@@ -430,6 +430,13 @@ func (s *Server) handleNewSession(w http.ResponseWriter, r *http.Request) {
 				req.Setup.Controls[c] = v
 			}
 		}
+		if req.Setup.Monitor && req.Setup.Color {
+			for _, color := range patterns.ColorNames {
+				for _, c := range req.Setup.ColorControls(color) {
+					req.Setup.Controls[c] += 0 // where it starts
+				}
+			}
+		}
 	}
 	s.sess = session.New(req.Setup, s.cfg.SessionDir)
 	s.syncSimLocked()

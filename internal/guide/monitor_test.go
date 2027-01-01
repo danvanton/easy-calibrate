@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/danvanton/easy-calibrate/internal/patterns"
 	"github.com/danvanton/easy-calibrate/internal/session"
 )
 
@@ -36,5 +37,28 @@ func TestWords(t *testing.T) {
 	s.Setup.Monitor = false
 	if got := Words(s, "the TV"); got != "the TV" {
 		t.Error(got)
+	}
+}
+
+// A monitor's Hue and Saturation may start at 50, so without values the app
+// asks for them instead of counting from 0.
+func TestMonitorColorStart(t *testing.T) {
+	s := session.New(session.Setup{Monitor: true, Color: true, Format: patterns.SDR}, "")
+	s.Phase, s.Cycle = ColorPhase("Magenta"), 1
+	p, _ := s.ColorPatch("Magenta")
+	c := p.Rel.Scale(100)
+	c.Y *= 0.8 // far off
+	s.Readings = append(s.Readings, session.Reading{ID: 1, Phase: s.Phase, Cycle: 1, Color: "Magenta", XYZ: c, Eval: evaluateColor(s, p, c)})
+	st := Next(s)
+	if st.Kind != "enter" || len(st.Controls) != 2 || strings.Contains(st.Message, "TV") {
+		t.Fatalf("%+v", st)
+	}
+	for _, c := range st.Controls {
+		if err := s.Correct(c, 50); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if st = Next(s); st.Kind != "adjust" || st.Changes[0].From != 50 || len(s.Adjustments) != 0 {
+		t.Errorf("%+v", st)
 	}
 }

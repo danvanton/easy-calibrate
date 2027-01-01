@@ -4,7 +4,7 @@ This page is about calibrating with HDR off. With HDR on, or to leave the monito
 
 Choose "A computer monitor" in Setup. The app shows the patterns on the monitor itself, full screen in the browser, and reads them one after another. It stops only when there is a setting to change. No USB stick.
 
-**Tested only with the demo's simulated monitor, in Chromium.** It has not been used with a real monitor and meter yet.
+**Mostly tested with the demo's simulated monitor.** The first session on a real one (an AORUS FV43U) is in progress.
 
 ## How it works
 
@@ -18,7 +18,7 @@ Choose "A computer monitor" in Setup. The app shows the patterns on the monitor 
 - **HDR off.** What a browser shows in HDR mode depends on Windows, the browser and the monitor together, so [HDR](monitors-hdr.md) has a pattern window of its own.
 - **Brightness is left alone.** On a monitor it is the amount of light, so it is set before starting.
 - **Red, Green and Blue** are one control each, usually from 0 to 100 and already at the top. The app never asks for more than the highest value: it brings the other colors down. They are judged on white (100 %), since there is no Offset or multi-point white balance.
-- **Colors** have Hue and Saturation, and no Brightness.
+- **Colors** have Hue and Saturation, and no Brightness. They may start at 50 instead of 0, so without a value in Setup the app asks what the monitor shows before the first change.
 - The target is gamma 2.2 by default.
 
 ## What can spoil the readings

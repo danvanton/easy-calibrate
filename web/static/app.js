@@ -273,9 +273,9 @@ function setupRequest() {
   const controls = {};
   const monitor = device() === 'monitor';
   for (const inp of controlInputs(f.color.checked ? '#setup-form' : '#controls-grid')) {
-    // Without a value the app asks for Brightness and Contrast when it needs
-    // them, and takes a monitor's Red, Green and Blue to be at their highest.
-    if (inp.value === '' && [...PICTURE, ...MONITOR_RGB].includes(inp.dataset.control)) continue;
+    // Without a value the app asks for Brightness, Contrast and a monitor's Hue
+    // and Saturation when it needs them, and takes a monitor's Red, Green and Blue to be at their highest.
+    if (inp.value === '' && (monitor || PICTURE.includes(inp.dataset.control))) continue;
     controls[inp.dataset.control] = Number(inp.value) || 0;
   }
   return {
@@ -313,7 +313,7 @@ function blankSettings() {
     const m = /^([^:]+):\s*$/.exec(line.trim());
     if (m) blank.push(m[1].trim());
   }
-  for (const inp of controlInputs(device() === 'monitor' && f.color.checked ? '#setup-form' : '#controls-grid')) {
+  for (const inp of controlInputs('#controls-grid')) {
     if (inp.value === '') blank.push(inp.dataset.control);
   }
   return blank;
@@ -522,7 +522,7 @@ function renderChanges(st) {
 
 function renderFix() {
   const enter = state.step.kind === 'enter';
-  $('adj-save').textContent = enter ? 'This is what the TV shows' : $('adj-fix').checked ? "Fix the app's numbers" : `The ${device()} now shows these values`;
+  $('adj-save').textContent = enter ? `This is what the ${device()} shows` : $('adj-fix').checked ? "Fix the app's numbers" : `The ${device()} now shows these values`;
 }
 $('adj-fix').addEventListener('change', () => {
   // Nothing was changed on the TV, so start from the numbers the app has.

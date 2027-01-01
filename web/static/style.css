@@ -43,6 +43,10 @@ input, select, textarea {
 input[type=radio], input[type=checkbox] { width: auto; display: inline; margin: 0; }
 textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 12px; }
+/* Labels can wrap. Each field's name, box and hint share the rows of the fields
+   beside it, so that the boxes line up. */
+.grid3 > label { display: grid; grid-row: span 3; grid-template-rows: subgrid; align-items: end; }
+.grid3 > label > .hint { align-self: start; }
 @media (max-width: 600px) { .grid3 { grid-template-columns: 1fr 1fr; } }
 .hint { color: var(--muted); font-size: 13px; }
 details { margin: 8px 0; }
