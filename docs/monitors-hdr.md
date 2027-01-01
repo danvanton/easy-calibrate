@@ -70,7 +70,9 @@ Not known: how it loads on a monitor without HDR, and whether the matrix reaches
 
 It is called "Built-in screen". It has no menu, so the guided settings are skipped, and the advice is about the charger, automatic brightness and the maker's color app instead. A black level of 0, as on an OLED, is fine in the math. The square to put the meter on is dimmed after 5 minutes.
 
-Not tried on a real one. Open questions:
+Tried on an ASUS Zenbook Q539ZD with test build 10 and a Spyder5. SDR: gray error 6.1 to 0.8, color error 5.4 to 0.4, white 246 to 219 nits. HDR stopped after measuring: its grays are about 40 % darker than HDR10 asks for, and a check on the color readings mistook that for a meter that had slipped off. Now that check ignores brightness, as the SDR one always did. With the saved readings the correction works out (`zenbook-hdr.txt`), but it hasn't been measured yet.
+
+Open questions:
 
 - ASUS's MyASUS (Splendid) [uses color profiles](https://www.asus.com/us/support/faq/1045740/) for its own modes. It may put them back over the app's, or the other way round.
 - Laptop OLEDs, such as the [Samsung panel in the Zenbook Q539ZD](https://www.notebookcheck.net/Asus-Zenbook-Flip-15-Q539ZD-OLED-display-is-40-percent-dimmer-than-what-the-manufacturer-is-advertising.631712.0.html), have red, green and blue pixels. The meters' OLED setting the app looks for is for the white OLEDs in LG TVs, so "OLED" may pick a wrong one on a meter that has it (the Spyder5 has none).
