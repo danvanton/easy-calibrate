@@ -18,6 +18,7 @@ const MENU_SECONDS = 5; // to close the monitor's menu after a change
 // be as well.
 let stage = null;
 let driving = false;
+let wakeLock = null; // keeps the screen from going to sleep
 let shownPatch = '';
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const secondWindow = () => location.hash === '#patterns';
@@ -40,17 +41,30 @@ async function fullScreen(phase) {
     if (!isFull()) await document.documentElement.requestFullscreen();
   } catch (e) { console.warn(e); }
   if (!isFull()) { showError('The browser did not allow full screen. Press F11, then the button again.'); return; }
-  if (stages) stages.postMessage('mine');
   showError(null);
   openStage(phase);
-  try { stage.lock = await navigator.wakeLock.request('screen'); } catch { /* the screen may go to sleep */ }
+  if (phase === 'run') takeOver();
   render();
+  await stayAwake();
+}
+
+// takeOver has any other page that is showing patterns pause.
+function takeOver() { if (stages) stages.postMessage('mine'); }
+
+async function stayAwake() {
+  if (!navigator.wakeLock || (wakeLock && !wakeLock.released)) return;
+  try { wakeLock = await navigator.wakeLock.request('screen'); } catch { return; /* the screen may go to sleep */ }
+  if (!stage) letSleep(); // closed in the meantime
+}
+function letSleep() {
+  if (wakeLock) wakeLock.release();
+  wakeLock = null;
 }
 
 function closeStage() {
   if (!stage) return;
-  if (stage.lock) stage.lock.release();
   stage = null;
+  letSleep();
   document.body.classList.remove('stage', 'reading');
   $('stage').hidden = $('stage-card').hidden = true;
   if (document.fullscreenElement) document.exitFullscreen();
@@ -60,7 +74,7 @@ function closeStage() {
 }
 
 function pause(message) {
-  if (!stage || stage.phase === 'move') return;
+  if (!stage || (stage.phase !== 'run' && stage.phase !== 'paused')) return;
   stage.phase = 'paused';
   stage.message = message;
   stage.touched = true;
@@ -133,7 +147,7 @@ function showPatch() {
 const newestWarning = () => {
   const id = (state.redo || [])[0];
   const r = id && state.session.readings.find((x) => x.id === id);
-  return !!(r && r.warning && warningSeen !== id);
+  return !!(r && r.warning && warningSeen !== warningKey(id));
 };
 const showing = () => !!(stage && stage.phase === 'run' && isFull() && !document.hidden);
 const canRead = () => showing() && state.session && state.step.kind === 'read' && !newestWarning();
@@ -158,6 +172,8 @@ async function drive() {
       await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
       await sleep(same ? SETTLE_SAME : SETTLE);
       if (!canRead()) break;
+      // Something was redone or changed in the other window meanwhile.
+      if (state.step.patch.rgb.join() !== key) continue;
       if (!patchTrue()) { pause('Something is changing the colors of web pages, such as a browser extension. Turn it off for this page.'); break; }
       const r = await api('POST', '/api/read', { level: patch.level, color: patch.color });
       shownPatch = key;
@@ -219,7 +235,7 @@ function renderStageCard(card, done, count) {
       ...found.map((t) => el('p', { class: 'warn', role: 'alert', text: t })),
       el('p', {}, el('b', { text: 'Check these first, or the readings will be off:' })),
       el('ul', { class: 'hint' }, ...checks().map((t) => el('li', { text: t }))),
-      buttons(button(found.length ? 'Start anyway' : 'Start reading', 'primary', () => { stage.phase = 'run'; render(); }), leave),
+      buttons(button(found.length ? 'Start anyway' : 'Start reading', 'primary', () => { stage.phase = 'run'; takeOver(); render(); }), leave),
       el('p', { class: 'hint', text: 'Press Esc at any time to stop.' }));
   } else if (stage.phase === 'paused') {
     say('Paused', el('p', { text: stage.message + ' Nothing is lost.' }),

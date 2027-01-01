@@ -586,7 +586,7 @@ function renderRedo() {
   const id = (state.redo || [])[0];
   const r = id && state.session.readings.find((x) => x.id === id);
   $('redo-row').hidden = !r || !!r.warning;
-  $('warning').hidden = !r || !r.warning || warningSeen === id;
+  $('warning').hidden = !r || !r.warning || warningSeen === warningKey(id);
   if (!r) return;
   $('warning-text').textContent = r.warning || '';
   for (const b of [$('redo'), $('warning-redo')]) {
@@ -598,9 +598,10 @@ function renderRedo() {
 
 // A monitor is read without anyone pressing Read, so after a warning the app
 // waits for an answer.
-let warningSeen = 0;
+let warningSeen = '';
+const warningKey = (id) => state.session.id + '/' + id; // each session numbers its readings from 1
 $('warning-ok').addEventListener('click', () => {
-  warningSeen = (state.redo || [])[0];
+  warningSeen = warningKey((state.redo || [])[0]);
   render();
 });
 
@@ -706,6 +707,9 @@ $('end').addEventListener('click', async () => {
     const { controls, setup } = state.session;
     await api('POST', '/api/session/close');
     await refresh();
+    // After a reload, Setup may still be on the other kind.
+    $('setup-form').device.value = setup.monitor ? 'monitor' : 'tv';
+    updateSetupVisibility();
     for (const inp of controlInputs()) {
       if (controls[inp.dataset.control] !== undefined) inp.value = controls[inp.dataset.control];
     }
