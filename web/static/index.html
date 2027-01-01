@@ -44,6 +44,14 @@
         </div>
         <p class="hint">Some monitors share Brightness, Contrast or Red, Green and Blue between the two. If you change those later, measure the other one again.</p>
       </div>
+      <div class="page" data-page="hdr-guided" hidden>
+        <h2>Are the monitor's HDR settings ready?</h2>
+        <p class="lead">Getting the monitor close first leaves less for the color profile to correct.</p>
+        <div class="tiles">
+          <label class="tile"><span class="tile-pic" data-tile="guide"></span><span class="tile-text"><b>No, guide me</b><small>The app measures its HDR modes, then helps with the settings your monitor lets you change.</small></span><input type="radio" name="hdrGuided" value="yes" checked></label>
+          <label class="tile"><span class="tile-pic" data-tile="profile"></span><span class="tile-text"><b>Yes, correct it as it is</b><small>Goes straight to measuring it and making the color profile.</small></span><input type="radio" name="hdrGuided" value="no"></label>
+        </div>
+      </div>
       <div class="page" data-page="way" hidden>
         <h2>How should it be corrected?</h2>
         
@@ -374,6 +382,7 @@ Light sensor: Off</textarea></label>
 <script src="setup.js"></script>
 <script src="prep.js"></script>
 <script src="hdr.js"></script>
+<script src="hdr-guide.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

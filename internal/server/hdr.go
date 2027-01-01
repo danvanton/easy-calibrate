@@ -90,6 +90,7 @@ func (s *Server) hdrView() *hdrState {
 		}
 		if st := p.run.State(); st.Phase != hdr.Idle && out.Run == nil {
 			st.Before, st.After = nil, nil // the page uses the results, which are smaller
+			st.Guide = st.Guide.WithoutReadings()
 			out.Run, out.Demo = &st, p.demo
 		}
 	}
@@ -112,7 +113,9 @@ func (s *Server) handleHDRDisplays(w http.ResponseWriter, r *http.Request) {
 
 var errHDRLocal = errors.New("a monitor can only be calibrated from the computer it is connected to")
 
-// handleHDR takes the steps: begin, measure, apply, trim, stop, close, undo.
+// handleHDR takes the steps: begin, measure, apply, trim, stop, close, undo,
+// and those of setting up the monitor first: guide, mode, use-mode, open, tune,
+// settle, next, back.
 func (s *Server) handleHDR(w http.ResponseWriter, r *http.Request) {
 	if !isLocal(r) {
 		fail(w, http.StatusForbidden, errHDRLocal)
@@ -124,6 +127,14 @@ func (s *Server) handleHDR(w http.ResponseWriter, r *http.Request) {
 		Display string      `json:"display"`
 		Meter   meterReq    `json:"meter"`
 		Options hdr.Options `json:"options"`
+
+		// For setting up the monitor first.
+		Guide  bool               `json:"guide"` // offer it
+		Name   string             `json:"name"`  // a mode or another choice
+		Open   []string           `json:"open"`
+		At     int                `json:"at"`
+		Values map[string]float64 `json:"values"`
+		Top    float64            `json:"top"`
 	}
 	if err := decode(r, &req); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -134,7 +145,9 @@ func (s *Server) handleHDR(w http.ResponseWriter, r *http.Request) {
 	var err error
 	switch r.PathValue("step") {
 	case "begin":
-		err = s.beginHDR(r, p, req.Display, req.Options.Gamma, req.Meter)
+		if err = s.beginHDR(r, p, req.Display, req.Options.Gamma, req.Meter); err == nil && req.Guide {
+			run.OfferGuide()
+		}
 	case "measure":
 		err = run.Measure()
 	case "apply":
@@ -144,7 +157,23 @@ func (s *Server) handleHDR(w http.ResponseWriter, r *http.Request) {
 	case "stop":
 		run.Stop()
 	case "close":
-		run.Close()
+		err = run.Close()
+	case "guide":
+		err = run.StartGuide()
+	case "mode":
+		err = run.TryMode(req.Name)
+	case "use-mode":
+		err = run.UseMode(req.Name)
+	case "open":
+		err = run.SetOpen(req.Open)
+	case "tune":
+		err = run.TryValues(req.At, req.Values, req.Name, req.Top)
+	case "settle":
+		err = run.SettleTask(req.At)
+	case "next":
+		err = run.NextTask(req.At, req.Name)
+	case "back":
+		err = run.BackGuide()
 	case "undo":
 		err = run.UndoNow(req.Display)
 	default:

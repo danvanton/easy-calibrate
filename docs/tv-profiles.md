@@ -12,6 +12,7 @@ Each TV is a JSON file in [`internal/tvs/profiles`](../internal/tvs/profiles). T
 | `pick` | What to do in that menu. `{color}`, `{c}` (its initial), `{part}` and `{level}` are filled in. |
 | `note`, `noteLevels` | A tip for that menu, optionally only for a range of gray levels. |
 | `monitor`, `rgbMax` | For computer monitors: marks it as one, and the highest value of its Red, Green and Blue. |
+| `hdrModes` | A monitor's HDR modes, and what can be changed in each: `extras` (Dark Enhance and the like), `dimming`, `temp`, `brightness`, `contrast`, `rgb`. Used to fill in the guided HDR steps. |
 | `sources` | Where the names come from. Required. |
 
 Don't guess: a wrong name is worse than none. Leave out a place you can't source, and the app falls back to its general wording.

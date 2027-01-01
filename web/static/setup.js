@@ -9,6 +9,7 @@ const onTV = () => device() === 'TV';
 const PAGES = [
   ['device', () => true],
   ['hdr', () => !onTV()],
+  ['hdr-guided', () => !onTV() && hdrOn()],
   ['way', () => !onTV() && !hdrOn()],
   ['model', () => !hdrChosen()],
   ['signal', onTV],

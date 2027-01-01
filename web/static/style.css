@@ -146,8 +146,8 @@ footer button.small { float: none; display: block; margin-top: 12px; }
 .ramp { display: flex; border-radius: 8px; overflow: hidden; }
 .ramp div { flex: 1; height: 72px; }
 @media (min-width: 860px) {
-  body:not(.stage) .card.step:has(> .pic:not([hidden])) { display: grid; grid-template-columns: 5fr 6fr; min-height: 420px; }
-  body:not(.stage) .step-body { padding: 32px; }
+  body:not(.stage, .hdr-place) .card.step:has(> .pic:not([hidden])) { display: grid; grid-template-columns: 5fr 6fr; min-height: 420px; }
+  body:not(.stage, .hdr-place) .step-body { padding: 32px; }
 }
 /* On a phone the main button stays in reach. */
 @media (max-width: 859px) and (min-height: 560px) { html { scroll-padding-bottom: 190px; } body:not(.stage) #guided :is(#suggestion .go, #read-row) { position: sticky; bottom: 0; background: var(--panel); padding: 10px 0; margin-top: 8px; } }
@@ -284,3 +284,11 @@ body.reading main { display: none; }
 /* The square to put the meter on is in the middle of the monitor. */
 body.hdr-place main { margin: 0; width: min(calc(50vw - 16vh), 460px); min-width: 280px; }
 body.hdr-place footer { display: none; }
+/* Setting up a monitor in HDR (hdr-guide.js) */
+fieldset.plain { border: 0; margin: 0; padding: 0; }
+.hint.block { display: block; }
+.tries .best td { color: var(--text); font-weight: 700; }
+#hdr .tries { margin-bottom: 14px; }
+#hdr .go + .hint { margin-top: 12px; }
+#hdr h3.or { margin-top: 20px; }
+#hdr button.link { display: block; padding-left: 0; text-align: left; }

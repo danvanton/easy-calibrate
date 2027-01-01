@@ -49,6 +49,8 @@ type State struct {
 	Notes    []string  `json:"notes,omitempty"`
 	Error    string    `json:"error,omitempty"`
 	Busy     bool      `json:"busy,omitempty"` // something is running, so this will change
+	// Guide is there if the monitor's own settings come first (guided.go).
+	Guide *Guide `json:"guide,omitempty"`
 
 	// Worked out from the readings.
 	BeforeScore  *Score   `json:"beforeScore,omitempty"`
@@ -215,7 +217,9 @@ func (r *Runner) start(from []Phase, to Phase, f func(context.Context, State) er
 		defer r.mu.Unlock()
 		r.busy, r.cancel = false, nil
 		r.st.Patch = ""
-		if errors.Is(err, ErrStopped) {
+		if errors.Is(err, ErrStopped) && slices.Contains(guidePhases, r.st.Phase) {
+			r.st.Error = "Stopped, because the patterns were clicked or Esc was pressed. Measure again when you're ready."
+		} else if errors.Is(err, ErrStopped) {
 			r.st.Error = "Stopped, because the patterns were clicked or Esc was pressed. Your color profile is the same as before."
 		} else if err != nil && !errors.Is(err, context.Canceled) {
 			r.st.Error = err.Error()
@@ -226,7 +230,7 @@ func (r *Runner) start(from []Phase, to Phase, f func(context.Context, State) er
 }
 
 func (r *Runner) save() {
-	if r.dir == "" || r.st.ID == "" || len(r.st.Before) == 0 {
+	if r.dir == "" || r.st.ID == "" || (len(r.st.Before) == 0 && r.st.Guide == nil) {
 		return
 	}
 	if err := writeJSON(filepath.Join(r.dir, r.st.ID+".json"), r.st.scored()); err != nil {
@@ -239,6 +243,17 @@ func (r *Runner) save() {
 func (r *Runner) Begin(key, gamma string, m meter.Meter) error {
 	if r.sdr && !slices.Contains([]string{Gamma22, Gamma24, GammaSRGB}, gamma) {
 		return errors.New("unknown gamma")
+	}
+	r.mu.Lock()
+	busy, open := r.busy, r.st.Phase != Idle
+	r.mu.Unlock()
+	if busy {
+		return errBusy
+	}
+	if open {
+		if err := r.Close(); err != nil {
+			return err
+		}
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -263,6 +278,9 @@ func (r *Runner) Begin(key, gamma string, m meter.Meter) error {
 		r.st.Options.Gamma = gamma
 	}
 	r.m = m
+	if a, ok := r.sys.(adjustable); ok {
+		a.Reset()
+	}
 	if err := r.openScreen(); err != nil {
 		r.st, r.m = State{}, nil
 		return err
@@ -379,6 +397,13 @@ func (r *Runner) beginNeutral(ctx context.Context, key string) error {
 			return nil
 		}
 	}
+	r.mu.Lock()
+	if u := r.undos[key]; u.Neutral != "" { // someone picked another profile meanwhile
+		if err := r.sys.Remove(key, u.Neutral); err != nil {
+			log.Print(err)
+		}
+	}
+	r.mu.Unlock()
 	p := &Profile{Min: d.Min, Peak: d.Peak, Full: math.Min(d.Full, d.Peak), Primaries: d.Primaries, Matrix: identity, SDR: r.sdr}
 	if r.sdr { // Windows may not know these with HDR off
 		if !(p.Full >= 50 && p.Min < p.Full/10) {
@@ -919,7 +944,7 @@ func (r *Runner) UndoNow(key string) error {
 	r.busy = false
 	r.mu.Unlock()
 	if mine && (err == nil || errors.As(err, new(offBut))) {
-		r.Close()
+		_ = r.Close()
 	}
 	return err
 }
@@ -935,13 +960,29 @@ func (r *Runner) Stop() {
 	}
 }
 
-// Close ends the calibration. A correction that is in use stays.
-func (r *Runner) Close() {
+// Close ends the calibration. A correction that is in use stays, and one that
+// was off for measuring comes back.
+func (r *Runner) Close() error {
 	r.Stop()
 	r.mu.Lock()
+	key, mine := r.st.Display.Key, !r.busy
+	if mine {
+		r.closeLocked()
+		r.busy = true // endNeutral can take a few seconds
+	}
+	r.mu.Unlock()
+	if !mine {
+		return errBusy
+	}
+	var err error
+	if key != "" {
+		err = r.endNeutral(key)
+	}
+	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.closeLocked()
+	r.busy = false
 	r.st = State{}
+	return err
 }
 
 func (r *Runner) closeLocked() {

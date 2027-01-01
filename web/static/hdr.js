@@ -8,6 +8,7 @@
 
 const hdrOn = () => $('setup-form').hdrMode.value === 'on';
 const hdrChosen = () => device() === 'monitor' && (hdrOn() || $('setup-form').sdrWay.value === 'profile');
+const hdrGuided = () => hdrOn() && $('setup-form').hdrGuided.value === 'yes';
 const runSDR = () => !!(state.hdr && state.hdr.run && state.hdr.run.sdr);
 const hdrDemo = () => $('setup-form').meterKind.value === 'sim';
 
@@ -21,10 +22,12 @@ async function hdrStep(step, body = {}) {
 
 // The parts of it, for the bar at the top.
 const HDR_STAGES = ['Setup', 'Measure', 'Correct', 'Check'];
+const HDR_GUIDED = ['Setup', 'Settings', 'Measure', 'Correct', 'Check'];
 function hdrStages() {
-  const { phase, total, progress } = state.hdr.run;
-  const at = { place: 1, measure: 1, review: 2, load: 2, check: 3, done: 3, reverted: 3 }[phase];
-  return [HDR_STAGES, at, ['measure', 'check'].includes(phase) && total ? `${Math.min(progress + 1, total)} of ${total}` : ''];
+  const { phase, total, progress, guide } = state.hdr.run;
+  let at = { modes: 1, open: 1, tune: 1, try: 1, place: 1, measure: 1, review: 2, load: 2, check: 3, done: 3, reverted: 3 }[phase];
+  if (guide && !atGuide(state.hdr.run)) at++; // it has one more
+  return [guide ? HDR_GUIDED : HDR_STAGES, at, ['measure', 'check', 'try'].includes(phase) && total ? `${Math.min(progress + 1, total)} of ${total}` : ''];
 }
 
 // ---------- Setup ----------
@@ -34,7 +37,7 @@ function renderHDRSetup() {
   const on = hdrChosen();
   const box = $('hdr-setup');
   box.hidden = !on;
-  const key = on ? `${hdrDemo()} ${hdrOn()}` : '';
+  const key = on ? `${hdrDemo()} ${hdrOn()} ${hdrGuided()}` : '';
   if (!on || box.dataset.for === key) return;
   box.dataset.for = key;
   loadHDRDisplays();
@@ -72,7 +75,7 @@ async function loadHDRDisplays() {
     const d = ready.find((x) => x.key === pick.value);
     const notes = await api('GET', '/api/tv?name=' + encodeURIComponent(d.name)).catch(() => null);
     if (ask !== hdrAsked || d.key !== pick.value) return;
-    todo.replaceChildren(...((notes && notes[sdr ? 'sdr' : 'hdr']) || (sdr ? [
+    todo.replaceChildren(...((hdrGuided() && ["The monitor's own settings come after this, one at a time."]) || (notes && notes[sdr ? 'sdr' : 'hdr']) || (sdr ? [
       "In the monitor's menu: pick the picture mode you want to use, and set its brightness the way you like it.",
       'Turn off local dimming, dynamic contrast, low blue light and anything else that changes the picture by itself.',
     ] : [
@@ -88,10 +91,10 @@ async function loadHDRDisplays() {
   if (ask !== hdrAsked) return;
   show(
     ready.length > 1 ? el('label', {}, 'Which one?', pick) : el('p', {}, el('b', { text: ready[0].name })),
-    el('p', { text: 'Set these first, then leave them alone. The correction is only right for the settings it was made with.' }),
+    el('p', { text: hdrGuided() ? 'Before you start:' : 'Set these first, then leave them alone. The correction is only right for the settings it was made with.' }),
     todo,
     ...(sdr ? [el('label', {}, 'Brightness curve', gamma), el('p', { class: 'hint', text: 'Gamma 2.2 is what most monitors, games and websites expect. 2.4 is darker, for films in a dark room.' })] : []),
-    button('Show me where to put the meter', 'primary wide', () => hdrStep('begin', { demo, sdr, display: pick.value, meter: meterRequest(), options: { gamma: gamma.value } })));
+    button('Show me where to put the meter', 'primary wide', () => hdrStep('begin', { demo, sdr, display: pick.value, guide: hdrGuided(), meter: meterRequest(), options: { gamma: gamma.value } })));
 }
 const again = () => button('Look again', 'secondary', loadHDRDisplays);
 
@@ -111,7 +114,7 @@ function renderHDRInstalled() {
 function renderHDR(allowed) {
   const run = allowed && state.hdr && state.hdr.run;
   if (allowed) renderHDRInstalled();
-  document.body.classList.toggle('hdr-place', !!run && run.phase === 'place');
+  document.body.classList.toggle('hdr-place', !!run && ['place', 'modes', 'open', 'tune'].includes(run.phase));
   $('hdr').hidden = !run;
   if (!run) { delete $('hdr').dataset.for; return false; }
   if (run.busy) schedulePoll(700);
@@ -119,7 +122,7 @@ function renderHDR(allowed) {
   const key = JSON.stringify(run);
   if ($('hdr').dataset.for === key) return true;
   $('hdr').dataset.for = key;
-  const kids = { place: hdrPlace, measure: hdrReading, load: hdrLoading, check: hdrReading, review: hdrReview, done: hdrDone, reverted: hdrReverted }[run.phase](run);
+  const kids = { place: hdrPlace, modes: guideModes, open: guideOpen, tune: guideTune, try: hdrReading, measure: hdrReading, load: hdrLoading, check: hdrReading, review: hdrReview, done: hdrDone, reverted: hdrReverted }[run.phase](run);
   const error = run.error ? [el('p', { class: 'error', role: 'alert', text: run.error })] : [];
   // What had the focus is drawn again, such as the Stop button after each reading.
   const was = $('hdr').contains(document.activeElement) && document.activeElement.matches('button, h2') && document.activeElement.textContent;
@@ -144,7 +147,8 @@ const row = (...kids) => el('div', { class: 'adjust-row' }, ...kids);
 const closeHDR = (text) => button(text, 'secondary', () => hdrStep('close'));
 const notesOf = (run) => (run.notes || []).map((t) => el('p', { class: 'warn', text: t }));
 
-function hdrPlace() {
+function hdrPlace(run) {
+  if (run.guide) return guidePlace(run);
   return [hdrCard('Put the meter on the gray square',
     el('p', { text: 'Lay it flat against the screen, in the middle of the square. If the square covers this text, move this window.' }),
     row(button('Start measuring', 'primary', () => hdrStep('measure')), closeHDR('Leave')),
@@ -153,7 +157,7 @@ function hdrPlace() {
 }
 
 function hdrReading(run) {
-  return [hdrCard(run.phase === 'check' ? 'Checking the correction' : 'Measuring your monitor',
+  return [hdrCard(run.phase === 'check' ? 'Checking the correction' : run.phase === 'try' ? (run.guide.now ? 'Measuring ' + run.guide.now : 'Getting ready') : 'Measuring your monitor',
     el('p', { text: run.total ? `Reading ${Math.min(run.progress + 1, run.total)} of ${run.total}: ${run.patch || ''}` : 'Getting ready…' }),
     el('progress', { max: run.total || 1, value: run.progress || 0, 'aria-label': 'Readings done' }),
     row(button('Stop', 'secondary', () => hdrStep('stop'))))];
@@ -224,8 +228,9 @@ function hdrDone(run) {
   const old = run.display.profile;
   return [pictured(hdrRamps(run), run.afterScore.grayAvg < 3 ? 'Your grays are on target' : 'The correction is on', hdrTiles(run), ...notesOf(run),
     el('p', { text: 'The correction is on, and you can take the meter off. Windows uses it for everything ' + (run.sdr ? 'while HDR is off' : 'in HDR') + ', and after a restart too.' }),
-    el('p', { class: 'hint', text: "Keep the monitor's settings as they are now." + (run.sdr ? '' : ` Games that ask for a peak brightness: enter ${fmt(run.newPeak, 0)} nits.`) }),
+    el('p', { class: 'hint', text: "Keep the monitor's settings as they are now" + (kept(run).length ? ', listed below.' : '.') + (run.sdr ? '' : ` Games that ask for a peak brightness: enter ${fmt(run.newPeak, 0)} nits.`) }),
     row(button('Keep it', 'primary', () => hdrStep('close')), button('Take it off', 'secondary', () => hdrStep('undo', { display: run.display.key }))),
+    ...keptList(run),
     el('p', { class: 'hint', text: 'You can also take it off later, from Setup' + (old && !old.startsWith('Easy Calibrate') ? `, or in Settings › System › Display › Color profile by choosing “${old}”.` : '.') }),
     el('details', {}, el('summary', { text: 'White looks tinted? Change it by eye' }),
       el('p', { class: 'hint', text: 'Meters can be a little off on some panels. Compare a white page with a screen you trust, and change one color by 1 or 2 at a time. The numbers above are from before this change. The screen may go dark for a few seconds.' }),
