@@ -357,6 +357,11 @@ Light sensor: Off</textarea></label>
         </div>
       </div>
 
+      <div id="redo-row" hidden>
+        <p><span id="redo-last"></span> <span class="tv-only">Was the wrong file playing, or did the meter move?</span><span class="monitor-only">Did the meter move?</span></p>
+        <button type="button" id="redo" class="secondary"></button>
+      </div>
+
       <div id="prep-nav" hidden><button type="button" id="prep-back" class="link">Back</button></div>
 
       <details id="eval" hidden>
@@ -367,10 +372,6 @@ Light sensor: Off</textarea></label>
       </details>
       <details id="trouble" hidden>
         <summary>Something wrong?</summary>
-        <div id="redo-row" class="trouble-row" hidden>
-          <p><span class="tv-only">Wrong pattern playing, or the meter moved?</span><span class="monitor-only">Did the meter move?</span></p>
-          <button type="button" id="redo" class="secondary"></button>
-        </div>
         <div id="skip-row" class="trouble-row" hidden>
           <p>Is a setting missing, or do you want to move on?</p>
           <div class="adjust-row">

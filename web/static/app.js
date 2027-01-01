@@ -528,7 +528,7 @@ function renderStep() {
 
   renderPrep(st);
   renderRedo();
-  $('trouble').hidden = st.kind === 'done' || videoRunning() || ['redo-row', 'skip-row', 'leave-row'].every((id) => $(id).hidden);
+  $('trouble').hidden = st.kind === 'done' || videoRunning() || ['skip-row', 'leave-row'].every((id) => $(id).hidden);
   $('note').hidden = !state.note || noteSeen();
   $('note-text').textContent = state.note || '';
 
@@ -736,17 +736,19 @@ $('skip-all').addEventListener('click', () => skip(true));
 
 const readingName = (r) => r.color ? `${r.color} ${r.level}%` : `${r.level}% gray`;
 
-// renderRedo offers to redo the newest reading, more loudly if it looks wrong.
+// renderRedo offers to redo the newest reading, right below the step, and more
+// loudly if it looks wrong.
 // Other readings that can be redone have a button in the log.
 function renderRedo() {
   const id = (state.redo || [])[0];
   const r = id && state.session.readings.find((x) => x.id === id);
-  $('redo-row').hidden = !r || !!r.warning;
   $('warning').hidden = !r || !r.warning || warningSeen === warningKey(id);
+  $('redo-row').hidden = !r || !$('warning').hidden || videoRunning() || (state.step.kind === 'done' && !!state.session.setup.monitor);
   if (!r) return;
   $('warning-text').textContent = r.warning || '';
+  $('redo-last').textContent = `Last reading: ${readingName(r)}, ${nits(r.eval.y)} nits.`;
   for (const b of [$('redo'), $('warning-redo')]) {
-    b.textContent = `Redo the last reading (${readingName(r)})`;
+    b.textContent = `Redo ${readingName(r)}`;
     b.disabled = busy;
     b.dataset.id = id;
   }

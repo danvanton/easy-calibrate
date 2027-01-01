@@ -165,6 +165,8 @@ footer button.small { float: none; display: block; margin-top: 12px; }
 @media (max-width: 859px) and (min-height: 560px) { html { scroll-padding-bottom: 190px; } body:not(.stage) #guided :is(#suggestion .go, #read-row) { position: sticky; bottom: 0; background: var(--panel); padding: 10px 0; margin-top: 8px; } }
 .file { color: var(--muted); overflow-wrap: anywhere; }
 .file:empty, #step-message:empty, #suggest-why:empty { display: none; }
+#redo-row { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); }
+#redo-row p { margin: 0 0 8px; }
 .trouble-row { padding: 10px 0; }
 .trouble-row + .trouble-row:not([hidden]) { border-top: 1px solid var(--line); }
 .trouble-row p { margin: 0 0 8px; }
