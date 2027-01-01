@@ -70,6 +70,9 @@ type Screen interface {
 // ErrStopped means the user clicked the patterns to stop.
 var ErrStopped = errors.New("stopped")
 
+// errNoReload is returned by Reload for a monitor without HDR.
+var errNoReload = errors.New("the monitor has no HDR to switch on for a moment")
+
 // ErrUnsupported is returned by everything on systems other than Windows.
 var ErrUnsupported = errors.New("this needs Windows 11, because the correction is a Windows color profile")
 

@@ -204,6 +204,9 @@ func (c connected) defaultProfile(subtype uintptr) string {
 }
 
 func (w windows) Displays() ([]Display, error) {
+	if procAddDisplayAssociation.Find() != nil { // Windows 10
+		return nil, ErrUnsupported
+	}
 	all, err := w.list()
 	out := make([]Display, len(all))
 	for i, c := range all {
@@ -302,6 +305,12 @@ func (w windows) Remove(key, name string) error {
 	const deleteFile = 1
 	_, _, _ = procUninstallColorProfile.Call(0, uintptr(unsafe.Pointer(wide(name))), deleteFile)
 	if err != nil {
+		// Fine if it was already gone, because someone removed it in Settings.
+		if p, e := profilePath(name); e == nil {
+			if _, e = os.Stat(p); errors.Is(e, os.ErrNotExist) && c.defaultProfile(w.subtype()) != name {
+				return nil
+			}
+		}
 		return fmt.Errorf("removing the color profile %s: %w", name, err)
 	}
 	return nil
@@ -336,7 +345,7 @@ func (w windows) Reload(key string) error {
 	before, after := uint32(0), uint32(1)
 	if w.sdr {
 		if !c.canHDR {
-			return errors.New("the monitor has no HDR to switch on for a moment")
+			return errNoReload
 		}
 		before, after = 1, 0
 	}

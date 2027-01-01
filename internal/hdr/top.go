@@ -34,7 +34,9 @@ func knee(rs []Reading) (below, full grayPoint, ok bool) {
 	peak := 0.0
 	gs := grays(rs)
 	for _, g := range gs {
-		peak = math.Max(peak, g.got.Y)
+		if planned[g.v] { // the extra ones can be a little brighter
+			peak = math.Max(peak, g.got.Y)
+		}
 	}
 	for _, g := range gs {
 		if !planned[g.v] {

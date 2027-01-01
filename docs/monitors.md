@@ -18,6 +18,7 @@ Choose "A computer monitor" in Setup. The app shows the patterns on the monitor 
 - **HDR off.** What a browser shows in HDR mode depends on Windows, the browser and the monitor together, so [HDR](monitors-hdr.md) has a pattern window of its own.
 - **Brightness is left alone.** On a monitor it is the amount of light, so it is set before starting.
 - **Red, Green and Blue** are one control each, usually from 0 to 100 and already at the top. The app never asks for more than the highest value: it brings the other colors down. They are judged on white (100 %), since there is no Offset or multi-point white balance.
+- **The app may overshoot** when a control does little at first and more later. On an AORUS FV43U, Green 100 to 95 took 1.8 nits off and 95 to 86 took 33. It recovers after a few more changes. Not fixed yet.
 - **Colors** have Hue and Saturation, and no Brightness. They may start at 50 instead of 0, so without a value in Setup the app asks what the monitor shows before the first change.
 - The target is gamma 2.2 by default.
 

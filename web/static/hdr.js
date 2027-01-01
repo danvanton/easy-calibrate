@@ -47,7 +47,6 @@ async function loadHDRDisplays() {
     displays = await api('GET', '/api/hdr/displays?' + (demo ? 'demo=1&' : '') + (sdr ? 'sdr=1' : ''));
   } catch (e) { if (ask === hdrAsked) show(el('p', { class: 'warn', text: e.message }), again()); return; }
   const ready = displays.filter((d) => d.hdr !== sdr && !(sdr && d.auto));
-  const notes = ready.length ? await api('GET', '/api/tv?name=' + encodeURIComponent(ready[0].name)).catch(() => null) : null;
   if (ask !== hdrAsked) return;
   if (!ready.length && sdr) {
     const auto = displays.find((d) => d.auto);
@@ -62,10 +61,12 @@ async function loadHDRDisplays() {
   }
   const pick = el('select', { id: 'hdr-display' }, ...ready.map((d) => el('option', { value: d.key, text: d.name })));
   const gamma = el('select', { id: 'hdr-gamma' }, ...[['2.2', 'Gamma 2.2'], ['2.4', 'Gamma 2.4'], ['srgb', 'sRGB']].map(([value, text]) => el('option', { value, text })));
-  show(
-    ready.length > 1 ? el('label', {}, 'Which one?', pick) : el('p', {}, el('b', { text: ready[0].name })),
-    el('p', { text: 'Set these first, then leave them alone. The correction is only right for the settings it was made with.' }),
-    el('ul', {}, ...((notes && notes[sdr ? 'sdr' : 'hdr']) || (sdr ? [
+  const todo = el('ul');
+  const advise = async () => { // for the monitor that is picked
+    const d = ready.find((x) => x.key === pick.value);
+    const notes = await api('GET', '/api/tv?name=' + encodeURIComponent(d.name)).catch(() => null);
+    if (ask !== hdrAsked || d.key !== pick.value) return;
+    todo.replaceChildren(...((notes && notes[sdr ? 'sdr' : 'hdr']) || (sdr ? [
       "In the monitor's menu: pick the picture mode you want to use, and set its brightness the way you like it.",
       'Turn off local dimming, dynamic contrast, low blue light and anything else that changes the picture by itself.',
     ] : [
@@ -74,7 +75,15 @@ async function loadHDRDisplays() {
     ])).concat([
       'In Windows: Night light off. In the graphics card\'s own app: color settings at their defaults.',
       'Let the monitor warm up for 30 minutes, and make the room dark.',
-    ]).map((t) => el('li', { text: t }))),
+    ]).map((t) => el('li', { text: t })));
+  };
+  pick.addEventListener('change', advise);
+  await advise();
+  if (ask !== hdrAsked) return;
+  show(
+    ready.length > 1 ? el('label', {}, 'Which one?', pick) : el('p', {}, el('b', { text: ready[0].name })),
+    el('p', { text: 'Set these first, then leave them alone. The correction is only right for the settings it was made with.' }),
+    todo,
     ...(sdr ? [el('label', {}, 'Brightness curve', gamma), el('p', { class: 'hint', text: 'Gamma 2.2 is what most monitors, games and websites expect. 2.4 is darker, for films in a dark room.' })] : []),
     button('Show me where to put the meter', 'primary', () => hdrStep('begin', { demo, sdr, display: pick.value, meter: meterRequest(), options: { gamma: gamma.value } })));
 }
@@ -85,9 +94,9 @@ function renderHDRInstalled() {
   const list = (state.hdr && state.hdr.installed) || [];
   $('hdr-installed').hidden = !list.length;
   $('hdr-installed').replaceChildren(...list.map((i) => el('div', { class: 'card' },
-    el('p', {}, el('b', { text: i.name }), ` uses a color profile made by Easy Calibrate ${i.sdr ? 'when HDR is off' : 'in HDR'}.`),
+    el('p', {}, el('b', { text: i.name }), ` has a color profile made by Easy Calibrate for ${i.sdr ? 'when HDR is off' : 'HDR'}.`),
     button('Take it off', 'secondary', () => hdrStep('undo', { demo: false, sdr: i.sdr, display: i.key })),
-    el('p', { class: 'hint', text: (i.original ? `This puts “${i.original}” back.` : 'There was no profile before.') + ' To measure again the same way, leave it on: the app switches it off meanwhile.' + (i.sdr ? " Before you change the monitor's own controls step by step, take it off." : '') }))));
+    el('p', { class: 'hint', text: (i.original ? `This puts “${i.original}” back, unless you have picked another one since.` : 'There was no profile before.') + ' To measure again the same way, leave it on: the app switches it off meanwhile.' + (i.sdr ? " Before you change the monitor's own controls step by step, take it off." : '') }))));
 }
 
 // ---------- The steps ----------

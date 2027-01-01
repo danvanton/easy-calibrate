@@ -2,9 +2,10 @@ package hdr
 
 import (
 	"context"
-	"errors"
+	"fmt"
 	"math"
 	"math/rand"
+	"os"
 	"sync"
 	"time"
 
@@ -130,7 +131,7 @@ func (s *Sim) ReadProfile(name string) ([]byte, error) {
 	if b, ok := s.profiles[name]; ok {
 		return b, nil
 	}
-	return nil, errors.New("no such profile")
+	return nil, fmt.Errorf("no such profile: %w", os.ErrNotExist)
 }
 
 func (s *Sim) Install(_, name string, data []byte) error {
@@ -144,7 +145,7 @@ func (s *Sim) SetDefault(_, name string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.profiles[name]; !ok {
-		return errors.New("no such profile")
+		return fmt.Errorf("no such profile: %w", os.ErrNotExist)
 	}
 	s.current = name
 	if !s.NeedsReload {

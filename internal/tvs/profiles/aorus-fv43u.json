@@ -37,7 +37,7 @@
   ],
   "sdr": [
     "Settings › Picture: choose Custom 1. Not Green: it can turn the whole picture green. Set Brightness the way you like it now.",
-    "Contrast 50, Gamma 2.2, Color Temp. Normal, Color Space Auto. Auto shows the strongest colors the monitor has, and the app corrects them.",
+    "Contrast 50, Gamma 2.2, Color Temp. Normal, or User Define if you set Red, Green and Blue step by step. Color Space Auto: it shows the strongest colors the monitor has, and the app corrects them.",
     "Settings › Picture › Local Dimming, DCR and Advance Contrast: off. They change the light with the picture, so nothing would measure right.",
     "Low Blue Light: 0. Black Equalizer: the way you want to keep it."
   ],

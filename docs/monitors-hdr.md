@@ -41,9 +41,11 @@ Setup has the same thing for SDR, for people who want to leave the monitor's own
 - **Matrix and curves:** in SDR, Windows decodes the signal, applies the matrix, encodes it again and then applies the curves. Sources differ on whether it uses the sRGB curve or gamma 2.2 for that ([Microsoft](https://learn.microsoft.com/windows/win32/wcs/display-calibration-mhc), [dantmnf](https://github.com/dantmnf/MHC2/blob/master/pipeline.md)). So the matrix leaves grays alone and the curves do all of the white balance: grays then come out right either way.
 - **Programs that manage color themselves**, such as browsers and photo editors, read the profile. It describes the corrected monitor: sRGB, or the panel's own colors if those were kept.
 - **"Automatically manage color for apps" must be off.** Windows then uses profiles in another way.
-- **Loading:** if the profile doesn't show up by itself, the app switches HDR on and off for a moment. On a monitor without HDR it can't, and asks for a restart.
+- **Loading:** if the profile doesn't show up by itself, the app switches HDR on and off for a moment. On a monitor without HDR it can't. It then says so and puts everything back.
 
-Seen on one PC (GeForce RTX 5070 Ti): a profile with altered curves tinted the desktop, Avatar: Frontiers of Pandora and Bastion with HDR off. **The correction itself has only been tried on a simulated monitor.** Not known: whether the matrix works in SDR, and whether it reaches the mouse pointer, which [others report](https://github.com/dantmnf/MHC2) it may not. On an 8-bit connection, smooth gradients may show faint steps.
+Seen on one PC (GeForce RTX 5070 Ti): a profile with altered curves tinted the desktop, Avatar: Frontiers of Pandora and Bastion with HDR off. On the same PC, the correction took an AORUS FV43U (Color Space on Auto, Red 100, Green 88, Blue 91 from the step-by-step way) from a gray error of 2.0 to 0.3, a color error of 5.9 to 0.5, and grays 21 to 0 % off in brightness. The worst color ended at 1.5. The brightest white went from 296 to 293 nits. So the matrix works in SDR too.
+
+Not known: how it loads on a monitor without HDR, and whether the matrix reaches the mouse pointer, which [others report](https://github.com/dantmnf/MHC2) it may not. On an 8-bit connection, smooth gradients may show faint steps.
 
 ## The profile
 
@@ -55,7 +57,7 @@ Seen on one PC (GeForce RTX 5070 Ti): a profile with altered curves tinted the d
 
 ## Undo
 
-What to put back is written to `hdr/undo.json` in the sessions folder before anything changes. Setup has a **Take it off** button for as long as a correction is in use. The app only ever removes profiles whose name starts with “Easy Calibrate”. The name also has the monitor, the brightest white in nits (the number to enter in games) and the date. By hand: Settings › System › Display › Color profile.
+What to put back is written to `undo.json` in the `hdr` or `sdr` folder of the sessions before anything changes. If a new correction measures worse or its check is stopped, the app's earlier correction comes back, or your own profile if there was none. A profile you picked yourself in the meantime is left alone. After switching back, the app checks that Windows really uses the old profile, the same way as for a new one. Setup has a **Take it off** button for as long as a correction is in use. The app only ever removes profiles whose name starts with “Easy Calibrate”. The name also has the monitor, the brightest white in nits (the number to enter in games) and the date. By hand: Settings › System › Display › Color profile.
 
 ## Seen on a real monitor
 

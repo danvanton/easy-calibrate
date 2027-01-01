@@ -129,11 +129,14 @@ func writeJSON(path string, v any) error {
 // computer stopped while measuring.
 func (r *Runner) Recover() {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	var keys []string
 	for key, u := range r.undos {
-		if u.Neutral == "" {
-			continue
+		if u.Neutral != "" {
+			keys = append(keys, key)
 		}
+	}
+	r.mu.Unlock()
+	for _, key := range keys {
 		if err := r.endNeutral(key); err != nil {
 			log.Printf("putting the color profile back: %v", err)
 		}
@@ -188,8 +191,8 @@ var errBusy = errors.New("wait until the current step is finished, or stop it")
 
 // start runs f on its own, unless something is running already. The phase is
 // set before it returns, so that nobody sees the old one and thinks that
-// nothing happened.
-func (r *Runner) start(from []Phase, to Phase, f func(context.Context) error) error {
+// nothing happened. f gets the state from before.
+func (r *Runner) start(from []Phase, to Phase, f func(context.Context, State) error) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.busy {
@@ -201,12 +204,13 @@ func (r *Runner) start(from []Phase, to Phase, f func(context.Context) error) er
 	ctx, cancel := context.WithCancel(context.Background())
 	r.busy, r.cancel, r.done = true, cancel, make(chan struct{})
 	r.st.Error = ""
+	was := r.st
 	r.st.Phase = to
 	done := r.done
 	go func() {
 		defer close(done)
 		defer cancel()
-		err := f(ctx)
+		err := f(ctx, was)
 		r.mu.Lock()
 		defer r.mu.Unlock()
 		r.busy, r.cancel = false, nil
@@ -311,7 +315,7 @@ func (r *Runner) update(f func(*State)) {
 
 // Measure reads the monitor without any correction.
 func (r *Runner) Measure() error {
-	return r.start([]Phase{Placing}, Measuring, func(ctx context.Context) (err error) {
+	return r.start([]Phase{Placing}, Measuring, func(ctx context.Context, _ State) (err error) {
 		r.update(func(st *State) { st.Before, st.Notes = nil, nil })
 		defer func() {
 			r.closeScreen()
@@ -330,11 +334,10 @@ func (r *Runner) Measure() error {
 			return err
 		}
 		readings, err := r.read(ctx, sci.plan(), sci.more, func(st *State, rs []Reading) { st.Before = rs })
-		r.mu.Lock()
-		e := r.endNeutral(key)
-		r.mu.Unlock()
-		if err == nil {
-			err = e
+		if e := r.endNeutral(key); e != nil && err != nil {
+			return fmt.Errorf("measuring ended early (%v). %v", err, e) // not wrapped, so that it is always shown
+		} else if e != nil {
+			return e
 		}
 		if err == nil {
 			if err = sci.check(readings); err != nil {
@@ -390,10 +393,11 @@ func (r *Runner) beginNeutral(ctx context.Context, key string) error {
 	return err
 }
 
-// endNeutral goes back to the profile from before beginNeutral. Call with
-// r.mu held.
+// endNeutral goes back to the profile from before beginNeutral.
 func (r *Runner) endNeutral(key string) error {
+	r.mu.Lock()
 	u, ok := r.undos[key]
+	r.mu.Unlock()
 	if !ok || u.Neutral == "" {
 		return nil
 	}
@@ -401,27 +405,57 @@ func (r *Runner) endNeutral(key string) error {
 	if back == "" {
 		back = u.Original
 	}
-	if err := r.switchTo(key, back); err != nil {
-		return err
+	now, err := r.display(key)
+	if err != nil {
+		return fmt.Errorf("putting your earlier color profile back: %w", err)
+	}
+	if theirs(now.Profile) {
+		back = now.Profile // picked by hand meanwhile
+	}
+	lost := r.switchTo(key, back)
+	if lost != nil && !errors.As(lost, new(offBut)) {
+		return lost
 	}
 	if err := r.sys.Remove(key, u.Neutral); err != nil {
 		log.Print(err) // not in use any more, so harmless
 	}
+	r.mu.Lock()
 	u.Neutral = ""
 	r.undos[key] = u
 	if u.Current == "" && len(u.Ours) == 0 {
 		delete(r.undos, key)
 	}
-	return r.saveUndos()
+	err = r.saveUndos()
+	r.mu.Unlock()
+	if err == nil {
+		err = lost
+	}
+	if err == nil {
+		err = r.settle(now, back)
+	}
+	return err
 }
 
+// theirs says whether a display's default profile is the user's own choice.
+func theirs(name string) bool { return name != "" && !strings.HasPrefix(name, appPrefix) }
+
+// offBut is returned when the app's profile is off, but something is not as it
+// was before.
+type offBut string
+
+func (e offBut) Error() string { return string(e) }
+
 // switchTo makes a profile the default. Without one ("") there is nothing to
-// do: removing the app's profile leaves none.
+// do: removing the app's profile leaves none. An offBut means that the profile
+// is gone.
 func (r *Runner) switchTo(key, name string) error {
 	if name == "" {
 		return nil
 	}
 	if err := r.sys.SetDefault(key, name); err != nil {
+		if _, e := r.sys.ReadProfile(name); errors.Is(e, os.ErrNotExist) {
+			return offBut(fmt.Sprintf("Your earlier color profile “%s” isn't installed any more, so the monitor has none now. You can pick one in Settings › System › Display › Color profile.", name))
+		}
 		return fmt.Errorf("putting your earlier color profile back: %w. Pick it yourself in Settings › System › Display › Color profile: %s", err, name)
 	}
 	return nil
@@ -506,27 +540,31 @@ func (r *Runner) install(ctx context.Context, d Display, p *Profile, neutral boo
 		err = r.waitLoaded(ctx, d.Key, p)
 	}
 	if err == nil {
-		if !neutral {
-			r.removeOlder(d.Key, name)
-		}
-		return name, nil
+		return name, nil // the app's earlier profiles stay until removeOlder
 	}
 	// Put back what was there.
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if e := r.switchTo(d.Key, d.Profile); e != nil {
-		return "", errors.Join(err, e) // the undo record stays, so Undo can try again
+	now, e := r.display(d.Key)
+	if e == nil {
+		e = r.switchTo(d.Key, d.Profile)
+	}
+	if e != nil {
+		return "", fmt.Errorf("%v. %v", err, e) // the undo record stays, so Undo can try again
 	}
 	_ = r.sys.Remove(d.Key, name)
+	r.mu.Lock()
 	r.undos[d.Key] = previous
 	if previous.Current == "" && len(previous.Ours) == 0 {
 		delete(r.undos, d.Key)
 	}
 	_ = r.saveUndos()
+	r.mu.Unlock()
+	if e := r.settle(now, d.Profile); e != nil {
+		return "", fmt.Errorf("%v. %v", err, e)
+	}
 	return "", err
 }
 
-// removeOlder takes the app's earlier profiles away once a new one is in use.
+// removeOlder takes the app's other profiles away.
 func (r *Runner) removeOlder(key, keep string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -569,7 +607,9 @@ func (r *Runner) waitLoaded(ctx context.Context, key string, p *Profile) error {
 	if ok, err := wait(); ok || err != nil {
 		return err
 	}
-	if err := r.sys.Reload(key); err != nil {
+	if err := r.sys.Reload(key); errors.Is(err, errNoReload) {
+		return errors.New("Windows didn't start using the new color profile. Switching HDR on for a moment would make it, but this monitor has no HDR. Nothing was changed. You can still calibrate the monitor with its own controls")
+	} else if err != nil {
 		return err
 	}
 	if ok, err := wait(); ok || err != nil {
@@ -644,16 +684,18 @@ func (r *Runner) read(ctx context.Context, plan []Patch, more func([]Reading) []
 }
 
 // Apply makes the correction, has Windows use it, and measures again. If that
-// comes out worse, the earlier profile is put back.
+// comes out worse or isn't finished, what was there before is put back.
 func (r *Runner) Apply(opt Options) error {
-	return r.start([]Phase{Review, Done, Reverted}, Loading, func(ctx context.Context) (err error) {
+	return r.start([]Phase{Review, Done, Reverted}, Loading, func(ctx context.Context, was State) error {
 		opt.Trim = [3]float64{} // by eye comes after measuring: see TrimWhite
-		st := r.State()
-		opt.Gamma = st.Options.Gamma
+		opt.Gamma = was.Options.Gamma
+		key := was.Display.Key
 		sci := scienceOf(r.sdr)
-		c, err := sci.solve(st.Before, opt)
+		// back shows the step from before again.
+		back := func() { r.update(func(st *State) { *st = was }) }
+		c, err := sci.solve(was.Before, opt)
 		if err != nil {
-			r.update(func(st *State) { st.Phase = Review })
+			back()
 			return err
 		}
 		r.update(func(st *State) {
@@ -663,33 +705,74 @@ func (r *Runner) Apply(opt Options) error {
 			}
 		})
 		defer r.closeScreen()
+		d, err := r.display(key)
+		if err != nil {
+			back()
+			return err
+		}
+		r.mu.Lock()
+		earlier := r.undos[key].Current
+		r.mu.Unlock()
+		if d.Profile != earlier { // not in use any more
+			earlier = ""
+		}
 		if err := r.use(ctx, c); err != nil {
-			r.update(func(st *State) { st.Phase = Review })
+			back()
 			return err
 		}
 		r.update(func(st *State) { st.Phase = Checking })
 		after, err := r.read(ctx, sci.checkPlan(), nil, func(st *State, rs []Reading) { st.After = rs })
+		var before, now Score
+		if err == nil {
+			before, _ = sci.evaluate(was.Before, opt)
+			now, _ = sci.evaluate(after, opt)
+			if !(now.Peak > before.Peak/10) {
+				err = errors.New("the meter saw almost no light. Is it still flat on the square? The correction wasn't kept")
+			}
+		}
 		if err != nil {
 			// Unchecked corrections aren't left on.
-			r.update(func(st *State) { st.Phase, st.After, st.Profile = Review, nil, "" })
-			if e := r.Undo(st.Display.Key); e != nil {
-				return fmt.Errorf("checking the correction ended early (%v), and taking it off failed: %v", err, e) // not wrapped, so that it is always shown
+			back()
+			if e := r.rollBack(key, earlier); e != nil {
+				return fmt.Errorf("checking the correction ended early (%v). %v", err, e) // not wrapped, so that it is always shown
 			}
 			return err
 		}
-		was, _ := sci.evaluate(st.Before, opt)
-		is, _ := sci.evaluate(after, opt)
-		if is.Total() >= was.Total() {
-			if err := r.Undo(st.Display.Key); err != nil {
+		if !(now.Total() < before.Total()) {
+			err := r.rollBack(key, earlier)
+			if err != nil && !errors.As(err, new(offBut)) {
 				r.update(func(st *State) { st.Phase = Done })
 				return fmt.Errorf("the correction made it worse, but taking it off failed: %w", err)
 			}
 			r.update(func(st *State) { st.Phase, st.Profile = Reverted, "" })
-			return nil
+			return err
 		}
+		r.removeOlder(key, r.State().Profile)
 		r.update(func(st *State) { st.Phase = Done })
 		return nil
 	})
+}
+
+// rollBack takes the newest correction off again: back to the app's earlier
+// one, if that was in use, or else to the user's own profile.
+func (r *Runner) rollBack(key, earlier string) error {
+	if earlier == "" {
+		return r.Undo(key)
+	}
+	now, err := r.display(key)
+	if err != nil {
+		return err
+	}
+	if err := r.switchTo(key, earlier); err != nil {
+		return err
+	}
+	r.mu.Lock()
+	u := r.undos[key]
+	u.Current = earlier
+	r.undos[key] = u
+	r.mu.Unlock()
+	r.removeOlder(key, earlier)
+	return r.settle(now, earlier)
 }
 
 // use installs a correction as the display's profile.
@@ -717,7 +800,7 @@ func (r *Runner) use(ctx context.Context, c *Correction) error {
 // TrimWhite changes the white of the correction in use by eye. It isn't
 // measured again: the meter would only say that white moved.
 func (r *Runner) TrimWhite(trim [3]float64) error {
-	return r.start([]Phase{Done}, Loading, func(ctx context.Context) error {
+	return r.start([]Phase{Done}, Loading, func(ctx context.Context, _ State) error {
 		defer r.update(func(st *State) { st.Phase = Done })
 		st := r.State()
 		opt := st.Options
@@ -729,24 +812,35 @@ func (r *Runner) TrimWhite(trim [3]float64) error {
 		if err := r.use(ctx, c); err != nil {
 			return err
 		}
+		r.removeOlder(st.Display.Key, r.State().Profile)
 		r.update(func(st *State) { st.Options = opt })
 		return nil
 	})
 }
 
 // Undo puts back the profile that was in use before the app's first one, and
-// removes the app's.
+// removes the app's. A profile the user has picked since then stays.
 func (r *Runner) Undo(key string) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 	u, ok := r.undos[key]
+	r.mu.Unlock()
 	if !ok {
 		return errors.New("there is nothing to undo")
 	}
-	if err := r.switchTo(key, u.Original); err != nil {
+	now, err := r.display(key)
+	if err != nil {
 		return err
 	}
-	was, e := r.display(key)
+	back := u.Original
+	if theirs(now.Profile) {
+		back = now.Profile
+	}
+	var lost error
+	if back != now.Profile {
+		if lost = r.switchTo(key, back); lost != nil && !errors.As(lost, new(offBut)) {
+			return lost
+		}
+	}
 	var failed error
 	names := u.Ours
 	if u.Neutral != "" {
@@ -758,37 +852,53 @@ func (r *Runner) Undo(key string) error {
 			failed = err
 		}
 	}
-	if u.Original == "" && failed != nil { // then one of them may still be in use
+	if (back == "" || lost != nil) && failed != nil { // then one of them may still be in use
 		return failed
 	}
+	r.mu.Lock()
 	delete(r.undos, key)
-	if err := r.saveUndos(); err != nil {
+	err = r.saveUndos()
+	r.mu.Unlock()
+	switch {
+	case err != nil:
 		return err
-	}
-	if u.Original == "" && e == nil && was.HDR != r.sdr { // in use right now
-		return r.waitUnloaded(was)
-	}
-	return nil
-}
-
-// waitUnloaded makes sure that Windows stops using the last profile when none
-// takes its place. As with loading, the brightness values show it.
-func (r *Runner) waitUnloaded(was Display) error {
-	gone := func() bool {
-		for end := time.Now().Add(r.LoadWait); ; time.Sleep(r.LoadWait / 12) {
-			if d, err := r.display(was.Key); err == nil && (d.Peak != was.Peak || d.Full != was.Full || d.Min != was.Min) {
-				return true
-			}
-			if !time.Now().Before(end) {
-				return false
-			}
-		}
-	}
-	if gone() {
+	case lost != nil:
+		_ = r.settle(now, "")
+		return lost
+	case back == now.Profile:
 		return nil
 	}
-	if err := r.sys.Reload(was.Key); err != nil {
-		return errors.New("the correction is removed, but Windows may go on using it until you sign out or restart")
+	return r.settle(now, back)
+}
+
+// settle makes sure that Windows uses the profile that was just made the
+// default ("" for none) instead of the one in use before. As with a new one,
+// the brightness values show it.
+func (r *Runner) settle(before Display, name string) error {
+	if before.HDR == r.sdr { // the other mode is on, so neither is in use
+		return nil
+	}
+	var want *Profile
+	if b, err := r.sys.ReadProfile(name); name != "" && err == nil {
+		want, _ = ParseProfile(b)
+	}
+	settled := func(d Display) bool {
+		if want != nil {
+			return math.Abs(d.Peak-want.Peak) < 1 && math.Abs(d.Full-want.Full) < 1
+		}
+		return d.Peak != before.Peak || d.Full != before.Full || d.Min != before.Min
+	}
+	for end := time.Now().Add(r.LoadWait); ; time.Sleep(r.LoadWait / 12) {
+		if d, err := r.display(before.Key); err == nil && settled(d) {
+			return nil
+		}
+		if !time.Now().Before(end) {
+			break
+		}
+	}
+	if err := r.sys.Reload(before.Key); err != nil {
+		log.Print(err)
+		return offBut("The color profile was switched back, but Windows may go on using the other one until you sign out or restart the computer.")
 	}
 	return nil
 }
@@ -797,18 +907,21 @@ func (r *Runner) waitUnloaded(was Display) error {
 // the calibration whose result is taken off.
 func (r *Runner) UndoNow(key string) error {
 	r.mu.Lock()
-	busy, mine := r.busy, r.st.Display.Key == key
-	r.mu.Unlock()
-	if busy {
+	if r.busy {
+		r.mu.Unlock()
 		return errBusy
 	}
-	if err := r.Undo(key); err != nil {
-		return err
-	}
-	if mine {
+	r.busy = true
+	mine := r.st.Display.Key == key
+	r.mu.Unlock()
+	err := r.Undo(key)
+	r.mu.Lock()
+	r.busy = false
+	r.mu.Unlock()
+	if mine && (err == nil || errors.As(err, new(offBut))) {
 		r.Close()
 	}
-	return nil
+	return err
 }
 
 // Stop ends what is running. Nothing is left half done.
