@@ -29,6 +29,8 @@ type Options struct {
 	Height   int     // default 2160
 	Window   float64 // window area as a fraction of the screen (0.10 = 10 %); 1 = full field
 	Duration time.Duration
+	Videos   bool    // also make the videos that have every pattern in one file
+	Hold     float64 // seconds per pattern in those
 	OutDir   string
 	FFmpeg   string // path to ffmpeg; found on PATH if empty
 	// HDR10 static metadata.
@@ -203,7 +205,23 @@ func Generate(ctx context.Context, o Options, progress func(Progress)) ([]Patch,
 	if o.Color {
 		plan = append(plan, Colors(o.Format, len(plan)+1)...)
 	}
+	var videos []Video
+	if o.Videos {
+		videos = []Video{CheckVideo(o.Format, o.Step, o.Color, o.Hold), FinderVideo(o.Format, o.Hold)}
+	}
+	total := len(plan) + len(videos)
 	var sums bytes.Buffer
+	finish := func(n int, file string) error {
+		sum, err := fileSHA256(filepath.Join(o.OutDir, file))
+		if err != nil {
+			return err
+		}
+		fmt.Fprintf(&sums, "%s  %s\n", sum, file)
+		if progress != nil {
+			progress(Progress{Done: n, Total: total, File: file})
+		}
+		return nil
+	}
 	for i, p := range plan {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -217,33 +235,69 @@ func Generate(ctx context.Context, o Options, progress func(Progress)) ([]Patch,
 				return nil, fmt.Errorf("%s: %w", p.File, err)
 			}
 		}
-		sum, err := fileSHA256(out)
-		if err != nil {
+		if err := finish(i+1, p.File); err != nil {
 			return nil, err
 		}
-		fmt.Fprintf(&sums, "%s  %s\n", sum, p.File)
-		if progress != nil {
-			progress(Progress{Done: i + 1, Total: len(plan), File: p.File})
+	}
+	for i, v := range videos {
+		out := filepath.Join(o.OutDir, v.File)
+		if err := encodeVideo(ctx, ff, tmp, o, v, out); err != nil {
+			return nil, fmt.Errorf("%s: %w", v.File, err)
+		}
+		if o.Verify {
+			if err := verifyVideo(ctx, ff, out, o, v); err != nil {
+				return nil, fmt.Errorf("%s: %w", v.File, err)
+			}
+		}
+		if err := finish(len(plan)+i+1, v.File); err != nil {
+			return nil, err
 		}
 	}
 	if err := os.WriteFile(filepath.Join(o.OutDir, "SHA256SUMS.txt"), sums.Bytes(), 0o644); err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(o.OutDir, "README.txt"), []byte(readme(o, plan)), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(o.OutDir, "README.txt"), []byte(readme(o, plan, videos)), 0o644); err != nil {
 		return nil, err
 	}
 	return plan, nil
 }
 
 func encodePatch(ctx context.Context, ff, tmp string, o Options, p Patch, out string) error {
+	// Encode two seconds once, then repeat that segment without re-encoding.
+	// A flat field compresses to almost nothing, so the files stay small.
+	seg, err := encodedSegment(ctx, ff, tmp, o, p)
+	if err != nil {
+		return err
+	}
+	loops := max(int(math.Ceil(o.Duration.Seconds()/segment))-1, 0)
+	return run(ctx, ff, append([]string{"-hide_banner", "-loglevel", "error", "-y",
+		"-stream_loop", strconv.Itoa(loops), "-i", filepath.Join(tmp, seg), "-c", "copy"}, outputArgs(p.Title, out)...)...)
+}
+
+// outputArgs are for writing a finished file.
+func outputArgs(title, out string) []string {
+	return []string{"-map_metadata", "-1", "-metadata", "title=" + title,
+		"-metadata", "comment=Easy Calibrate pattern. Do not transcode.",
+		"-movflags", "+faststart", "-tag:v", "hvc1", out}
+}
+
+// encodedSegment returns the name of the file in tmp that has two seconds of a
+// pattern, made the first time it is needed.
+func encodedSegment(ctx context.Context, ff, tmp string, o Options, p Patch) (string, error) {
+	name := fmt.Sprintf("segment-%d-%d-%d.mp4", p.Code10, p.Cb10, p.Cr10)
+	path := filepath.Join(tmp, name)
+	if _, err := os.Stat(path); err == nil {
+		return name, nil
+	}
+	return name, encodeSegment(ctx, ff, tmp, o, p, path)
+}
+
+// encodeSegment encodes two seconds of a pattern.
+func encodeSegment(ctx context.Context, ff, tmp string, o Options, p Patch, seg string) error {
 	raw := filepath.Join(tmp, "frame.yuv")
 	if err := os.WriteFile(raw, RawFrame(o.Width, o.Height, o.Window, p.Code10, p.Cb10, p.Cr10), 0o644); err != nil {
 		return err
 	}
-	// Encode two seconds once, then repeat that segment without re-encoding.
-	// A flat field compresses to almost nothing, so the files stay small.
-	seg := filepath.Join(tmp, "segment.mp4")
-	//
 	// The raw frame is tagged with its color space on the way in as well as
 	// out. Without that, ffmpeg 8 takes it for some other matrix and converts
 	// it, which shifts every color (grays survive).
@@ -251,31 +305,24 @@ func encodePatch(ctx context.Context, ff, tmp string, o Options, p Patch, out st
 	args = append(args, colorTags(o.Format)...)
 	args = append(args,
 		"-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-s", fmt.Sprintf("%dx%d", o.Width, o.Height),
-		"-r", "24", "-stream_loop", "-1", "-i", raw, "-t", "2",
+		"-r", "24", "-stream_loop", "-1", "-i", raw, "-t", strconv.Itoa(segment),
 		"-c:v", "libx265", "-preset", "ultrafast", "-profile:v", "main10", "-pix_fmt", "yuv420p10le",
 		"-x265-params", x265Params(o))
 	args = append(args, colorTags(o.Format)...)
 	args = append(args, "-tag:v", "hvc1", "-an", seg)
-	if err := run(ctx, ff, args...); err != nil {
-		return err
-	}
-	loops := int(math.Ceil(o.Duration.Seconds()/2)) - 1
-	if loops < 0 {
-		loops = 0
-	}
-	args = []string{"-hide_banner", "-loglevel", "error", "-y",
-		"-stream_loop", strconv.Itoa(loops), "-i", seg, "-c", "copy",
-		"-map_metadata", "-1", "-metadata", "title=" + p.Title,
-		"-metadata", "comment=Easy Calibrate pattern. Do not transcode.",
-		"-movflags", "+faststart", "-tag:v", "hvc1", out}
 	return run(ctx, ff, args...)
 }
 
 // VerifyFile decodes the first frame and checks the window and background
 // code values, so a bad encoder build can't silently shift levels.
 func VerifyFile(ctx context.Context, ff, path string, o Options, p Patch) error {
+	return verifyAt(ctx, ff, path, o, p, "0")
+}
+
+// verifyAt does the same for the frame at a time, in seconds.
+func verifyAt(ctx context.Context, ff, path string, o Options, p Patch, seek string) error {
 	o.defaults()
-	cmd := exec.CommandContext(ctx, ff, "-hide_banner", "-loglevel", "error", "-i", path,
+	cmd := exec.CommandContext(ctx, ff, "-hide_banner", "-loglevel", "error", "-ss", seek, "-i", path,
 		"-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
@@ -334,7 +381,7 @@ func fileSHA256(path string) (string, error) {
 	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
-func readme(o Options, plan []Patch) string {
+func readme(o Options, plan []Patch, videos []Video) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Easy Calibrate %s patterns\r\n\r\n", o.Format.Label())
 	fmt.Fprintf(&b, "%dx%d, 24 fps, HEVC Main 10, %s window on video black, about %d minutes each.\r\n",
@@ -348,8 +395,14 @@ func readme(o Options, plan []Patch) string {
 	b.WriteString("\r\nCopy this folder as is to a USB stick formatted as FAT32 or NTFS. Many TVs can't\r\nread exFAT and may say the stick is damaged.\r\n\r\nThen play the files in the TV's own media player.\r\n")
 	b.WriteString("Do not play them through a media server that might transcode: that changes the levels.\r\n")
 	b.WriteString("Easy Calibrate tells you which file to play at each step.\r\n\r\n")
+	for _, v := range videos {
+		fmt.Fprintf(&b, "%s\r\n", v.File)
+	}
 	for _, p := range plan {
 		fmt.Fprintf(&b, "%s\r\n", p.File)
+	}
+	if len(videos) > 0 {
+		b.WriteString("\r\nThe files that start with 00 show many patterns one after another. Play them from\r\nthe start and don't pause them.\r\n")
 	}
 	b.WriteString("\r\nSHA256SUMS.txt lists a checksum for each file, to check the copy.\r\n")
 	return b.String()

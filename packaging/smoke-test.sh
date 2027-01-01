@@ -35,8 +35,8 @@ esac
 
 echo "== pattern files, HDR10 and SDR (encodes, then checks what it decodes)"
 for f in hdr10 sdr; do
-  bare "$exe" patterns -format "$f" -step 50 -size 640x360 -minutes 0.1 -out "$work/$f" >"$work/log" 2>&1 || fail "$f patterns"
-  [ "$(ls "$work/$f"/*.mp4 | wc -l)" -eq 10 ] || fail "$f: wrong number of files"
+  bare "$exe" patterns -format "$f" -step 50 -size 640x360 -minutes 0.1 -hold 6 -out "$work/$f" >"$work/log" 2>&1 || fail "$f patterns"
+  [ "$(ls "$work/$f"/*.mp4 | wc -l)" -eq 12 ] || fail "$f: wrong number of files"
 done
 
 echo "== meter program starts"

@@ -151,6 +151,8 @@ func cmdPatterns(args []string) int {
 	color := fs.Bool("color", true, "also make the color patterns")
 	window := fs.Float64("window", 10, "window size in percent of the screen area (100 = full field)")
 	minutes := fs.Float64("minutes", 10, "length of each file in minutes")
+	videos := fs.Bool("videos", true, "also make the videos with all patterns in one file")
+	hold := fs.Float64("hold", patterns.DefaultHold, "seconds each pattern is up in those videos (30 for a slow meter)")
 	size := fs.String("size", "3840x2160", "resolution")
 	maxDML := fs.Int("max-dml", 1000, "HDR10 mastering display peak, nits")
 	maxCLL := fs.Int("max-cll", 1000, "HDR10 MaxCLL")
@@ -169,7 +171,8 @@ func cmdPatterns(args []string) int {
 	}
 	o := patterns.Options{Format: f, Step: *step, Color: *color, Width: w, Height: h, Window: *window / 100,
 		Duration: time.Duration(*minutes * float64(time.Minute)), OutDir: *out, FFmpeg: *ffmpeg,
-		MaxDML: *maxDML, MaxCLL: *maxCLL, MaxFALL: *maxFALL, Verify: true}
+		MaxDML: *maxDML, MaxCLL: *maxCLL, MaxFALL: *maxFALL, Verify: true,
+		Videos: *videos, Hold: *hold}
 	_, err = patterns.Generate(context.Background(), o, func(p patterns.Progress) {
 		fmt.Printf("[%d/%d] %s\n", p.Done, p.Total, p.File)
 	})

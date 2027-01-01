@@ -52,6 +52,8 @@ type Setup struct {
 	BeforeSweep bool               `json:"beforeSweep"` // measure the full grayscale first
 	Brightness  bool               `json:"brightness"`  // set Brightness and check Contrast before the white balance
 	Color       bool               `json:"color"`       // calibrate colors after the grayscale
+	Videos      bool               `json:"videos"`      // the USB stick has the videos with all patterns in one file
+	Hold        float64            `json:"hold"`        // seconds each pattern is up in those videos, 0 for the usual
 	Controls    map[string]float64 `json:"controls"`    // starting white balance and color tuner values
 	Meter       string             `json:"meter"`       // filled in by the app
 	MeterKind   string             `json:"meterKind"`   // "spotread" or "sim"
@@ -65,6 +67,7 @@ type Setup struct {
 func (s *Setup) Normalize() {
 	if s.Monitor {
 		s.Guided = false // its screens are written for TVs
+		s.Videos = false // the app shows the patterns itself
 		if s.Format == "" {
 			s.Format = patterns.SDR
 		}
@@ -263,8 +266,16 @@ type Session struct {
 	Undo        []UndoPoint         `json:"undo,omitempty"`      // state before each of the newest readings
 	Discarded   []Reading           `json:"discarded,omitempty"` // readings that were redone
 	Redoing     string              `json:"redoing,omitempty"`   // phase of a reading being redone
+	Video       *VideoRun           `json:"video,omitempty"`     // the last sweep read from one video
 
 	path string
+}
+
+// VideoRun says how reading a sweep from one video went.
+type VideoRun struct {
+	Phase  string `json:"phase"`
+	From   int    `json:"from"`   // SweepFrom at the time, which tells sweeps apart
+	Missed int    `json:"missed"` // patterns that were over before the meter could read them
 }
 
 // Response is what one click of a color control does to its color, in CIELAB
