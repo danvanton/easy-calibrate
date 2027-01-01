@@ -270,6 +270,7 @@ type Session struct {
 	Redoing     string              `json:"redoing,omitempty"`   // phase of a reading being redone
 	Video       *VideoRun           `json:"video,omitempty"`     // the last sweep read from one video
 	Finder      *Finder             `json:"finder,omitempty"`    // which gray each fine-tuning control changes
+	Ended       bool                `json:"ended,omitempty"`     // put away by the user, so the app doesn't offer to go on with it
 
 	path string
 }

@@ -49,6 +49,8 @@ type Server struct {
 	job     *patternJob
 	video   *videoRun // being read, or how the last one failed
 
+	unfinished *session.Session // from an earlier run of the app, not opened
+
 	readMu sync.Mutex // one meter reading at a time
 
 	// Correcting a monitor with a Windows color profile.
@@ -64,17 +66,16 @@ type patternJob struct {
 	cancel   context.CancelFunc
 }
 
-// New creates the server and resumes the latest session, if any.
+// New creates the server. If the latest session isn't finished, the page asks
+// whether to go on with it.
 func New(cfg Config, ui fs.FS) *Server {
 	if cfg.SimDelay == 0 {
 		cfg.SimDelay = 400 * time.Millisecond
 	}
 	s := &Server{cfg: cfg, ui: ui}
 	s.profiling = newProfiling(cfg)
-	if sess, err := session.Latest(cfg.SessionDir); err == nil && sess != nil && sess.Phase != guide.PhaseDone {
-		s.sess = sess
-		s.advanceLocked()
-		log.Printf("resumed session %s (%s)", sess.ID, sess.Phase)
+	if sess, err := session.Latest(cfg.SessionDir); err == nil && sess != nil && sess.Phase != guide.PhaseDone && !sess.Ended {
+		s.unfinished = sess
 	}
 	return s
 }
@@ -100,6 +101,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/quit", s.handleQuit)
 	mux.HandleFunc("POST /api/session", s.handleNewSession)
 	mux.HandleFunc("POST /api/session/close", s.handleCloseSession)
+	mux.HandleFunc("POST /api/session/{id}/resume", s.handleResume)
+	mux.HandleFunc("POST /api/session/{id}/end", s.handleEndUnfinished)
 	mux.HandleFunc("POST /api/read", s.handleRead)
 	mux.HandleFunc("POST /api/redo", s.handleRedo)
 	mux.HandleFunc("POST /api/adjust", s.handleAdjust)
@@ -247,9 +250,18 @@ func (s *Server) Close() {
 	}
 }
 
+// unfinished is what the page says about the session it asks about.
+type unfinished struct {
+	ID      string        `json:"id"`
+	Updated time.Time     `json:"updated"`
+	Setup   session.Setup `json:"setup"`
+	Title   string        `json:"title"` // of the step it was at
+}
+
 type stateResp struct {
 	Version    string            `json:"version"`
 	Session    *session.Session  `json:"session"`
+	Unfinished *unfinished       `json:"unfinished,omitempty"` // to ask about, while no session is open
 	Step       *guide.Step       `json:"step"`
 	Meter      string            `json:"meter"`
 	MeterError string            `json:"meterError,omitempty"`
@@ -308,6 +320,11 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 				continue // each screen of the setup says what it found
 			}
 			resp.StopText[k] = guide.Words(view, guide.StopMessage(v))
+		}
+	}
+	if u := s.unfinished; u != nil && s.sess == nil {
+		if view, err := u.Clone(); err == nil {
+			resp.Unfinished = &unfinished{ID: u.ID, Updated: u.Updated, Setup: u.Setup, Title: guide.Next(view).Title}
 		}
 	}
 	if s.m != nil {
@@ -452,6 +469,7 @@ func (s *Server) handleNewSession(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	s.endUnfinishedLocked()
 	s.sess = session.New(req.Setup, s.cfg.SessionDir)
 	s.syncSimLocked()
 	guide.Begin(s.sess)
@@ -469,7 +487,10 @@ func (s *Server) handleCloseSession(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.stopVideoLocked()
 	if s.sess != nil {
-		_ = s.sess.Save()
+		s.sess.Ended = true // or the app would ask about it at the next start
+		if err := s.sess.Save(); err != nil {
+			log.Printf("saving session: %v", err)
+		}
 	}
 	s.sess = nil
 	old := s.m
@@ -479,6 +500,48 @@ func (s *Server) handleCloseSession(w http.ResponseWriter, r *http.Request) {
 		_ = old.Close()
 	}
 	writeJSON(w, map[string]bool{"ok": true})
+}
+
+var errNotUnfinished = errors.New("that calibration isn't waiting any more. Reload the page")
+
+// handleResume goes on with the unfinished session.
+func (s *Server) handleResume(w http.ResponseWriter, r *http.Request) {
+	if s.profilingNow() != nil {
+		fail(w, http.StatusConflict, errors.New("close the other calibration first"))
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sess != nil || s.unfinished == nil || s.unfinished.ID != r.PathValue("id") {
+		fail(w, http.StatusConflict, errNotUnfinished)
+		return
+	}
+	s.sess, s.unfinished = s.unfinished, nil
+	s.advanceLocked()
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// handleEndUnfinished puts it away. Its file stays.
+func (s *Server) handleEndUnfinished(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.unfinished == nil || s.unfinished.ID != r.PathValue("id") {
+		fail(w, http.StatusConflict, errNotUnfinished)
+		return
+	}
+	s.endUnfinishedLocked()
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+func (s *Server) endUnfinishedLocked() {
+	if s.unfinished == nil {
+		return
+	}
+	s.unfinished.Ended = true
+	if err := s.unfinished.Save(); err != nil {
+		log.Printf("saving session: %v", err)
+	}
+	s.unfinished = nil
 }
 
 // ensureMeterLocked reopens the meter for a resumed session, with the

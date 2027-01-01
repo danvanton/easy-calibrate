@@ -38,7 +38,7 @@ func TestScreenTypeIsRecorded(t *testing.T) {
 	if su.Screen != "led" || su.DisplayType != "e" || su.TypeName != "LCD, White LED Backlight" || !strings.Contains(su.Meter, "screen type: Ordinary LED") {
 		t.Fatalf("recorded %+v", su)
 	}
-	h = New(cfg, fstest.MapFS{}).Handler() // resumed
+	h = reopened(t, cfg)
 	if w := post(t, h, "/api/read", nil); w.Code != 200 {
 		t.Fatalf("read: %d %s", w.Code, w.Body)
 	}

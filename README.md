@@ -61,7 +61,7 @@ While you measure, graphs show the red, green and blue balance and the brightnes
 
 When you're done, save the settings as a profile. It keeps every value with the before and after results, so you can look them up, print them, correct them by hand, or start the next calibration from them. Profiles are in a `profiles` folder inside the sessions folder.
 
-Everything is saved after every step, so you can stop and resume.
+Everything is saved after every step, so you can stop and resume. The next time, the app asks whether to continue or to start something new.
 
 ## Repository layout
 
