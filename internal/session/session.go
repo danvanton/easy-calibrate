@@ -39,10 +39,11 @@ type Setup struct {
 	Settings    map[string]string  `json:"settings"`    // other controls that affect readings
 	Level       Level              `json:"level"`
 	PassDE      float64            `json:"passDE"`      // pass threshold, 3.0 by default
-	SDRGamma    string             `json:"sdrGamma"`    // "bt1886", "2.2", "2.4"
+	SDRGamma    string             `json:"sdrGamma"`    // what SDR is scored against: "bt1886", or a gamma such as "2.2"
 	Step        float64            `json:"step"`        // gray plan step, percent
 	GainLevel   float64            `json:"gainLevel"`   // patch used for Gain, default 80
 	OffsetLevel float64            `json:"offsetLevel"` // patch used for Offset, default 20
+	Guided      bool               `json:"guided"`      // go through the TV's settings one by one first
 	BeforeSweep bool               `json:"beforeSweep"` // measure the full grayscale first
 	Brightness  bool               `json:"brightness"`  // set Brightness and check Contrast before the white balance
 	Color       bool               `json:"color"`       // calibrate colors after the grayscale
@@ -107,6 +108,7 @@ const (
 	Brightness = "Brightness"
 	Contrast   = "Contrast"
 	Gamma      = "Gamma" // picked by name, so its value is kept with the text settings
+	Preset     = "Color temperature"
 )
 
 // ColorControls are the color tuner (CMS) controls for one color.
@@ -152,6 +154,8 @@ type Reading struct {
 	Eval  Eval         `json:"eval"`
 	// Warning says why the reading looks wrong, if it does.
 	Warning string `json:"warning,omitempty"`
+	// Choice is what the setting being compared was set to (guided setup).
+	Choice string `json:"choice,omitempty"`
 }
 
 // Adjustment is one menu change, tied to the readings around it.
@@ -208,6 +212,7 @@ type Session struct {
 	FinePoints  int                 `json:"finePoints,omitempty"` // 10 or 20 while and after fine-tuning
 	FineRound   int                 `json:"fineRound,omitempty"`  // times fine-tuning was started
 	SweepFrom   int                 `json:"sweepFrom,omitempty"`  // readings up to this ID belong to an earlier final sweep
+	PrepFrom    int                 `json:"prepFrom,omitempty"`   // guided setup readings up to this ID are out of date
 	Noise       float64             `json:"noise"`
 	Stops       map[string]string   `json:"stops"` // "gain/1" -> reason
 	Cycles      []CycleSummary      `json:"cycles"`
@@ -392,6 +397,9 @@ func (s *Session) settingKey(name string) string {
 
 // Choice is what a setting that is picked by name is set to, "" if not known.
 func (s *Session) Choice(name string) string {
+	if name == Preset {
+		return strings.TrimSpace(s.Setup.Preset)
+	}
 	return strings.TrimSpace(s.Setup.Settings[s.settingKey(name)])
 }
 
@@ -438,7 +446,14 @@ func (s *Session) CorrectChoice(name, choice string) error {
 	return nil
 }
 
+// Note records what a setting says without logging it as a change.
+func (s *Session) Note(name, value string) { s.setChoice(name, strings.TrimSpace(value)) }
+
 func (s *Session) setChoice(name, choice string) {
+	if name == Preset {
+		s.Setup.Preset = choice
+		return
+	}
 	key := s.settingKey(name)
 	if s.Setup.Settings == nil {
 		s.Setup.Settings = map[string]string{}
@@ -680,6 +695,11 @@ func copyF(m map[string]float64) map[string]float64 {
 
 // CopyControls returns a copy of the current control values.
 func (s *Session) CopyControls() map[string]float64 { return copyF(s.Controls) }
+
+// Begin records the start snapshot again, once the guided setup is through.
+func (s *Session) Begin() {
+	s.Start = Snapshot{Time: time.Now(), Preset: s.Setup.Preset, Settings: copyS(s.Setup.Settings), Controls: copyF(s.Controls)}
+}
 
 // Finish records the end snapshot.
 func (s *Session) Finish() {

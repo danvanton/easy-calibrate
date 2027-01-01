@@ -41,4 +41,4 @@ This replaces the rules in [milestone 1](milestone-1.md) for Gain, Offset and fi
 - Brightness aims at the 10 % step only. On the U8H in HDR, 20 % stayed 60 % too light at the best setting; the report says so but the app only guides Gamma in SDR.
 - The Gamma step has the first SDR session's readings as a test, but hasn't been used on a real TV.
 - Offsets are tuned on 20 %, and what that does to the color at 10 % in HDR is below what the meter can judge.
-- The Backlight isn't guided. The report gives the measured white and the usual range for SDR.
+- The Backlight is only asked about in the [guided setup](guided-setup.md). The report gives the measured white and the usual range for SDR.
