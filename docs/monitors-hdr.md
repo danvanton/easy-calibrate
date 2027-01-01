@@ -1,0 +1,51 @@
+# Computer monitors in HDR
+
+With HDR on, most monitors lock their color controls. So the app doesn't guide the monitor's menu here. It makes a **Windows HDR color profile**, which the graphics card applies to everything on the screen. On one PC (Windows 11, GeForce RTX 5070 Ti) such a profile was seen to reach the desktop and an HDR game, Avatar: Frontiers of Pandora, in borderless and fullscreen.
+
+**Status: not yet measured on a real monitor.** The math and the steps are tested against a simulated one, and the pattern window's pixels on Windows in software.
+
+Windows 11 only. On other systems, and without a meter, the demo works. The code is in `internal/hdr`, the page in `web/static/hdr.js`.
+
+## Steps
+
+1. **Put the meter on the square.** A small square is on top of everything, in the middle of the monitor.
+2. **Measure.** 37 patterns: grays from black to full white, colors, and some checks. If the active profile already corrects something, a neutral one takes its place meanwhile.
+3. **Correct and check.** The app makes the profile, has Windows use it, and measures again. If the result is worse overall, the earlier profile comes back by itself.
+4. **Keep it or take it off.** White can also be changed by eye.
+
+## Patterns
+
+- HDR10 signal values (PQ, BT.2020, 10 bits), drawn in a window of the app's own with Direct3D 11 (`dxgi_windows.go`, `window_windows.go`). It fills rectangles and uses nothing else of it. Windows is told that they are HDR10 values, which it [doesn't tone map](https://learn.microsoft.com/windows/win32/direct3darticles/high-dynamic-range).
+- The patch covers 10 % of the screen, on black. The line along the bottom shows progress.
+- The Windows setting for SDR brightness has no effect on them.
+
+## The correction
+
+The monitor is taken to be three channels, each with its own curve, that add up (`model.go`):
+
+- **Matrix:** the color of each channel, fitted to Rec.709 colors at about 100 nits. P3 colors are measured too, but only to check.
+- **Curves:** each channel's light for each gray. The profile's curves undo them, so that every gray is neutral and as bright as HDR10 asks.
+- **The top:** the brightest white is where the first channel runs out. Above that the curves are flat, or the brightest whites would be tinted. This costs a little peak brightness. The profile tells games the new peak.
+- **The dark end:** under 2 nits the meter's color isn't trusted (a Spyder5 misses blue there), so those grays get the color correction of the 2-nit one.
+
+Readings that can't be right, such as a brighter gray measuring darker, stop the calibration with a reason. Drift, and bright colors that don't add up to white, give a note.
+
+Scores are the same as for TVs: tint of the grays in delta E 2000 relative to the measured peak, and the whole error of the colors relative to white at their level.
+
+## The profile
+
+[Microsoft's format](https://learn.microsoft.com/windows/win32/wcs/display-calibration-mhc): an ICC profile with an `MHC2` tag (`profile.go`). Learned on a real PC:
+
+- Windows **silently ignores** a profile whose full-screen brightness (`lumi`) is above its peak. The calls succeed and it shows as the default.
+- So the app checks that Windows now reports the new profile's brightness values. They always differ a little from the old ones for this reason. If they don't show up in 3 seconds, it switches HDR off and on, which makes Windows read the profile again.
+- Programs started inside some other apps get a private copy of the registry. Windows then never sees the change. The check catches that as well.
+
+## Undo
+
+What to put back is written to `hdr/undo.json` in the sessions folder before anything changes. Setup has a **Take it off** button for as long as a correction is in use. The app only ever removes profiles whose name starts with “Easy Calibrate HDR”. By hand: Settings › System › Display › Color profile.
+
+## Not known yet
+
+- How accurate a Spyder5 is at several hundred nits and on a quantum dot panel. Nothing the app measures can tell, which is why white can be changed by eye.
+- Whether graphics cards other than the one above apply the matrix as documented. The check after correcting would show it.
+- How much local dimming changes the result for real pictures, which aren't a patch on black.

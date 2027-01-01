@@ -37,7 +37,7 @@ No source mentions a 10-point menu, so choosing 10-point fine-tuning gives the g
 
 ## AORUS FV43U (computer monitor)
 
-Nothing here has been checked on a real FV43U.
+Only what it says in HDR has been checked on a real FV43U.
 
 | What | Status |
 |---|---|
@@ -49,5 +49,7 @@ Nothing here has been checked on a real FV43U.
 | Red, Green and Blue going up to 100 | Guess, from the values in Tom's Hardware's review (100, 97, 99) |
 | Gamma choices 1.8 to 2.6, measuring about 0.2 above their names | KitGuru's review. Tom's Hardware measured about 2.28 at the default setting, which is closer. |
 | sRGB picture mode having no color adjustments, and Auto color space not switching | Tom's Hardware's review |
+| With HDR on: HDR 1000, HDR_Game and HDR_Movie lock Brightness and Contrast; HDR_Game and HDR_Movie leave Dark, Light and Color Enhance and Local Dimming open | Seen by the owner of one |
+| 0 being the neutral value of those three | Guess |
 | Whether Color works together with Color Space set to sRGB | Unknown |
 | The same names in OSD Sidekick | Guess. Its manual only says most options are similar to the monitor's menu. |

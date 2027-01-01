@@ -1,0 +1,726 @@
+package hdr
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"math"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/danvanton/easy-calibrate/internal/meter"
+)
+
+// Phase is where a calibration is.
+type Phase string
+
+const (
+	Idle      Phase = ""         // nothing going on
+	Placing   Phase = "place"    // the square is up, to put the meter on
+	Measuring Phase = "measure"  // reading the monitor as it is
+	Review    Phase = "review"   // measured; nothing changed yet
+	Loading   Phase = "load"     // Windows is taking the new profile
+	Checking  Phase = "check"    // reading with the correction on
+	Done      Phase = "done"     // the correction is on
+	Reverted  Phase = "reverted" // it made things worse, so it was taken off
+)
+
+// State is a calibration, for the page and the file it is saved in.
+type State struct {
+	Phase    Phase     `json:"phase"`
+	ID       string    `json:"id"`
+	Display  Display   `json:"display"`
+	Meter    string    `json:"meter"`
+	Progress int       `json:"progress"` // patches read
+	Total    int       `json:"total"`
+	Patch    string    `json:"patch,omitempty"` // being read
+	Options  Options   `json:"options"`
+	Profile  string    `json:"profile,omitempty"` // the one made
+	NewPeak  float64   `json:"newPeak,omitempty"` // brightest white it allows
+	Before   []Reading `json:"before,omitempty"`
+	After    []Reading `json:"after,omitempty"`
+	Notes    []string  `json:"notes,omitempty"`
+	Error    string    `json:"error,omitempty"`
+
+	// Worked out from the readings.
+	BeforeScore  *Score   `json:"beforeScore,omitempty"`
+	AfterScore   *Score   `json:"afterScore,omitempty"`
+	BeforeResult []Result `json:"beforeResult,omitempty"`
+	AfterResult  []Result `json:"afterResult,omitempty"`
+}
+
+// undo is what it takes to put a display back. It is on disk before anything
+// is changed in Windows, so it survives a crash.
+type undo struct {
+	Name     string   `json:"name"`              // the monitor's
+	Original string   `json:"original"`          // default profile before the app's first one, "" for none
+	Ours     []string `json:"ours"`              // profiles the app added
+	Current  string   `json:"current"`           // the app's profile in use, "" if none
+	Neutral  string   `json:"neutral,omitempty"` // in use only while measuring
+}
+
+// Runner does one calibration at a time.
+type Runner struct {
+	sys System
+	dir string // where runs and undo.json are kept, "" to keep nothing
+
+	// Settle is the wait after a patch appears, longer for dark ones.
+	Settle time.Duration
+	// LoadWait is how long Windows gets to take a profile before HDR is
+	// switched off and on.
+	LoadWait time.Duration
+
+	mu     sync.Mutex
+	st     State
+	undos  map[string]undo
+	m      meter.Meter
+	screen Screen
+	cancel context.CancelFunc
+	busy   bool
+	done   chan struct{} // closed when the work in progress ends
+}
+
+// NewRunner makes one that keeps its files in dir.
+func NewRunner(sys System, dir string) *Runner {
+	r := &Runner{sys: sys, dir: dir, Settle: 1200 * time.Millisecond, LoadWait: 3 * time.Second, undos: map[string]undo{}}
+	if dir != "" {
+		if b, err := os.ReadFile(filepath.Join(dir, "undo.json")); err == nil {
+			if err := json.Unmarshal(b, &r.undos); err != nil {
+				log.Printf("reading undo.json: %v", err)
+			}
+		}
+	}
+	return r
+}
+
+func (r *Runner) saveUndos() error {
+	if r.dir == "" {
+		return nil
+	}
+	return writeJSON(filepath.Join(r.dir, "undo.json"), r.undos)
+}
+
+func writeJSON(path string, v any) error {
+	b, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(path+".tmp", b, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(path+".tmp", path)
+}
+
+// Recover takes off a neutral profile that was left on because the app or the
+// computer stopped while measuring.
+func (r *Runner) Recover() {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for key, u := range r.undos {
+		if u.Neutral == "" {
+			continue
+		}
+		if err := r.endNeutral(key); err != nil {
+			log.Printf("putting the color profile back: %v", err)
+		}
+	}
+}
+
+// Installed is a display that has one of the app's corrections.
+type Installed struct {
+	Key      string `json:"key"`
+	Name     string `json:"name"`
+	Profile  string `json:"profile"`
+	Original string `json:"original"`
+}
+
+// Installed lists the displays with a correction.
+func (r *Runner) Installed() []Installed {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := []Installed{}
+	for k, u := range r.undos {
+		if u.Current != "" {
+			out = append(out, Installed{k, u.Name, u.Current, u.Original})
+		}
+	}
+	slices.SortFunc(out, func(a, b Installed) int { return strings.Compare(a.Name+a.Key, b.Name+b.Key) })
+	return out
+}
+
+// State returns a copy with the scores filled in.
+func (r *Runner) State() State {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.st.scored()
+}
+
+func (st State) scored() State {
+	if st.Phase != Measuring && len(st.Before) > 0 {
+		s, res := Evaluate(st.Before)
+		st.BeforeScore, st.BeforeResult = &s, res
+	}
+	if st.Phase != Checking && len(st.After) > 0 {
+		s, res := Evaluate(st.After)
+		st.AfterScore, st.AfterResult = &s, res
+	}
+	return st
+}
+
+var errBusy = errors.New("wait until the current step is finished, or stop it")
+
+// start runs f on its own, unless something is running already.
+func (r *Runner) start(from []Phase, f func(context.Context) error) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.busy {
+		return errBusy
+	}
+	if !slices.Contains(from, r.st.Phase) {
+		return errors.New("that isn't the next step. Reload the page")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	r.busy, r.cancel, r.done = true, cancel, make(chan struct{})
+	r.st.Error = ""
+	done := r.done
+	go func() {
+		defer close(done)
+		defer cancel()
+		err := f(ctx)
+		r.mu.Lock()
+		defer r.mu.Unlock()
+		r.busy, r.cancel = false, nil
+		r.st.Patch = ""
+		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, ErrStopped) {
+			r.st.Error = err.Error()
+		}
+		r.save()
+	}()
+	return nil
+}
+
+func (r *Runner) save() {
+	if r.dir == "" || r.st.ID == "" || len(r.st.Before) == 0 {
+		return
+	}
+	if err := writeJSON(filepath.Join(r.dir, r.st.ID+".json"), r.st.scored()); err != nil {
+		log.Printf("saving the HDR calibration: %v", err)
+	}
+}
+
+// Begin shows the square to put the meter on. It takes over the meter.
+func (r *Runner) Begin(key string, m meter.Meter) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.busy {
+		return errBusy
+	}
+	d, err := r.display(key)
+	if err != nil {
+		return err
+	}
+	if !d.HDR {
+		return fmt.Errorf("HDR is off for %s. Turn it on with Windows key + Alt + B, then try again", d.Name)
+	}
+	r.closeLocked()
+	r.st = State{Phase: Placing, ID: time.Now().Format("20060102-150405"), Display: d, Meter: m.Describe(), Options: Options{Curve: true, Colors: true}}
+	r.m = m
+	if err := r.openScreen(); err != nil {
+		r.st, r.m = State{}, nil
+		return err
+	}
+	return nil
+}
+
+// openScreen puts the square up. Call with r.mu held.
+func (r *Runner) openScreen() error {
+	s, err := r.sys.Open(r.st.Display.Key)
+	if err != nil {
+		return err
+	}
+	if err := s.Place(); err != nil {
+		s.Close()
+		return err
+	}
+	r.screen = s
+	return nil
+}
+
+func (r *Runner) display(key string) (Display, error) {
+	all, err := r.sys.Displays()
+	if err != nil {
+		return Display{}, err
+	}
+	for _, d := range all {
+		if d.Key == key {
+			return d, nil
+		}
+	}
+	return Display{}, errors.New("the monitor is no longer connected")
+}
+
+func (r *Runner) closeScreen() {
+	r.mu.Lock()
+	s := r.screen
+	r.screen = nil
+	r.mu.Unlock()
+	if s != nil {
+		s.Close()
+	}
+}
+
+func (r *Runner) update(f func(*State)) {
+	r.mu.Lock()
+	f(&r.st)
+	r.mu.Unlock()
+}
+
+// Measure reads the monitor without any correction.
+func (r *Runner) Measure() error {
+	return r.start([]Phase{Placing}, func(ctx context.Context) (err error) {
+		r.update(func(st *State) { st.Phase, st.Before, st.Notes = Measuring, nil, nil })
+		defer func() {
+			r.closeScreen()
+			if err != nil { // back to placing the meter
+				r.mu.Lock()
+				defer r.mu.Unlock()
+				r.st.Phase, r.st.Before = Placing, nil
+				if e := r.openScreen(); e != nil {
+					err = errors.Join(err, e)
+				}
+			}
+		}()
+		key := r.State().Display.Key
+		if err := r.beginNeutral(ctx, key); err != nil {
+			return err
+		}
+		readings, err := r.read(ctx, Plan(), func(st *State, rs []Reading) { st.Before = rs })
+		r.mu.Lock()
+		e := r.endNeutral(key)
+		r.mu.Unlock()
+		if err == nil {
+			err = e
+		}
+		if err == nil {
+			err = Check(readings)
+		}
+		if err != nil {
+			return err
+		}
+		r.update(func(st *State) { st.Phase, st.Notes = Review, Doubts(readings) })
+		return nil
+	})
+}
+
+// beginNeutral switches to a profile without corrections if the one in use
+// has any. Otherwise the new correction would be worked out on top of them.
+func (r *Runner) beginNeutral(ctx context.Context, key string) error {
+	d, err := r.display(key)
+	if err != nil {
+		return err
+	}
+	if d.Profile == "" {
+		return nil
+	}
+	if b, err := r.sys.ReadProfile(d.Profile); err == nil {
+		if p, err := ParseProfile(b); err == nil && p.Neutral() {
+			return nil
+		}
+	}
+	p := &Profile{Description: "Easy Calibrate: no correction, while measuring", Min: d.Min, Peak: d.Peak, Full: math.Min(d.Full, d.Peak), Primaries: d.Primaries, Matrix: identity}
+	r.closeScreen() // HDR may have to go off and on
+	_, err = r.install(ctx, d, p, true)
+	return err
+}
+
+// endNeutral goes back to the profile from before beginNeutral. Call with
+// r.mu held.
+func (r *Runner) endNeutral(key string) error {
+	u, ok := r.undos[key]
+	if !ok || u.Neutral == "" {
+		return nil
+	}
+	back := u.Current
+	if back == "" {
+		back = u.Original
+	}
+	if err := r.switchTo(key, back); err != nil {
+		return err
+	}
+	if err := r.sys.Remove(key, u.Neutral); err != nil {
+		log.Print(err) // not in use any more, so harmless
+	}
+	u.Neutral = ""
+	r.undos[key] = u
+	if u.Current == "" && len(u.Ours) == 0 {
+		delete(r.undos, key)
+	}
+	return r.saveUndos()
+}
+
+// switchTo makes a profile the default. Without one ("") there is nothing to
+// do: removing the app's profile leaves none.
+func (r *Runner) switchTo(key, name string) error {
+	if name == "" {
+		return nil
+	}
+	if err := r.sys.SetDefault(key, name); err != nil {
+		return fmt.Errorf("putting your earlier color profile back: %w. Pick it yourself in Settings › System › Display › Color profile: %s", err, name)
+	}
+	return nil
+}
+
+func profileName(display string, neutral bool) string {
+	clean := strings.Map(func(c rune) rune {
+		if c < ' ' || c > '~' || strings.ContainsRune(`\/:*?"<>|.`, c) {
+			return '-'
+		}
+		return c
+	}, display)
+	if len(clean) > 40 {
+		clean = clean[:40]
+	}
+	// Windows remembers profiles by name, so each one gets its own.
+	name := profilePrefix + clean + " " + time.Now().Format("2006-01-02 150405.000")
+	if neutral {
+		name += " measuring"
+	}
+	return strings.ReplaceAll(name, ".", "-") + ".icm"
+}
+
+// install has Windows use a profile, and makes sure that it does: Windows
+// reports success even for a profile it ignores. What it then says about the
+// monitor's brightness is the only sign, so that is always a little different
+// from before.
+func (r *Runner) install(ctx context.Context, d Display, p *Profile, neutral bool) (string, error) {
+	p.Peak, p.Full = math.Round(p.Peak), math.Floor(p.Full)
+	p.Full = math.Min(p.Full, p.Peak)
+	if math.Abs(p.Peak-d.Peak) < 2 && math.Abs(p.Full-d.Full) < 2 {
+		p.Full -= 3
+	}
+	data, err := p.Encode(time.Now())
+	if err != nil {
+		return "", err
+	}
+	name := profileName(d.Name, neutral)
+
+	r.mu.Lock()
+	u, known := r.undos[d.Key]
+	if !known || (u.Current == "" && u.Neutral == "") || (d.Profile != u.Current && !strings.HasPrefix(d.Profile, profilePrefix)) {
+		// The user's own choice, possibly made since the last calibration.
+		u.Original, u.Current = d.Profile, ""
+	}
+	u.Name = d.Name
+	previous := u
+	if neutral {
+		u.Neutral = name
+	} else {
+		u.Ours = append(slices.Clone(u.Ours), name)
+		u.Current = name
+	}
+	r.undos[d.Key] = u
+	err = r.saveUndos()
+	r.mu.Unlock()
+	if err != nil {
+		return "", fmt.Errorf("saving how to undo it, so nothing was changed: %w", err)
+	}
+
+	err = r.sys.Install(d.Key, name, data)
+	if err == nil {
+		err = r.waitLoaded(ctx, d.Key, p)
+	}
+	if err == nil {
+		if !neutral {
+			r.removeOlder(d.Key, name)
+		}
+		return name, nil
+	}
+	// Put back what was there.
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if e := r.switchTo(d.Key, d.Profile); e != nil {
+		return "", errors.Join(err, e) // the undo record stays, so Undo can try again
+	}
+	_ = r.sys.Remove(d.Key, name)
+	r.undos[d.Key] = previous
+	if previous.Current == "" && len(previous.Ours) == 0 {
+		delete(r.undos, d.Key)
+	}
+	_ = r.saveUndos()
+	return "", err
+}
+
+// removeOlder takes the app's earlier profiles away once a new one is in use.
+func (r *Runner) removeOlder(key, keep string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u := r.undos[key]
+	left := []string{keep}
+	for _, n := range u.Ours {
+		if n == keep {
+			continue
+		}
+		if err := r.sys.Remove(key, n); err != nil {
+			log.Print(err)
+			left = append(left, n) // Undo tries again
+		}
+	}
+	u.Ours = left
+	r.undos[key] = u
+	if err := r.saveUndos(); err != nil {
+		log.Print(err)
+	}
+}
+
+func (r *Runner) waitLoaded(ctx context.Context, key string, p *Profile) error {
+	loaded := func() bool {
+		d, err := r.display(key)
+		return err == nil && math.Abs(d.Peak-p.Peak) < 1 && math.Abs(d.Full-p.Full) < 1
+	}
+	wait := func() (bool, error) {
+		for end := time.Now().Add(r.LoadWait); ; {
+			if loaded() {
+				return true, nil
+			}
+			if !time.Now().Before(end) {
+				return false, nil
+			}
+			if err := sleep(ctx, min(250*time.Millisecond, r.LoadWait/4)); err != nil {
+				return false, err
+			}
+		}
+	}
+	if ok, err := wait(); ok || err != nil {
+		return err
+	}
+	if err := r.sys.Reload(key); err != nil {
+		return err
+	}
+	if ok, err := wait(); ok || err != nil {
+		return err
+	}
+	return errors.New("Windows didn't take the color profile, so your earlier one was put back. Turn HDR off and on with Windows key + Alt + B, then try again")
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	select {
+	case <-time.After(d):
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+
+// read shows the patches one by one and reads each.
+func (r *Runner) read(ctx context.Context, plan []Patch, keep func(*State, []Reading)) ([]Reading, error) {
+	r.mu.Lock()
+	r.st.Progress, r.st.Total = 0, len(plan)
+	if r.screen == nil {
+		if err := r.openScreen(); err != nil {
+			r.mu.Unlock()
+			return nil, err
+		}
+	}
+	w, m, settle := r.screen, r.m, r.Settle
+	r.mu.Unlock()
+	if m == nil {
+		return nil, errors.New("the meter isn't connected any more. Start again")
+	}
+	var out []Reading
+	for i, p := range plan {
+		r.update(func(st *State) { st.Progress, st.Patch = i, p.Name })
+		if err := w.Show(p, float64(i)/float64(len(plan))); err != nil {
+			return nil, err
+		}
+		wait := settle
+		if i == 0 || p.Level < 25 {
+			wait *= 2 // panels and local dimming are slowest in the dark
+		}
+		if err := sleep(ctx, wait); err != nil {
+			return nil, err
+		}
+		if err := w.Check(); err != nil {
+			return nil, err
+		}
+		got, err := m.Read(ctx)
+		if err != nil && ctx.Err() == nil {
+			got, err = m.Read(ctx) // once more, in case of a hiccup
+		}
+		if err != nil {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
+			return nil, fmt.Errorf("reading the meter: %w", err)
+		}
+		if err := w.Check(); err != nil { // stopped or covered during the reading
+			return nil, err
+		}
+		out = append(out, Reading{Patch: p, XYZ: got.XYZ, Raw: got.Raw})
+		r.update(func(st *State) { keep(st, slices.Clone(out)) })
+	}
+	return out, nil
+}
+
+// Apply makes the correction, has Windows use it, and measures again. If that
+// comes out worse, the earlier profile is put back.
+func (r *Runner) Apply(opt Options) error {
+	return r.start([]Phase{Review, Done, Reverted}, func(ctx context.Context) (err error) {
+		opt.Trim = [3]float64{} // by eye comes after measuring: see TrimWhite
+		st := r.State()
+		c, err := Solve(st.Before, opt)
+		if err != nil {
+			return err
+		}
+		r.update(func(st *State) { st.Phase, st.Options, st.After, st.Notes = Loading, opt, nil, Doubts(st.Before) })
+		defer r.closeScreen()
+		if err := r.use(ctx, c); err != nil {
+			r.update(func(st *State) { st.Phase = Review })
+			return err
+		}
+		r.update(func(st *State) { st.Phase = Checking })
+		after, err := r.read(ctx, CheckPlan(), func(st *State, rs []Reading) { st.After = rs })
+		if err != nil {
+			// Unchecked corrections aren't left on.
+			r.update(func(st *State) { st.Phase, st.After, st.Profile = Review, nil, "" })
+			return errors.Join(err, r.Undo(st.Display.Key))
+		}
+		was, _ := Evaluate(st.Before)
+		is, _ := Evaluate(after)
+		if is.Total() >= was.Total() {
+			if err := r.Undo(st.Display.Key); err != nil {
+				return err
+			}
+			r.update(func(st *State) { st.Phase, st.Profile = Reverted, "" })
+			return nil
+		}
+		r.update(func(st *State) { st.Phase = Done })
+		return nil
+	})
+}
+
+// use installs a correction as the display's profile.
+func (r *Runner) use(ctx context.Context, c *Correction) error {
+	st := r.State()
+	d, err := r.display(st.Display.Key)
+	if err != nil {
+		return err
+	}
+	p := &Profile{Description: "Easy Calibrate HDR: " + d.Name + ", " + time.Now().Format("2006-01-02 15:04"),
+		Min: st.Display.Min, Peak: c.Peak, Full: c.Full, Primaries: st.Display.Primaries, Matrix: c.Matrix, Curves: c.Curves}
+	if p.Min >= p.Full/10 { // nonsense from the monitor
+		p.Min = 0
+	}
+	name, err := r.install(ctx, d, p, false)
+	if err != nil {
+		return err
+	}
+	r.update(func(st *State) { st.Profile, st.NewPeak = name, p.Peak })
+	return nil
+}
+
+// TrimWhite changes the white of the correction in use by eye. It isn't
+// measured again: the meter would only say that white moved.
+func (r *Runner) TrimWhite(trim [3]float64) error {
+	return r.start([]Phase{Done}, func(ctx context.Context) error {
+		st := r.State()
+		opt := st.Options
+		opt.Trim = trim
+		c, err := Solve(st.Before, opt)
+		if err != nil {
+			return err
+		}
+		if err := r.use(ctx, c); err != nil {
+			return err
+		}
+		r.update(func(st *State) { st.Options = opt })
+		return nil
+	})
+}
+
+// Undo puts back the profile that was in use before the app's first one, and
+// removes the app's.
+func (r *Runner) Undo(key string) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	u, ok := r.undos[key]
+	if !ok {
+		return errors.New("there is nothing to undo")
+	}
+	if err := r.switchTo(key, u.Original); err != nil {
+		return err
+	}
+	var failed error
+	names := u.Ours
+	if u.Neutral != "" {
+		names = append(slices.Clone(names), u.Neutral)
+	}
+	for _, n := range names {
+		if err := r.sys.Remove(key, n); err != nil {
+			log.Print(err)
+			failed = err
+		}
+	}
+	if u.Original == "" && failed != nil { // then one of them may still be in use
+		return failed
+	}
+	delete(r.undos, key)
+	return r.saveUndos()
+}
+
+// UndoNow is Undo for the page: not in the middle of something, and it ends
+// the calibration whose result is taken off.
+func (r *Runner) UndoNow(key string) error {
+	r.mu.Lock()
+	busy, mine := r.busy, r.st.Display.Key == key
+	r.mu.Unlock()
+	if busy {
+		return errBusy
+	}
+	if err := r.Undo(key); err != nil {
+		return err
+	}
+	if mine {
+		r.Close()
+	}
+	return nil
+}
+
+// Stop ends what is running. Nothing is left half done.
+func (r *Runner) Stop() {
+	r.mu.Lock()
+	cancel, done := r.cancel, r.done
+	r.mu.Unlock()
+	if cancel != nil {
+		cancel()
+		<-done
+	}
+}
+
+// Close ends the calibration. A correction that is in use stays.
+func (r *Runner) Close() {
+	r.Stop()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.closeLocked()
+	r.st = State{}
+}
+
+func (r *Runner) closeLocked() {
+	if r.screen != nil {
+		r.screen.Close()
+		r.screen = nil
+	}
+	if r.m != nil {
+		_ = r.m.Close()
+		r.m = nil
+	}
+}

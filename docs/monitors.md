@@ -1,5 +1,7 @@
 # Computer monitors
 
+This page is about calibrating with HDR off. With HDR on it works differently: see [monitors-hdr.md](monitors-hdr.md).
+
 Choose "A computer monitor" in Setup. The app shows the patterns on the monitor itself, full screen in the browser, and reads them one after another. It stops only when there is a setting to change. No USB stick.
 
 **Tested only with the demo's simulated monitor, in Chromium.** It has not been used with a real monitor and meter yet.
@@ -13,7 +15,7 @@ Choose "A computer monitor" in Setup. The app shows the patterns on the monitor 
 
 ## What differs from a TV
 
-- **SDR only.** What a browser shows in HDR mode depends on Windows, the browser and the monitor together, so those readings couldn't be trusted without more work.
+- **HDR off.** What a browser shows in HDR mode depends on Windows, the browser and the monitor together, so [HDR](monitors-hdr.md) has a pattern window of its own.
 - **Brightness is left alone.** On a monitor it is the amount of light, so it is set before starting.
 - **Red, Green and Blue** are one control each, usually from 0 to 100 and already at the top. The app never asks for more than the highest value: it brings the other colors down. They are judged on white (100 %), since there is no Offset or multi-point white balance.
 - **Colors** have Hue and Saturation, and no Brightness.
@@ -33,7 +35,3 @@ The app guides the monitor's own controls and makes no color profile, because ga
 | Another window over the square | Can't be detected unless the reading comes out wrong; the app asks. |
 
 An old color profile shouldn't be put back afterwards: it describes the monitor with its old settings.
-
-## Later
-
-Corrections on the computer's side, such as Windows HDR color profiles, would be for what the monitor's own controls can't reach. They would come after this flow, with a second round of readings.

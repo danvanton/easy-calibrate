@@ -57,10 +57,11 @@ function render() {
   const s = state.session;
   setDevice(s ? s.setup.monitor : $('setup-form').device.value === 'monitor');
   const page = renderProfiles();
-  $('setup').hidden = !!s || page;
+  const hdr = renderHDR(!s && !page);
+  $('setup').hidden = !!s || page || hdr;
   $('guided').hidden = !s || page;
   if (!s) {
-    $('badge').textContent = '';
+    $('badge').textContent = hdr ? `${state.hdr.run.display.name} · HDR` : '';
     renderSetup();
     renderSetupProfile();
   } else {
@@ -148,6 +149,7 @@ function renderSetup() {
 function updateSetupVisibility() {
   const f = $('setup-form');
   switchDevice(f.device.value === 'monitor');
+  renderHDRSetup();
   $('spotread-opts').hidden = f.meterKind.value !== 'spotread';
   const guided = guidedSetup();
   $('own-settings').hidden = guided; // asked one by one later
@@ -318,6 +320,7 @@ function blankSettings() {
 
 $('setup-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
+  if (hdrChosen()) return; // Enter in a field; it has its own button
   showError(null);
   const blank = blankSettings();
   const asked = $('blank-settings');

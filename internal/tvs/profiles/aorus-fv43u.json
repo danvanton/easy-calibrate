@@ -35,6 +35,11 @@
     {"name": "Black Equalizer", "path": ["Settings", "Gaming", "Black Equalizer"], "note": "It makes dark grays lighter or darker. Set it how you want to keep it."},
     {"name": "HDR", "path": ["Settings", "Display", "HDR"], "note": "Only for HDMI. Calibrate with HDR off in Windows too."}
   ],
+  "hdr": [
+    "Settings › Picture: choose HDR_Movie or HDR_Game. The HDR 1000 mode locks the settings below.",
+    "Dark Enhance, Light Enhance and Color Enhance: 0 or off. They change the picture on top of what the app corrects.",
+    "Local Dimming: the way you normally use it."
+  ],
   "sources": [
     {"url": "https://inquirecontent2.ingrammicro.com/User-Manual/1068646422.pdf", "for": "Gigabyte's FV43U manual: every name in a path, User Define with Red, Green and Blue, hue and saturation for six colors, and the control button."},
     {"url": "https://www.tomshardware.com/reviews/gigabyte-aorus-fv43u-review-king-of-the-43-inch-class", "for": "Picture modes, Color Space, Local Dimming, the Brightness values, and Red 100, Green 97, Blue 99 as a calibrated setting, which is where the highest value of 100 is taken from."},
