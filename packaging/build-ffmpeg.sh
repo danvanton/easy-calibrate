@@ -74,7 +74,7 @@ PKG_CONFIG_LIBDIR="$prefix/lib/pkgconfig" ./configure --prefix="$prefix" \
   --enable-gpl --enable-libx265 --disable-everything --disable-autodetect --disable-network \
   --disable-doc --disable-debug --disable-ffplay --disable-ffprobe --disable-avdevice \
   --enable-encoder=libx265,rawvideo --enable-decoder=rawvideo,hevc --enable-parser=hevc \
-  --enable-demuxer=rawvideo,mov --enable-muxer=rawvideo,mp4 --enable-protocol=file,pipe \
+  --enable-demuxer=rawvideo,mov,concat --enable-muxer=rawvideo,mp4 --enable-protocol=file,pipe \
   --enable-filter=scale,format,null,copy,buffer,buffersink,fps,trim,setpts \
   --enable-bsf=hevc_mp4toannexb,extract_extradata,hevc_metadata \
   ${ff_args[@]+"${ff_args[@]}"} >"$work/ff.log" 2>&1 || { tail -20 "$work/ff.log"; tail -40 ffbuild/config.log; exit 1; }

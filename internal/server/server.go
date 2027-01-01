@@ -47,6 +47,7 @@ type Server struct {
 	simTV   *meter.SimTV
 	meterOK string // error text of the last meter failure, "" if fine
 	job     *patternJob
+	video   *videoRun // being read, or how the last one failed
 
 	readMu sync.Mutex // one meter reading at a time
 
@@ -105,6 +106,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/skip", s.handleSkip)
 	mux.HandleFunc("POST /api/prep", s.handlePrep)
 	mux.HandleFunc("POST /api/fine", s.handleFine)
+	mux.HandleFunc("POST /api/finder", s.handleFinder)
+	mux.HandleFunc("POST /api/video/{action}", s.handleVideo)
 	mux.HandleFunc("POST /api/meter/test", s.handleMeterTest)
 	mux.HandleFunc("POST /api/meter/driver", s.handleMeterDriver)
 	mux.HandleFunc("POST /api/meter/vendor-data", s.handleVendorData)
@@ -228,6 +231,7 @@ func (s *Server) Close() {
 		p.run.Close()
 	}
 	s.mu.Lock()
+	s.stopVideoLocked()
 	m := s.m
 	s.m = nil
 	if s.job != nil && s.job.cancel != nil {
@@ -246,6 +250,7 @@ type stateResp struct {
 	Meter      string            `json:"meter"`
 	MeterError string            `json:"meterError,omitempty"`
 	Job        *patternJob       `json:"job"`
+	Video      *videoRun         `json:"video,omitempty"`
 	Local      bool              `json:"local"`
 	CanQuit    bool              `json:"canQuit"`
 	Tools      map[string]string `json:"tools"`
@@ -260,7 +265,7 @@ type stateResp struct {
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	resp := stateResp{Version: s.cfg.Version, Job: s.job, Local: isLocal(r), CanQuit: isLocal(r) && s.cfg.Quit != nil, MeterError: s.meterOK,
+	resp := stateResp{Version: s.cfg.Version, Job: s.job, Video: s.video, Local: isLocal(r), CanQuit: isLocal(r) && s.cfg.Quit != nil, MeterError: s.meterOK,
 		Tools: map[string]string{}, StopText: map[string]string{}}
 	if p, err := meter.FindSpotread(s.cfg.Spotread.Path); err == nil {
 		resp.Tools["spotread"] = p
@@ -418,6 +423,7 @@ func (s *Server) handleNewSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
+	s.stopVideoLocked()
 	old := s.m
 	s.m, s.simTV, s.meterOK = m, tv, ""
 	req.Setup.Meter = m.Describe()
@@ -453,6 +459,7 @@ func (s *Server) handleNewSession(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleCloseSession(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
+	s.stopVideoLocked()
 	if s.sess != nil {
 		_ = s.sess.Save()
 	}
@@ -524,6 +531,11 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, errors.New("no session: finish Setup first"))
 		return
 	}
+	if s.videoRunning() {
+		s.mu.Unlock()
+		fail(w, http.StatusConflict, errVideoRunning)
+		return
+	}
 	if err := s.ensureMeterLocked(); err != nil {
 		s.mu.Unlock()
 		fail(w, http.StatusServiceUnavailable, err)
@@ -536,6 +548,7 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	patch := *st.Patch
+	s.video = nil // what went wrong with it no longer matters
 	if s.sess.Setup.Monitor && req.Level == nil {
 		s.mu.Unlock()
 		fail(w, http.StatusConflict, errors.New("a monitor is read by the page that shows the patterns"))
@@ -595,6 +608,10 @@ func (s *Server) handleRedo(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, errors.New("no session"))
 		return
 	}
+	if s.videoRunning() {
+		fail(w, http.StatusConflict, errVideoRunning)
+		return
+	}
 	if err := guide.Redo(s.sess, req.ID); err != nil {
 		fail(w, http.StatusConflict, err)
 		return
@@ -627,6 +644,10 @@ func (s *Server) handleAdjust(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	if s.sess == nil {
 		fail(w, http.StatusConflict, errors.New("no session"))
+		return
+	}
+	if s.videoRunning() {
+		fail(w, http.StatusConflict, errVideoRunning)
 		return
 	}
 	changes := req.Changes
@@ -704,6 +725,10 @@ func (s *Server) handleSkip(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, errors.New("no session"))
 		return
 	}
+	if s.videoRunning() {
+		fail(w, http.StatusConflict, errVideoRunning)
+		return
+	}
 	if err := guide.Skip(s.sess, req.Phase, req.All); err != nil {
 		fail(w, http.StatusConflict, err)
 		return
@@ -739,6 +764,10 @@ func (s *Server) handlePrep(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, errors.New("no session"))
 		return
 	}
+	if s.videoRunning() {
+		fail(w, http.StatusConflict, errVideoRunning)
+		return
+	}
 	if err := guide.AnswerPrep(s.sess, req); err != nil {
 		fail(w, http.StatusConflict, err)
 		return
@@ -764,7 +793,34 @@ func (s *Server) handleFine(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, errors.New("no session"))
 		return
 	}
+	if s.videoRunning() {
+		fail(w, http.StatusConflict, errVideoRunning)
+		return
+	}
 	if err := guide.ChooseFine(s.sess, req.Points); err != nil {
+		fail(w, http.StatusConflict, err)
+		return
+	}
+	s.advanceLocked()
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// handleFinder answers whether to find what each fine-tuning control changes.
+func (s *Server) handleFinder(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Run bool `json:"run"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sess == nil {
+		fail(w, http.StatusConflict, errors.New("no session"))
+		return
+	}
+	if err := guide.ChooseFinder(s.sess, req.Run); err != nil {
 		fail(w, http.StatusConflict, err)
 		return
 	}
@@ -778,6 +834,14 @@ func (s *Server) handleMeterTest(w http.ResponseWriter, r *http.Request) {
 	m, tv, err := s.openMeter(r, req, session.Setup{Format: patterns.SDR})
 	if err != nil {
 		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.mu.Lock()
+	running := s.videoRunning()
+	s.mu.Unlock()
+	if running {
+		_ = m.Close()
+		fail(w, http.StatusConflict, errVideoRunning)
 		return
 	}
 	// Only one program can hold the meter. A session's spotread keeps it
@@ -818,6 +882,7 @@ func (s *Server) handlePatterns(w http.ResponseWriter, r *http.Request) {
 		Minutes float64 `json:"minutes"`
 		Width   int     `json:"width"`
 		Height  int     `json:"height"`
+		Hold    float64 `json:"hold"` // seconds per pattern in the videos with all of them
 	}
 	if err := decode(r, &req); err != nil {
 		fail(w, http.StatusBadRequest, err)
@@ -839,7 +904,7 @@ func (s *Server) handlePatterns(w http.ResponseWriter, r *http.Request) {
 	o := patterns.Options{
 		Format: f, Step: req.Step, Color: req.Color, Width: req.Width, Height: req.Height,
 		Window: req.Window / 100, Duration: time.Duration(req.Minutes * float64(time.Minute)),
-		OutDir: req.OutDir, FFmpeg: s.cfg.FFmpeg, Verify: true,
+		OutDir: req.OutDir, FFmpeg: s.cfg.FFmpeg, Verify: true, Videos: true, Hold: req.Hold,
 	}
 	s.mu.Lock()
 	if s.job != nil && s.job.Running {

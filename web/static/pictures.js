@@ -37,6 +37,13 @@ function screenPicture(fill, monitor, label) {
   return svg;
 }
 
+// videoPicture is the same with several patterns one after another.
+function videoPicture() {
+  const svg = screenPicture('rgb(128, 128, 128)', false, 'The TV playing a video of patterns, with the meter flat on it');
+  ['#1c1c1c', '#5c5c5c', '#a8a8a8', '#0d8a2c', '#2242c8', '#b00000'].forEach((fill, i) => svgEl(svg, 'rect', { x: 78 + i * 25, y: 156, width: 19, height: 12, fill, stroke: 'var(--pic-line)' }));
+  return svg;
+}
+
 // menuPicture draws a menu. Each row is { name, from, to, on }: the lit row
 // shows the old and the new value. It is a sketch: real menus look different,
 // but have the same names in them.
@@ -80,6 +87,7 @@ function stepPicture(st, s) {
     const changes = st.changes || [];
     const short = (c) => { // "Red Hue" is only "Hue" once the menu is set to Red
       const color = /^color:(\w+)$/.exec(st.phase);
+      if (st.phase.startsWith('map:')) return c; // several levels at once
       return color ? c.replace(color[1] + ' ', '') : c.replace(/ [\d.]+%$/, '');
     };
     const rows = st.controls.map((c) => {
@@ -88,16 +96,17 @@ function stepPicture(st, s) {
       if (st.kind === 'enter') return { name: short(c), from: '?', on: true };
       return to ? { name: short(c), from: to.from, to: to.to, on: true } : { name: short(c), from: now[c] };
     });
-    const color = /^color:(\w+)$/.exec(st.phase), level = /^fine:([\d.]+)$/.exec(st.phase);
+    const color = /^color:(\w+)$/.exec(st.phase), level = st.phase.startsWith('fine:') && / ([\d.]+)%$/.exec(st.controls[0]);
     if (color) rows.unshift({ name: 'Color', from: color[1] });
     if (level) rows.unshift({ name: 'Level', from: level[1] + '%' });
     const names = w ? [...w.path, ...(w.likely || [])] : [];
     // A setting that is a menu line of its own has the menu it is in as title.
     const title = names.filter((n) => n.toLowerCase() !== st.controls[0].toLowerCase()).pop();
-    return menuPicture(title || (color ? 'Color settings' : st.controls.includes('Red') ? 'Color temperature' : /^(gain|offset|fine)/.test(st.phase) ? 'White balance' : 'Picture settings'), rows);
+    return menuPicture(title || (color ? 'Color settings' : st.controls.includes('Red') ? 'Color temperature' : /^(gain|offset|fine|map)/.test(st.phase) ? 'White balance' : 'Picture settings'), rows);
   }
   if (st.kind === 'prep' && w) return pathPicture(w.path, w.likely || [], st.prep.value);
   if (st.kind === 'choose' && w) return pathPicture(w.path, w.likely || []);
+  if (st.video) return videoPicture();
   if (st.patch && st.kind !== 'done') return screenPicture(patternColor(st.patch), s.setup.monitor, `The ${device()} showing the pattern, with the meter flat on it`);
   return null;
 }
@@ -151,7 +160,7 @@ function drawTiles() {
 // stagesOf names the parts of a calibration, and says which one a phase is in.
 function stagesOf(setup, phase) {
   const list = [['Setup', /^(setup|prep:)/], ['First look', /^(before|white)$/], ['Brightness', /^(contrast|gamma|brightness|peak)$/],
-    ['Grays', /^(noise|gain|offset|best|fine)/], ['Colors', /^color:/], ['Check', /^(sweep|done)$/]]
+    ['Grays', /^(noise|gain|offset|best|fine|map)/], ['Colors', /^color:/], ['Check', /^(sweep|done)$/]]
     .filter(([n]) => !(n === 'Colors' && !setup.color) && !(n === 'Brightness' && !setup.brightness));
   return { names: list.map(([n]) => n), at: list.findIndex(([, re]) => re.test(phase)) };
 }

@@ -11,6 +11,7 @@ import (
 	"testing/fstest"
 	"time"
 
+	"github.com/danvanton/easy-calibrate/internal/guide"
 	"github.com/danvanton/easy-calibrate/internal/meter"
 	"github.com/danvanton/easy-calibrate/internal/session"
 )
@@ -57,8 +58,9 @@ func walk(t *testing.T, seed int64) {
 		format = "sdr"
 	}
 	do("/api/session", map[string]any{"setup": map[string]any{"tv": "Hisense 55U8H", "monitor": monitor, "format": format, "brightness": rng.Intn(4) > 0,
-		"guided": rng.Intn(2) == 0, "beforeSweep": rng.Intn(3) == 0, "color": rng.Intn(3) == 0}, "meter": map[string]any{"kind": "sim"}})
+		"guided": rng.Intn(2) == 0, "beforeSweep": rng.Intn(3) == 0, "color": rng.Intn(3) == 0, "videos": rng.Intn(2) == 0}, "meter": map[string]any{"kind": "sim"}})
 	// Clips, and Setup left Brightness and Contrast empty.
+	srv.simTV.PointScale = []float64{0, 0.75}[rng.Intn(2)]
 	srv.simTV.Contrast += float64(rng.Intn(25))
 	srv.simTV.Ceil[0] = []float64{0, srv.simTV.Peak * 0.5}[rng.Intn(2)]
 	srv.simTV.Gammas = map[string]float64{"": 1.6 + rng.Float64(), "1.8": 1.8, "2.0": 2, "2.2": 2.1, "2.4": 2.2 + 0.2*rng.Float64()}
@@ -86,13 +88,26 @@ func walk(t *testing.T, seed int64) {
 			do("/api/skip", map[string]any{"phase": st.Step.Phase, "all": rng.Intn(2) == 0})
 			continue
 		case x < 0.13 && dir != "":
+			srv.Close()
 			h = New(cfg, fstest.MapFS{}).Handler()
 			if st.Step.Kind == "done" {
 				return
 			}
 			continue
 		}
+		if st.Step.Video != nil && rng.Intn(8) > 0 {
+			do("/api/video/start", nil)
+			if rng.Intn(4) == 0 {
+				do([]string{"/api/video/stop", "/api/read", "/api/skip"}[rng.Intn(3)], map[string]any{"phase": st.Step.Phase})
+			}
+			if v := waitVideo(t, h).Video; v != nil && v.Error != "" {
+				trace = append(trace, v.Error)
+			}
+			continue
+		}
 		switch st.Step.Kind {
+		case "video":
+			do("/api/skip", map[string]any{"phase": st.Step.Phase})
 		case "prep":
 			a := st.Step.Prep.Actions[rng.Intn(len(st.Step.Prep.Actions))].ID
 			if y := rng.Float64(); y < 0.1 {
@@ -118,6 +133,10 @@ func walk(t *testing.T, seed int64) {
 		case "enter":
 			do("/api/adjust", map[string]any{"changes": []change{{Control: st.Step.Controls[0], Value: 50}}, "correction": true})
 		case "choose":
+			if st.Step.Phase == guide.PhaseFindAsk {
+				do("/api/finder", map[string]any{"run": rng.Intn(4) > 0})
+				continue
+			}
 			do("/api/fine", map[string]any{"points": []int{0, 10}[rng.Intn(2)]})
 		case "done":
 			return

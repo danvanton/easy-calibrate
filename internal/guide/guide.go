@@ -20,6 +20,7 @@
 //	        (at most MaxCycles rounds, because Gain and Offset interact)
 //	best    if the rounds ran out, set the controls back to the best round
 //	fine?  ask whether to fine-tune each gray step
+//	map*   (optional) find which gray each of those controls changes, see finder.go
 //	fine:* (optional) adjust each gray step with 10- or 20-point white balance
 //	color:* (optional) adjust Hue, Saturation and Brightness of each color
 //	sweep   read every gray step (and color) again
@@ -124,7 +125,7 @@ type Suggestion struct {
 
 // Step is what the UI shows next.
 type Step struct {
-	Kind       string          `json:"kind"` // read, adjust, pick (a setting by name), enter, choose, prep, done
+	Kind       string          `json:"kind"` // read, video (only from one), adjust, pick (a setting by name), enter, choose, prep, done
 	Phase      string          `json:"phase"`
 	Cycle      int             `json:"cycle"`
 	Patch      *patterns.Patch `json:"patch,omitempty"`
@@ -139,6 +140,8 @@ type Step struct {
 	Controls   []string        `json:"controls,omitempty"` // the controls that can be changed in this step
 	Where      *Where          `json:"where,omitempty"`    // menu directions, for TVs with a profile
 	Prep       *Prep           `json:"prep,omitempty"`     // guided setup only
+	Video      *Video          `json:"video,omitempty"`    // one file with all the patterns this step needs
+	MayVideo   bool            `json:"mayVideo,omitempty"` // this could be read from one video, but isn't
 }
 
 // Gamut picks the RGB primaries for balance: Rec.2020 for HDR10, Rec.709 for SDR.
@@ -275,6 +278,9 @@ func next(s *session.Session) (Step, bool) {
 	if IsPrep(s.Phase) {
 		return prepStep(s)
 	}
+	if isFinder(s.Phase) {
+		return finderStep(s)
+	}
 	switch s.Phase {
 	case "":
 		Begin(s)
@@ -352,11 +358,15 @@ func sweepStep(s *session.Session) (Step, bool) {
 		if s.Phase == PhaseSweep {
 			title = "Measure everything again"
 		}
-		return Step{
+		step := Step{
 			Kind: "read", Phase: s.Phase, Cycle: s.Cycle, Patch: &p, Title: title,
-			Message:  sweepMessage(p, i),
+			Message:  sweepMessage(p, i) + missedMessage(s),
 			Progress: fmt.Sprintf("%d of %d", i+1, len(plan)),
-		}, false
+		}
+		if len(done) == 0 && s.Redoing == "" && !s.Setup.Monitor {
+			sweepVideo(s, &step)
+		}
+		return step, false
 	}
 	if s.Phase == PhaseBefore {
 		toLevels(s)

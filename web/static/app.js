@@ -328,6 +328,8 @@ function setupRequest() {
     beforeSweep: f.beforeSweep.checked,
     color: f.color.checked,
     brightness: f.brightness.checked,
+    videos: !monitor,
+    hold: Number(f.hold.value),
   };
 }
 
@@ -430,6 +432,7 @@ $('make-patterns').addEventListener('click', async () => {
       color: f.color.checked,
       window: Number(f.window.value),
       minutes: Number(f.minutes.value),
+      hold: Number(f.hold.value),
     });
     await refresh();
   } catch (e) { showError(e); }
@@ -463,7 +466,8 @@ function renderStep() {
   const st = state.step;
   const s = state.session;
   renderHeading(st, s);
-  $('read-row').hidden = st.kind !== 'read' || !!s.setup.monitor;
+  $('read-row').hidden = st.kind !== 'read' || !!s.setup.monitor || !!st.video;
+  renderVideo(st);
   $('stage-row').hidden = st.kind === 'done' || !s.setup.monitor;
   $('stage-row').classList.toggle('after', st.kind !== 'read'); // the change comes first
   $('read').disabled = busy;
@@ -479,25 +483,29 @@ function renderStep() {
   if (ev) renderEval(ev, s.setup.passDE);
 
   const [kind, item] = st.phase.split(':');
+  const finding = st.phase.startsWith('map');
+  $('find-row').hidden = st.phase !== 'map?';
   const whiteBalance = ['gain', 'offset', 'best'].includes(kind);
   const levels = ['brightness', 'contrast', 'gamma'].includes(kind);
   // Gamma: once something was tried, the TV may have no other choice left.
   const lastChoice = st.kind === 'pick' && !st.changes[0].choice && (s.adjustments || []).some((a) => a.phase === 'gamma');
   if (levels || kind === 'prep') $('eval').hidden = true; // the step's text has the light level; color comes later
-  $('skip-row').hidden = kind === 'prep' || !item && !whiteBalance && !levels;
+  $('skip-row').hidden = kind === 'prep' || st.phase === 'map?' || !item && !whiteBalance && !levels;
   $('skip-one').hidden = item === 'White' || whiteBalance || (levels && !lastChoice);
   $('skip-one').textContent = lastChoice ? 'There is no other choice to try' : kind === 'fine' ? `Leave ${item}% as it is` : `Leave ${(item || '').toLowerCase()} as it is`;
+  $('skip-one').textContent = finding ? 'Skip this test' : $('skip-one').textContent;
+  $('skip-all').hidden = finding;
   $('skip-all').textContent = levels ? `Leave ${kind[0].toUpperCase() + kind.slice(1)} as it is` : whiteBalance ? 'Skip the rest of this white balance' : kind === 'fine' ? 'Stop fine-tuning' : 'Skip all remaining colors';
   $('skip-one').disabled = $('skip-all').disabled = busy;
 
   renderPrep(st);
   renderRedo();
-  $('trouble').hidden = st.kind === 'done' || ['redo-row', 'skip-row', 'leave-row'].every((id) => $(id).hidden);
+  $('trouble').hidden = st.kind === 'done' || videoRunning() || ['redo-row', 'skip-row', 'leave-row'].every((id) => $(id).hidden);
   $('note').hidden = !state.note || noteSeen();
   $('note-text').textContent = state.note || '';
 
   // The fine-tuning question, asked after the basic grayscale and again with the report.
-  $('fine-row').hidden = (st.kind !== 'choose' && st.kind !== 'done') || !!s.setup.monitor;
+  $('fine-row').hidden = (st.kind !== 'choose' && st.kind !== 'done') || finding || !!s.setup.monitor;
   $('fine-none').hidden = st.kind !== 'choose';
   $('fine-hint').textContent = (st.kind === 'done' ? 'Want to go further? Adjust each gray step with your TV\'s 10- or 20-point white balance, then measure everything again. ' : '') +
     (s.setup.step > 5 ? 'Your gray files are 10% apart, so 20-point fine-tuning would only cover every other step. To cover all 20, choose 5% gray steps in Setup and make the files again.' : '');
@@ -589,9 +597,11 @@ function headingOf(st, s) {
   const changes = st.changes || [];
   if (st.kind === 'adjust') {
     const [c] = changes;
+    if (st.phase.startsWith('map:')) return st.title;
     return changes.length > 1 ? `Change these ${changes.length} settings` : `${c.to > c.from ? 'Raise' : 'Lower'} ${c.control} to ${signed(c.to)}`;
   }
   if (st.kind === 'pick') return changes[0].choice ? `Set ${changes[0].control} to ${changes[0].choice}` : `Change ${changes[0].control}`;
+  if (st.video) return 'Play the video on the TV';
   const file = st.patch && /^(\d+) - /.exec(st.patch.file);
   if (st.kind !== 'read' || s.setup.monitor || !file || st.phase.startsWith('prep:')) return st.title || '';
   const last = (s.readings || []).at(-1);
@@ -613,7 +623,7 @@ function renderHeading(st, s) {
   const title = headingOf(st, s);
   $('step-title').textContent = done ? resultTitle(done) : title;
   $('step-message').textContent = done ? resultText(done) : st.message || '';
-  $('step-file').textContent = st.patch && st.kind === 'read' && !s.setup.monitor ? st.patch.file : '';
+  $('step-file').textContent = st.video ? st.video.file : st.patch && st.kind === 'read' && !s.setup.monitor ? st.patch.file : '';
   const pic = done ? reportRamps(done) : stepPicture(st, s);
   $('picture').hidden = !pic;
   $('picture').replaceChildren(...(pic ? [pic] : []));
@@ -752,6 +762,17 @@ async function fine(points) {
   await refresh();
   window.scrollTo(0, 0);
 }
+async function find(run) {
+  if (busy) return;
+  showError(null);
+  try {
+    await api('POST', '/api/finder', { run });
+  } catch (e) { showError(e); }
+  await refresh();
+  window.scrollTo(0, 0);
+}
+$('find-yes').addEventListener('click', () => find(true));
+$('find-no').addEventListener('click', () => find(false));
 $('fine-10').addEventListener('click', () => fine(10));
 $('fine-20').addEventListener('click', () => fine(20));
 $('fine-none').addEventListener('click', () => fine(0));
@@ -1068,4 +1089,5 @@ const chart = (rep) => fluid((width) => {
 
 bindStage();
 bindSetup();
+bindVideo();
 refresh();
