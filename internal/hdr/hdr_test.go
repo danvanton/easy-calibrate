@@ -235,7 +235,7 @@ func TestTopIsNeutral(t *testing.T) {
 		s := NewSim()
 		s.Jump, s.Boost = c.jump, c.boost
 		rs := measure(s, Plan())
-		if n := len(rs) - len(Plan()); n > kneeSteps+topTries {
+		if n := len(rs) - len(Plan()); n > kneeSteps+topTries+nearSteps*nearTries {
 			t.Errorf("%s: %d extra readings", name, n)
 		}
 		for _, r := range rs[len(Plan()):] {

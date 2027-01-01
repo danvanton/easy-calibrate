@@ -1,0 +1,152 @@
+package hdr
+
+import (
+	"fmt"
+	"math"
+	"os"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/danvanton/easy-calibrate/internal/colorsci"
+)
+
+// saved reads a real calibration, before and after correcting.
+func saved(t *testing.T, name string) (before, after []Reading) {
+	t.Helper()
+	b, err := os.ReadFile("testdata/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := &before
+	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		if l == "# after" {
+			now = &after
+		}
+		if l[0] == '#' {
+			continue
+		}
+		f := strings.Split(l, "|")
+		r := Reading{Patch: Patch{Kind: f[0], Name: strings.ReplaceAll(f[1], "_", " "), Repeat: f[2] == "1"}}
+		if r.Patch.Kind == Gray {
+			r.Patch.Level, _ = strconv.ParseFloat(strings.TrimSuffix(r.Patch.Name, "% gray"), 64)
+		} else if r.Patch.Kind == Full || r.Patch.Kind == Top {
+			r.Patch.Level = 100
+		}
+		if _, err := fmt.Sscan(f[3]+" "+f[4], &r.Patch.RGB[0], &r.Patch.RGB[1], &r.Patch.RGB[2], &r.XYZ.X, &r.XYZ.Y, &r.XYZ.Z); err != nil {
+			t.Fatal(err)
+		}
+		*now = append(*now, r)
+	}
+	return before, after
+}
+
+// fv43u acts like the monitor did in the saved calibrations. From the grays
+// and the mixes that were read, the light behind the panel gets a quarter
+// brighter once a mix is about as bright as the 76 % gray, and a mix of three
+// different signals is a bit darker than the grays promise.
+type fv43u struct {
+	panel  mat
+	curves [3]response // without that
+	need   vec
+}
+
+func behind(s vec) float64 {
+	at := maxCode * (0.263*s[0] + 0.678*s[1] + 0.059*s[2])
+	apart := maxCode * (math.Max(s[0], math.Max(s[1], s[2])) - math.Min(s[0], math.Min(s[1], s[2])))
+	ramp := func(v, from, to float64) float64 { return math.Min(math.Max((v-from)/(to-from), 0), 1) }
+	return (1 + 0.26*ramp(at, 769, 776)) * (1 - 0.08*ramp(apart, 12, 25))
+}
+
+func newFV43U(t *testing.T, rs []Reading) fv43u {
+	t.Helper()
+	panel, curves, err := model(rs, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for c := range curves {
+		for i, p := range curves[c] {
+			curves[c][i].ratio /= behind(vec{p.v, p.v, p.v})
+		}
+	}
+	return fv43u{panel, curves, panel.inverse().apply(to2020.apply(vec{1, 1, 1}))}
+}
+
+func (m fv43u) XYZ(signals vec) colorsci.XYZ {
+	var l vec
+	for c := range l {
+		l[c] = m.curves[c].light(signals[c]) * behind(signals)
+	}
+	return toXYZ(m.panel.apply(l))
+}
+
+// The grays just below the brightest white, which came out too dark and red.
+func TestNearWhites(t *testing.T) {
+	for _, name := range []string{"fv43u-hdr-1.txt", "fv43u-hdr-2.txt"} {
+		t.Run(name, func(t *testing.T) {
+			rs, after := saved(t, name)
+			monitor := newFV43U(t, rs)
+			panel := monitor.panel
+			white := func(c *Correction, level float64) (got, want vec) {
+				nits := math.Min(colorsci.PQToNits(level/100), c.Peak)
+				return shares(panel, monitor.XYZ(c.sends(vec{nits, nits, nits}))), vec{nits, nits, nits}
+			}
+			off := func(got, want vec) float64 {
+				d := 0.0
+				for c := range got {
+					d = math.Max(d, math.Abs(got[c]/want[c]-1))
+				}
+				return d
+			}
+			opt := Options{Curve: true, Colors: true}
+			old, err := Solve(rs, opt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			// The pretend monitor does what the real one did with that correction.
+			for _, level := range []float64{60, 65, 70, 75} {
+				got, _ := white(old, level)
+				real, _ := meanOf(after, Gray, level)
+				t.Logf("%.0f%%: real %.0f, pretend %.0f", level, shares(panel, real), got)
+				if d := off(got, shares(panel, real)); d > 0.08 {
+					t.Errorf("%.0f%%: %.0f %% away from the real one", level, 100*d)
+				}
+			}
+			n := 0
+			for ps := more(rs); len(ps) > 0; ps = more(rs) {
+				for _, p := range ps {
+					if n++; p.Kind != Near || n > nearSteps*nearTries {
+						t.Fatalf("patch %d: %+v", n, p)
+					}
+					var s vec
+					for c := range s {
+						s[c] = float64(p.RGB[c]) / maxCode
+					}
+					rs = append(rs, Reading{Patch: p, XYZ: monitor.XYZ(s)})
+					t.Logf("%s %v: %.0f", p.Name, p.RGB, shares(panel, rs[len(rs)-1].XYZ))
+				}
+			}
+			c, err := Solve(rs, opt)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if c.Peak != old.Peak {
+				t.Errorf("peak %.0f, was %.0f", c.Peak, old.Peak)
+			}
+			worstWas, worst := 0.0, 0.0
+			for level := 60.0; level <= 76; level++ {
+				was, want := white(old, level)
+				got, _ := white(c, level)
+				worstWas, worst = math.Max(worstWas, off(was, want)), math.Max(worst, off(got, want))
+				t.Logf("%.0f%%: want %.0f, was %.0f (%.0f %%), now %.0f (%.0f %%)", level, want[0], was, 100*off(was, want), got, 100*off(got, want))
+			}
+			if worst > 0.8*worstWas {
+				t.Errorf("one of the grays is %.0f %% off, was %.0f %%", 100*worst, 100*worstWas)
+			}
+			got, want := white(c, 70)
+			if light := toXYZ(to2020.apply(got)).Y / want[0]; off(got, want) > 0.06 || math.Abs(light-1) > 0.035 {
+				t.Errorf("70%%: %.0f, want %.0f, light %.3f", got, want, light)
+			}
+		})
+	}
+}

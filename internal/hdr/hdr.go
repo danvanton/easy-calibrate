@@ -95,6 +95,7 @@ const (
 	Sum   = "sum"  // red, green and blue at a high level, which should add up to white
 	Full  = "full" // white over the whole screen
 	Top   = "top"  // a try at the brightest neutral white (top.go)
+	Near  = "near" // a try at a neutral white a little darker than that
 )
 
 const maxCode = 1023
