@@ -200,3 +200,43 @@ func TestNearWhitesAcrossAJump(t *testing.T) {
 		}
 	}
 }
+
+// A laptop's OLED screen whose grays were all about 40 % too dark, with normal
+// colors. Test build 10 took that for a meter that had slipped off.
+func TestDarkScreen(t *testing.T) {
+	rs, _ := saved(t, "zenbook-hdr.txt")
+	panel, curves, err := model(rs, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(s vec) colorsci.XYZ { // the channels of an OLED just add up
+		var l vec
+		for c := range l {
+			l[c] = curves[c].light(s[c])
+		}
+		return toXYZ(panel.apply(l))
+	}
+	for n, ps := 0, more(rs); len(ps) > 0; ps = more(rs) {
+		for _, p := range ps {
+			if n++; n > topTries+nearSteps*nearTries {
+				t.Fatal("it keeps reading")
+			}
+			rs = append(rs, Reading{Patch: p, XYZ: read(vec{float64(p.RGB[0]) / maxCode, float64(p.RGB[1]) / maxCode, float64(p.RGB[2]) / maxCode})})
+		}
+	}
+	c, err := Solve(rs, Options{Curve: true, Colors: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Peak < 440 || c.Limited {
+		t.Errorf("peak %.0f, limited %v", c.Peak, c.Limited)
+	}
+	for _, level := range []float64{20, 30, 40, 50, 60, 65, 70, 100} {
+		nits := math.Min(colorsci.PQToNits(level/100), c.Peak)
+		for i, got := range shares(panel, read(c.sends(vec{nits, nits, nits}))) {
+			if math.Abs(got/nits-1) > 0.03 {
+				t.Errorf("%.0f%%, channel %d: %.1f nits, want %.1f", level, i, got, nits)
+			}
+		}
+	}
+}

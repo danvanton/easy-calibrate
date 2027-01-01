@@ -393,8 +393,11 @@ func fitPanel(rs []Reading, gs []grayPoint, curves [3]response, black colorsci.X
 		return mat{}, errors.New("the color readings can't be told apart. Did the meter slip off the square?")
 	}
 	m := atb.mul(ata.inverse())
-	// A panel turned inside out means the wrong patches were read.
-	if k := m.det() / to2020.det(); !(k > 0.2 && k < 5) {
+	// A panel turned inside out, or with hardly any color, means the wrong
+	// patches were read. How bright it is doesn't matter here: Check looks at
+	// that, and a screen with dark grays can still have the right colors.
+	white := m[1][0] + m[1][1] + m[1][2]
+	if k := m.det() / to2020.det() / (white * white * white); !(white > 0 && k > 0.2 && k < 5) {
 		return mat{}, errors.New("the color readings are too far off to correct. Did the meter slip off the square?")
 	}
 	return m, nil
