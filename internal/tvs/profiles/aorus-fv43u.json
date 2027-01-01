@@ -36,7 +36,8 @@
     {"name": "HDR", "path": ["Settings", "Display", "HDR"], "note": "Only for HDMI. Calibrate with HDR off in Windows too."}
   ],
   "sdr": [
-    "Settings › Picture: pick the picture mode you want to use, and keep it. Set Brightness the way you like it now.",
+    "Settings › Picture: choose Green, the default. Tom's Hardware found it accurate to start with. Set Brightness the way you like it now.",
+    "Contrast 50, Gamma 2.2, Color Space Auto. Leave Color Temp. as it is. Auto shows the strongest colors the monitor has, and the app corrects them.",
     "Settings › Picture › Local Dimming, DCR and Advance Contrast: off. They change the light with the picture, so nothing would measure right.",
     "Low Blue Light: 0. Black Equalizer: the way you want to keep it."
   ],
@@ -46,8 +47,8 @@
   ],
   "sources": [
     {"url": "https://inquirecontent2.ingrammicro.com/User-Manual/1068646422.pdf", "for": "Gigabyte's FV43U manual: every name in a path, User Define with Red, Green and Blue, hue and saturation for six colors, and the control button."},
-    {"url": "https://www.tomshardware.com/reviews/gigabyte-aorus-fv43u-review-king-of-the-43-inch-class", "for": "Picture modes, Color Space, Local Dimming, the Brightness values, and Red 100, Green 97, Blue 99 as a calibrated setting, which is where the highest value of 100 is taken from."},
-    {"url": "https://www.tomshardware.com/reviews/gigabyte-aorus-fv43u-review-king-of-the-43-inch-class/3", "for": "sRGB mode having no adjustments."},
+    {"url": "https://www.tomshardware.com/reviews/gigabyte-aorus-fv43u-review-king-of-the-43-inch-class", "for": "Picture modes, Contrast 50, Gamma 2.2, Color Space, Local Dimming, the Brightness values, and Red 100, Green 97, Blue 99 as a calibrated setting, which is where the highest value of 100 is taken from."},
+    {"url": "https://www.tomshardware.com/reviews/gigabyte-aorus-fv43u-review-king-of-the-43-inch-class/3", "for": "Green being accurate without calibration, and sRGB mode being a bit warm with no adjustments."},
     {"url": "https://www.tomshardware.com/reviews/gigabyte-aorus-fv43u-review-king-of-the-43-inch-class/4", "for": "HDR 1000 being the most accurate HDR mode, with local dimming that can't be turned off, and HDR Game with local dimming being far off in brightness."},
     {"url": "https://www.kitguru.net/peripherals/monitors/dominic-moass/gigabyte-aorus-fv43u-monitor-review-4k-144hz-w-hdmi-2-1/all/1", "for": "Gamma choices from 1.8 to 2.6 and what they measured, and the controls being on the bottom edge."},
     {"url": "https://download.gigabyte.com/FileList/Manual/AORUS_OSDSideKick_UM.pdf", "for": "OSD Sidekick having most of the monitor's menu."}
