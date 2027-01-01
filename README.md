@@ -61,6 +61,8 @@ While you measure, graphs show the red, green and blue balance and the brightnes
 
 When you're done, save the settings as a profile. It keeps every value with the before and after results, so you can look them up, print them, correct them by hand, or start the next calibration from them. Profiles are in a `profiles` folder inside the sessions folder.
 
+**Past results**, at the top of the page, has the results of every calibration done on that computer, to look up or compare later. For a monitor corrected in HDR, that includes the peak brightness to enter in games.
+
 Everything is saved after every step, so you can stop and resume.
 
 ## Repository layout

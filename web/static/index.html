@@ -11,7 +11,10 @@
 <header>
   <h1>Easy Calibrate</h1>
   <span id="badge" class="badge"></span>
-  <a id="profiles-link" href="#profiles">Saved profiles</a>
+  <nav>
+    <a id="results-link" href="#results">Past results</a>
+    <a id="profiles-link" href="#profiles">Saved profiles</a>
+  </nav>
 </header>
 
 <main>
@@ -20,6 +23,9 @@
 
   <!-- Saved profiles: the list, one profile, or its form (see profiles.js) -->
   <section id="profiles" hidden></section>
+
+  <!-- Past results: the list, or one calibration (see results.js) -->
+  <section id="results" hidden></section>
 
   <!-- Setup: one question per screen (see setup.js). It is one form all the
        same, so that nothing typed is lost on the way back. -->
@@ -429,6 +435,7 @@ Light sensor: Off</textarea></label>
 <script src="graphs.js"></script>
 <script src="pictures.js"></script>
 <script src="profiles.js"></script>
+<script src="results.js"></script>
 <script src="screen.js"></script>
 <script src="setup.js"></script>
 <script src="screentype.js"></script>

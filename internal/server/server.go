@@ -120,6 +120,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/profiles", s.handleNewProfile)
 	mux.HandleFunc("POST /api/profiles/{id}", s.handleEditProfile)
 	mux.HandleFunc("POST /api/profiles/{id}/delete", s.handleDeleteProfile)
+	mux.HandleFunc("GET /api/results", s.handleResults)
+	mux.HandleFunc("GET /api/results/{id}", s.handleResult)
 	mux.HandleFunc("GET /api/tv", s.handleTV)
 	mux.HandleFunc("GET /api/hdr/displays", s.handleHDRDisplays)
 	mux.HandleFunc("POST /api/hdr/{step}", s.handleHDR)

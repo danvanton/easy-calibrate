@@ -84,6 +84,10 @@ Not tried on a real one. Open questions:
 - So the app checks that Windows now reports the new profile's brightness values. They always differ a little from the old ones for this reason. If they don't show up in 3 seconds, it switches HDR off and on, which makes Windows read the profile again.
 - Programs started inside some other apps get a private copy of the registry. Windows then never sees the change. The check catches that as well.
 
+## Past results
+
+Each run is saved in the `hdr` or `sdr` folder of the sessions when a step ends. **Past results**, at the top of the page, lists them together with the step-by-step sessions and opens the same results page, with the scores as they were shown at the time. Runs by v0.3.0 and its test versions are there too. A run is marked "In use now" if its profile is the one Windows has as the default. An older one can't be switched back on, because the app deletes its earlier profiles once a new one has passed. Runs that ended before the monitor was measured, and the demo's runs on a monitor, aren't listed.
+
 ## Undo
 
 What to put back is written to `undo.json` in the `hdr` or `sdr` folder of the sessions before anything changes. If a new correction measures worse or its check is stopped, the app's earlier correction comes back, or your own profile if there was none. A profile you picked yourself in the meantime is left alone. After switching back, the app checks that Windows really uses the old profile, the same way as for a new one. Setup has a **Take it off** button for as long as a correction is in use. The app only ever removes profiles whose name starts with “Easy Calibrate”. The name also has the monitor, the brightest white in nits (the number to enter in games) and the date. By hand: Settings › System › Display › Color profile.
