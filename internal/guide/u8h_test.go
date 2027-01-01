@@ -120,7 +120,7 @@ func TestLimitMovesWhenComingBackHasAnEffect(t *testing.T) {
 	if l := s.Limits["Red Gain"]; l.Up == nil || *l.Up != 0 {
 		t.Fatalf("limit %+v, want 0", l)
 	}
-	if back := pastLimits(s, phaseControls(PhaseGain)); len(back) != 1 || back[0].To != 0 {
+	if back := pastLimits(s, phaseControls(s, PhaseGain)); len(back) != 1 || back[0].To != 0 {
 		t.Fatalf("put back %+v", back)
 	}
 	s.AddAdjustment("Red Gain", 0, true)
@@ -147,11 +147,11 @@ func TestFirstChangeIsSmall(t *testing.T) {
 	s := gainSession()
 	s.Phase = PhaseOffset
 	e := session.Eval{Y: 50, Balance: colorsciBalance(97, 95, 146)}
-	if sg, _ := suggest(s, phaseControls(PhaseOffset), e); sg.Control != "Blue Offset" || sg.Delta != -5 {
+	if sg, _ := suggest(s, phaseControls(s, PhaseOffset), e); sg.Control != "Blue Offset" || sg.Delta != -5 {
 		t.Fatalf("first change %+v, want Blue Offset -5", sg)
 	}
 	s.Sensitivity["Blue Offset"] = 4
-	if sg, _ := suggest(s, phaseControls(PhaseOffset), e); sg.Delta > -6 || sg.Delta < -11 {
+	if sg, _ := suggest(s, phaseControls(s, PhaseOffset), e); sg.Delta > -6 || sg.Delta < -11 {
 		t.Fatalf("once known: %+v", sg)
 	}
 }

@@ -1,0 +1,39 @@
+# Computer monitors
+
+Choose "A computer monitor" in Setup. The app shows the patterns on the monitor itself, full screen in the browser, and reads them one after another. It stops only when there is a setting to change. No USB stick.
+
+**Tested only with the demo's simulated monitor, in Chromium.** It has not been used with a real monitor and meter yet.
+
+## How it works
+
+- **The page that shows the patterns takes the readings**, because only it knows what is on the screen (`web/static/screen.js`). It changes the pattern, waits 1.5 seconds for the panel to settle, asks the server for a reading, and goes on. After a setting was changed it first counts down 5 seconds, so the monitor's menu can be closed.
+- **One screen:** the step card comes up beside the pattern when it is needed, and nothing but the pattern is lit while reading. **Two screens:** the patterns run in a second window on the monitor, and changes can be entered in either one.
+- It pauses when full screen ends, when the window is hidden, when a reading fails, and when a reading looks wrong (the meter slipped, say). A reading during which the pattern was no longer up is thrown away and taken again.
+- Patterns are 8-bit sRGB colors, and targets are worked out from the rounded value.
+
+## What differs from a TV
+
+- **SDR only.** What a browser shows in HDR mode depends on Windows, the browser and the monitor together, so those readings couldn't be trusted without more work.
+- **Brightness is left alone.** On a monitor it is the amount of light, so it is set before starting.
+- **Red, Green and Blue** are one control each, usually from 0 to 100 and already at the top. The app never asks for more than the highest value: it brings the other colors down. They are judged on white (100 %), since there is no Offset or multi-point white balance.
+- **Colors** have Hue and Saturation, and no Brightness.
+- The target is gamma 2.2 by default.
+
+## What can spoil the readings
+
+The app guides the monitor's own controls and makes no color profile, because games and HDR ignore profiles. The patterns therefore have to reach the monitor unchanged.
+
+| Cause | What the app does |
+|---|---|
+| Windows or macOS HDR | Warns if the browser reports it. Some laptop screens always do, so it can be ignored. |
+| A color profile or Windows color management | Warns if the browser reports a wide-gamut screen, and always asks to set sRGB. A profile for a screen close to sRGB **can't be detected** by the page. |
+| Contrast themes, inverted colors, extensions that recolor pages | Detected. Reading stops if the square doesn't have the color it was given. |
+| Night light, f.lux, True Tone | Can't be detected; the app asks. |
+| The monitor's local dimming, dynamic contrast, low blue light | Can't be detected; the app asks. |
+| Another window over the square | Can't be detected unless the reading comes out wrong; the app asks. |
+
+An old color profile shouldn't be put back afterwards: it describes the monitor with its old settings.
+
+## Later
+
+Corrections on the computer's side, such as Windows HDR color profiles, would be for what the monitor's own controls can't reach. They would come after this flow, with a second round of readings.

@@ -106,7 +106,7 @@ func suggest(s *session.Session, controls []string, e session.Eval) (Suggestion,
 	bestDE, ch, delta := now, -1, 0.0
 	for i, c := range controls {
 		sens, tried := sensitivity(s, c)
-		limit := s.Limits[c]
+		limit := limitOf(s, c)
 		most := probeClicks
 		if tried {
 			most = maxClicks
@@ -156,7 +156,7 @@ func describeTint(s *session.Session, controls []string, b colorsci.Balance) str
 		tint = [3]string{"short of red (cyan tint)", "short of green (magenta tint)", "short of blue (yellow tint)"}[lo]
 	}
 	msg := fmt.Sprintf("%s are %s: red %.1f%%, green %.1f%%, blue %.1f%%.", where, tint, b.R, b.G, b.B)
-	if l := s.Limits[controls[lo]]; l.Up != nil && s.Controls[controls[lo]] >= *l.Up {
+	if l := limitOf(s, controls[lo]); l.Up != nil && s.Controls[controls[lo]] >= *l.Up {
 		msg += fmt.Sprintf(" %s has nothing more to give, so the other colors come down to match it.", controls[lo])
 	}
 	return msg
@@ -215,7 +215,7 @@ func newGroups(s *session.Session, phase string, cycle int) (out []group) {
 // one untouched channel. Changes that came with one to some other setting
 // teach nothing, since that may have moved the colors too.
 func learn(s *session.Session, phase string, cycle int) {
-	controls := phaseControls(phase)
+	controls := phaseControls(s, phase)
 	for _, g := range newGroups(s, phase, cycle) {
 		var ratio [3]float64 // natural log of each channel's change
 		usable := true
@@ -248,14 +248,14 @@ func learn(s *session.Session, phase string, cycle int) {
 }
 
 // phaseControls are the red, green and blue controls a phase adjusts.
-func phaseControls(phase string) []string {
+func phaseControls(s *session.Session, phase string) []string {
 	if level, ok := phaseLevel(phase); ok {
 		return session.FineControls(level)
 	}
 	if phase == PhaseOffset {
 		return session.WhiteBalanceControls[3:]
 	}
-	return session.WhiteBalanceControls[:3]
+	return s.Setup.GainControls()
 }
 
 // learnMove learns from one control's move and the percent change it made.

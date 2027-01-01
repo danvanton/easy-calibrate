@@ -122,6 +122,7 @@ function controlTables(controls) {
   const levels = [...new Set(Object.keys(controls).map((c) => /^(?:Red|Green|Blue) ([\d.]+)%$/.exec(c)).filter(Boolean).map((m) => m[1]))].sort((a, b) => b - a);
   return [
     { title: 'White balance (2-point)', cols: ['Gain', 'Offset'], rows: channels.map((c) => [c, `${c} Gain`, `${c} Offset`]) },
+    { title: 'White balance', cols: ['Value'], rows: channels.map((c) => [c, c]) },
     { title: 'White balance for each gray step', cols: channels, rows: levels.map((l) => [`${l}%`, ...channels.map((c) => `${c} ${l}%`)]) },
     { title: 'Color tuner', cols: COLOR_PARTS, rows: COLORS.map((c) => [c, ...COLOR_PARTS.map((p) => `${c} ${p}`)]) },
   ].filter((t) => t.rows.some((r) => r.slice(1).some(has)));
@@ -187,7 +188,7 @@ function profileView(p, sessionOpen) {
 function profileForm(p) {
   const su = p ? p.setup : { format: 'hdr10', settings: { Brightness: '', Contrast: '', Color: '', Gamma: '', 'Local dimming': '', 'Light sensor': '' }, controls: {} };
   // The 2-point table is always there to fill in; the others if in use.
-  const tables = controlTables({ 'Red Gain': 0, ...su.controls });
+  const tables = controlTables({ ...(su.monitor ? {} : { 'Red Gain': 0 }), ...su.controls });
   const others = otherControls(su.controls || {}, tables);
   const field = (label, name, value, attrs = {}) => el('label', {}, label, el('input', { name, value: value || '', ...attrs }));
   const number = (c) => el('input', { type: 'number', step: 'any', 'data-value': c, 'aria-label': c, value: c in (su.controls || {}) ? su.controls[c] : '' });
@@ -201,7 +202,7 @@ function profileForm(p) {
 
   const form = el('form', { class: 'card', autocomplete: 'off' }, el('h2', { text: p ? 'Edit profile' : 'New profile' }),
     field('Name', 'name', p && p.name, { required: '', placeholder: 'for example Movies in the dark' }),
-    field('TV model', 'tv', su.tv), field('Input', 'input', su.input), field('Picture mode', 'pictureMode', su.pictureMode),
+    field(su.monitor ? 'Monitor model' : 'TV model', 'tv', su.tv), field('Input', 'input', su.input), field('Picture mode', 'pictureMode', su.pictureMode),
     el('label', {}, 'Signal', format), field('Color temperature preset', 'preset', su.preset),
     el('label', {}, 'Picture settings, one per line', settings));
   for (const t of tables) {
@@ -238,6 +239,10 @@ function fillSetup(p) {
   history.pushState(null, '', '#');
   render(); // makes the fields the first time
   const f = $('setup-form'), su = p.setup, controls = su.controls || {}, settings = su.settings || {};
+  f.device.value = su.monitor ? 'monitor' : 'tv';
+  switchDevice(!!su.monitor);
+  f.monitorStep.value = su.step;
+  if (su.rgbMax) f.rgbMax.value = su.rgbMax;
   for (const n of ['tv', 'input', 'pictureMode', 'format', 'preset', 'level', 'passDE', 'sdrGamma', 'step', 'gainLevel', 'offsetLevel', 'displayType']) {
     if (su[n] !== undefined && f[n]) f[n].value = su[n];
   }
@@ -275,5 +280,5 @@ function renderSetupProfile() {
   if (!startProfile) return;
   box.className = 'checklist';
   box.replaceChildren(el('p', {}, 'Filled in from ', el('a', { href: '#profile/' + startProfile.id, text: startProfile.name }),
-    '. Set the TV to these values, or change any that differ, then start.'));
+    `. Set the ${device()} to these values, or change any that differ, then start.`));
 }

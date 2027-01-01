@@ -38,6 +38,8 @@ func where(s *session.Session, st Step) *Where {
 	key, controls := tvs.WhiteBalance2, session.WhiteBalanceControls
 	if st.Phase == PhaseGamma {
 		key, controls = tvs.Gamma, st.Controls
+	} else if s.Setup.Monitor && st.Phase == PhaseGain {
+		controls = st.Controls
 	} else if isLevels(st.Phase) {
 		key, controls = tvs.Picture, st.Controls
 	} else if _, ok := phaseColor(st.Phase); ok {

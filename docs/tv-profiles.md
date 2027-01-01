@@ -11,6 +11,7 @@ Each TV is a JSON file in [`internal/tvs/profiles`](../internal/tvs/profiles). T
 | `likely` | The names after `path` that come from similar TVs or owners' reports. The app draws them dashed and says they may be worded differently. |
 | `pick` | What to do in that menu. `{color}`, `{c}` (its initial), `{part}` and `{level}` are filled in. |
 | `note`, `noteLevels` | A tip for that menu, optionally only for a range of gray levels. |
+| `monitor`, `rgbMax` | For computer monitors: marks it as one, and the highest value of its Red, Green and Blue. |
 | `sources` | Where the names come from. Required. |
 
 Don't guess: a wrong name is worse than none. Leave out a place you can't source, and the app falls back to its general wording.
@@ -33,3 +34,20 @@ Used once on a real 55U8H: the White Balance menu was where the app said. The re
 | Whether these menus are locked in some picture modes | Unknown. The H8G had them in both SDR and HDR. |
 
 No source mentions a 10-point menu, so choosing 10-point fine-tuning gives the general wording. The links are in the profile's `sources`.
+
+## AORUS FV43U (computer monitor)
+
+Nothing here has been checked on a real FV43U.
+
+| What | Status |
+|---|---|
+| Settings › Picture › Brightness, Contrast, Gamma, Color Temp., Color, Color Space, Low Blue Light, DCR, Advance Contrast, Local Dimming | In Gigabyte's manual |
+| Color Temp. › User Define with red, green and blue | In the manual |
+| Color having hue and saturation for six colors | In the manual. What it looks like and its range aren't described. |
+| Settings › Gaming › Black Equalizer, and Settings › Display › HDR (HDMI only) | In the manual |
+| The control button: press, then up for Settings | In the manual. That it's on the bottom edge is from KitGuru's review. |
+| Red, Green and Blue going up to 100 | Guess, from the values in Tom's Hardware's review (100, 97, 99) |
+| Gamma choices 1.8 to 2.6, measuring about 0.2 above their names | KitGuru's review. Tom's Hardware measured about 2.28 at the default setting, which is closer. |
+| sRGB picture mode having no color adjustments, and Auto color space not switching | Tom's Hardware's review |
+| Whether Color works together with Color Space set to sRGB | Unknown |
+| The same names in OSD Sidekick | Guess. Its manual only says most options are similar to the monitor's menu. |

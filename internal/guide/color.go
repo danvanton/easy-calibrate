@@ -181,7 +181,7 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 			Message: fmt.Sprintf("The grayscale is done; now the colors. Play “%s”, then press Read. Colors are scored against this white.", p.File)}, false
 	}
 
-	step := Step{Phase: phase, Cycle: 1, Patch: &p, Title: "Adjust " + color, Controls: session.ColorControls(color)}
+	step := Step{Phase: phase, Cycle: 1, Patch: &p, Title: "Adjust " + color, Controls: s.Setup.ColorControls(color)}
 	for i, c := range patterns.ColorNames {
 		if c == color {
 			step.Progress = fmt.Sprintf("color %d of %d", i+1, len(patterns.ColorNames))
@@ -311,7 +311,7 @@ func suggestColor(s *session.Session, p patterns.Patch, r session.Reading) (Sugg
 	got, want, _ := colorLab(s, p, r.XYZ)
 	now := colorsci.DeltaE2000(want.Lab(), got.Lab())
 	bestDE, control, delta := now, "", 0.0
-	for _, c := range session.ColorControls(p.Color) {
+	for _, c := range s.Setup.ColorControls(p.Color) {
 		resp, known := response(s, c)
 		limit := probeClicks
 		if known {

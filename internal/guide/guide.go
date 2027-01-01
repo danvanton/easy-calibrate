@@ -257,6 +257,7 @@ func Next(s *session.Session) Step {
 			if st.Kind == "read" && s.Redoing == st.Phase {
 				st.Message = redoMessage(s, st.Patch)
 			}
+			reword(s, &st)
 			return st
 		}
 	}
@@ -471,7 +472,7 @@ func noiseStep(s *session.Session) (Step, bool) {
 
 func loopStep(s *session.Session) (Step, bool) {
 	phase, cycle := s.Phase, s.Cycle
-	p, kind, controls := gainPatch(s), "Gain", session.WhiteBalanceControls[:3]
+	p, kind, controls := gainPatch(s), "Gain", s.Setup.GainControls()
 	if phase == PhaseOffset {
 		p, kind, controls = s.Patch(s.Setup.OffsetLevel), "Offset", session.WhiteBalanceControls[3:]
 	}
@@ -528,6 +529,10 @@ func StatusLine(e session.Eval, pass float64) string {
 func finishPhase(s *session.Session, de float64) {
 	switch s.Phase {
 	case PhaseGain:
+		if s.Setup.Monitor { // no Offset to go back and forth with
+			offerFine(s)
+			return
+		}
 		if s.Cycle > 1 && len(s.PhaseAdjustments(PhaseGain, s.Cycle)) == 0 {
 			// Gain still held after the Offset round: the loop is done.
 			offerFine(s)

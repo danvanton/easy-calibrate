@@ -152,3 +152,17 @@ func TestGenerateSDRColors(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestOnScreen(t *testing.T) {
+	g := OnScreen(Grayscale(SDR, 10))
+	if p := g[1]; *p.RGB != [3]int{26, 26, 26} || p.Signal != 26.0/255 || p.Level != 10 {
+		t.Errorf("10%%: %+v", p)
+	}
+	if p := g[10]; *p.RGB != [3]int{255, 255, 255} || p.Signal != 1 {
+		t.Errorf("100%%: %+v", p)
+	}
+	c := OnScreen(Colors(SDR, 12))
+	if p := c[6]; p.Color != "Yellow" || *p.RGB != [3]int{191, 191, 0} || math.Abs(p.Rel.Y-0.9278) > 0.001 {
+		t.Errorf("yellow: %+v", p)
+	}
+}

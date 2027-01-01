@@ -144,6 +144,28 @@ a { color: var(--accent); }
 #adj-fields .change input { border-color: var(--accent); }
 #adj-fields .hint { font-weight: 400; }
 
+/* TV or computer monitor */
+body[data-device=monitor] .tv-only, body:not([data-device=monitor]) .monitor-only { display: none !important; }
+
+/* Patterns on the screen (screen.js). The square covers about 9 % of a 16:9
+   screen, like the pattern files. Nothing else may be lit while reading. */
+#stage { position: fixed; inset: 0; background: #000; display: grid; place-items: center; }
+#patch { width: 40vmin; height: 40vmin; display: grid; place-items: center; text-align: center; color: #000; font-size: 20px; forced-color-adjust: none; }
+body.stage { background: #000; overflow: hidden; }
+body.stage header, body.stage footer, body.stage #setup, body.stage #profiles, body.stage .off-stage { display: none !important; }
+body.stage main { position: fixed; z-index: 1; left: 0; top: 0; bottom: 0; width: min(calc(50vw - 21vmin), 460px); margin: 0; padding: 12px; overflow: auto; }
+body.stage main h2 { margin-top: 0; }
+body.stage .suggest { font-size: 22px; }
+body.stage #step-message, body.stage .where { font-size: 14px; }
+body.stage .bigscore { margin: 0; }
+body.stage #adj-save { position: sticky; bottom: 0; width: 100%; } /* in reach without scrolling */
+body.reading, body.reading * { cursor: none; }
+body.reading main { display: none; }
+@media (max-aspect-ratio: 5/4) { /* no room beside the square */
+  body.stage main { top: auto; right: 0; width: auto; max-height: calc(50vh - 21vmin); }
+}
+#warning button { margin: 0 8px 8px 0; }
+
 /* Guided setup */
 #prep-fields { margin: 12px 0; }
 #prep-actions { display: grid; gap: 8px; justify-items: start; }

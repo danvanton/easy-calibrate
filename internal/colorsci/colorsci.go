@@ -226,6 +226,9 @@ func NitsToPQ(nits float64) float64 {
 // display's white and black luminance.
 func BT1886(v, white, black float64) float64 {
 	const g = 2.4
+	if white <= black { // readings of the wrong pattern; the formula gives NaN
+		return white
+	}
 	lw := math.Pow(white, 1/g)
 	lb := math.Pow(math.Max(black, 0), 1/g)
 	a := math.Pow(lw-lb, g)

@@ -1,0 +1,45 @@
+{
+  "name": "AORUS FV43U",
+  "models": ["FV43U"],
+  "monitor": true,
+  "rgbMax": 100,
+  "open": "Press the control button on the monitor's bottom edge, then push it up. Or use the remote, or the OSD Sidekick app.",
+  "places": {
+    "picture": {
+      "path": ["Settings", "Picture"],
+      "pick": "Find {color}."
+    },
+    "gamma": {
+      "path": ["Settings", "Picture", "Gamma"],
+      "pick": "Pick another choice in the list.",
+      "note": "KitGuru measured most choices about 0.2 above their name on this monitor, so 2.0 may be the one that gives 2.2."
+    },
+    "whiteBalance2": {
+      "path": ["Settings", "Picture", "Color Temp.", "User Define"],
+      "pick": "Change {color} ({c})."
+    },
+    "colorTuner": {
+      "path": ["Settings", "Picture", "Color"],
+      "pick": "Find {color}, then change its {part}."
+    }
+  },
+  "setupNote": "Set these first, then leave them alone while you calibrate.",
+  "setup": [
+    {"name": "Picture mode", "path": ["Settings", "Picture"], "note": "Use one you can change, such as Green, Standard or a Custom mode. Tom's Hardware found nothing to adjust the color with in sRGB mode."},
+    {"name": "Color temperature", "path": ["Settings", "Picture", "Color Temp."], "note": "Choose User Define, or Red, Green and Blue can't be changed."},
+    {"name": "Color Space", "path": ["Settings", "Picture", "Color Space"], "note": "Choose sRGB. Tom's Hardware found that Auto doesn't switch by itself, and then normal (SDR) colors come out too strong."},
+    {"name": "Brightness", "path": ["Settings", "Picture", "Brightness"], "note": "How much light the monitor gives. Set it to what you like. Tom's Hardware measured 120 nits at 4 and 200 nits at 13, in Green mode."},
+    {"name": "Local Dimming", "path": ["Settings", "Picture", "Local Dimming"], "note": "Turn it off. It changes the light with the picture, and Tom's Hardware found that Brightness then can't be lowered."},
+    {"name": "DCR and Advance Contrast", "path": ["Settings", "Picture"], "note": "Turn them off. They change the picture by themselves."},
+    {"name": "Low Blue Light", "path": ["Settings", "Picture", "Low Blue Light"], "note": "Set it to 0, which is off."},
+    {"name": "Black Equalizer", "path": ["Settings", "Gaming", "Black Equalizer"], "note": "It makes dark grays lighter or darker. Set it how you want to keep it."},
+    {"name": "HDR", "path": ["Settings", "Display", "HDR"], "note": "Only for HDMI. Calibrate with HDR off in Windows too."}
+  ],
+  "sources": [
+    {"url": "https://inquirecontent2.ingrammicro.com/User-Manual/1068646422.pdf", "for": "Gigabyte's FV43U manual: every name in a path, User Define with Red, Green and Blue, hue and saturation for six colors, and the control button."},
+    {"url": "https://www.tomshardware.com/reviews/gigabyte-aorus-fv43u-review-king-of-the-43-inch-class", "for": "Picture modes, Color Space, Local Dimming, the Brightness values, and Red 100, Green 97, Blue 99 as a calibrated setting, which is where the highest value of 100 is taken from."},
+    {"url": "https://www.tomshardware.com/reviews/gigabyte-aorus-fv43u-review-king-of-the-43-inch-class/3", "for": "sRGB mode having no adjustments."},
+    {"url": "https://www.kitguru.net/peripherals/monitors/dominic-moass/gigabyte-aorus-fv43u-monitor-review-4k-144hz-w-hdmi-2-1/all/1", "for": "Gamma choices from 1.8 to 2.6 and what they measured, and the controls being on the bottom edge."},
+    {"url": "https://download.gigabyte.com/FileList/Manual/AORUS_OSDSideKick_UM.pdf", "for": "OSD Sidekick having most of the monitor's menu."}
+  ]
+}

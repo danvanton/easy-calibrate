@@ -31,6 +31,11 @@ const (
 
 // Setup is what the user tells the app before starting.
 type Setup struct {
+	// Monitor: a computer monitor. The app shows the patterns on it, and its
+	// white balance is one Red, Green and Blue control, from 0 to RGBMax.
+	Monitor bool    `json:"monitor,omitempty"`
+	RGBMax  float64 `json:"rgbMax,omitempty"`
+
 	TV          string             `json:"tv"`          // "Hisense 55U8H"
 	Input       string             `json:"input"`       // "Built-in Google TV apps (USB player)"
 	PictureMode string             `json:"pictureMode"` // "Filmmaker", "Dolby Vision Dark"...
@@ -58,6 +63,21 @@ type Setup struct {
 
 // Normalize fills defaults.
 func (s *Setup) Normalize() {
+	if s.Monitor {
+		s.Guided = false // its screens are written for TVs
+		if s.Format == "" {
+			s.Format = patterns.SDR
+		}
+		if s.SDRGamma == "" {
+			s.SDRGamma = "2.2"
+		}
+		if s.GainLevel <= 0 {
+			s.GainLevel = 100 // white itself: nothing else corrects it
+		}
+		if s.RGBMax <= 0 {
+			s.RGBMax = 100
+		}
+	}
 	if s.Format == "" {
 		s.Format = patterns.HDR10
 	}
@@ -85,11 +105,18 @@ func (s *Setup) Normalize() {
 	if s.Controls == nil {
 		s.Controls = map[string]float64{}
 	}
-	names := WhiteBalanceControls
+	if s.Monitor {
+		for _, c := range s.GainControls() {
+			if _, ok := s.Controls[c]; !ok {
+				s.Controls[c] = s.RGBMax
+			}
+		}
+	}
+	names := s.BalanceControls()
 	if s.Color {
 		names = append([]string{}, names...)
 		for _, c := range patterns.ColorNames {
-			names = append(names, ColorControls(c)...)
+			names = append(names, s.ColorControls(c)...)
 		}
 	}
 	for _, c := range names {
@@ -111,8 +138,22 @@ const (
 	Preset     = "Color temperature"
 )
 
+// BalanceControls are the white balance controls of what is being calibrated.
+func (s *Setup) BalanceControls() []string {
+	if s.Monitor {
+		return []string{"Red", "Green", "Blue"}
+	}
+	return WhiteBalanceControls
+}
+
+// GainControls are those that work on the bright grays: red, green and blue.
+func (s *Setup) GainControls() []string { return s.BalanceControls()[:3] }
+
 // ColorControls are the color tuner (CMS) controls for one color.
-func ColorControls(color string) []string {
+func (s *Setup) ColorControls(color string) []string {
+	if s.Monitor {
+		return []string{color + " Hue", color + " Saturation"}
+	}
 	return []string{color + " Hue", color + " Saturation", color + " Brightness"}
 }
 
@@ -276,7 +317,13 @@ func New(setup Setup, dir string) *Session {
 }
 
 // Plan is the gray plan for this session.
-func (s *Session) Plan() []patterns.Patch { return patterns.Grayscale(s.Setup.Format, s.Setup.Step) }
+func (s *Session) Plan() []patterns.Patch {
+	plan := patterns.Grayscale(s.Setup.Format, s.Setup.Step)
+	if s.Setup.Monitor {
+		return patterns.OnScreen(plan)
+	}
+	return plan
+}
 
 // ColorPlan is the color patches for this session, numbered after the gray
 // steps, or nil when colors aren't being calibrated.
@@ -284,7 +331,11 @@ func (s *Session) ColorPlan() []patterns.Patch {
 	if !s.Setup.Color {
 		return nil
 	}
-	return patterns.Colors(s.Setup.Format, len(s.Plan())+1)
+	plan := patterns.Colors(s.Setup.Format, len(s.Plan())+1)
+	if s.Setup.Monitor {
+		return patterns.OnScreen(plan)
+	}
+	return plan
 }
 
 // FullPlan is every patch a sweep reads: the gray steps, then the colors.

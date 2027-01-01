@@ -55,8 +55,10 @@ type Source struct {
 // Profile is one TV family's menus.
 type Profile struct {
 	Name       string           `json:"name"`
-	Models     []string         `json:"models"` // whole words matched against the TV name
-	Open       string           `json:"open"`   // how to open the menu
+	Models     []string         `json:"models"`            // whole words matched against the TV name
+	Open       string           `json:"open"`              // how to open the menu
+	Monitor    bool             `json:"monitor,omitempty"` // a computer monitor, not a TV
+	RGBMax     float64          `json:"rgbMax,omitempty"`  // highest value of a monitor's Red, Green and Blue
 	FinePoints int              `json:"finePoints,omitempty"`
 	Places     map[string]Place `json:"places"`
 	SetupNote  string           `json:"setupNote,omitempty"`

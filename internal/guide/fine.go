@@ -35,7 +35,14 @@ func phaseLevel(phase string) (float64, bool) {
 }
 
 // offerFine moves on from the 2-point grayscale to the fine-tuning question.
-func offerFine(s *session.Session) { s.Phase = PhaseFineAsk }
+// Monitors have no controls for it.
+func offerFine(s *session.Session) {
+	if s.Setup.Monitor {
+		toColors(s)
+		return
+	}
+	s.Phase = PhaseFineAsk
+}
 
 func fineAskStep(s *session.Session) Step {
 	msg := "The basic grayscale is done. "
@@ -56,6 +63,9 @@ func fineAskStep(s *session.Session) Step {
 func ChooseFine(s *session.Session, points int) error {
 	if s.Phase != PhaseFineAsk && s.Phase != PhaseDone {
 		return errors.New("fine-tuning starts after the basic grayscale")
+	}
+	if s.Setup.Monitor {
+		return errors.New("monitors have no 10- or 20-point white balance")
 	}
 	switch points {
 	case 0:

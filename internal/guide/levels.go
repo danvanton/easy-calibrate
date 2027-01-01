@@ -58,12 +58,13 @@ func toLevels(s *session.Session) {
 }
 
 // nextLevels moves on from Contrast to Gamma (SDR only) to Brightness, and on
-// to the white balance. Contrast goes first because SDR targets depend on white.
+// to the white balance. A monitor's Brightness is how bright it is, so that is
+// left alone. Contrast goes first because SDR targets depend on white.
 func nextLevels(s *session.Session) {
 	switch {
 	case s.Phase == PhaseContrast && s.Setup.Format != patterns.HDR10:
 		s.Phase = PhaseGamma
-	case s.Phase != PhaseBrightness:
+	case s.Phase != PhaseBrightness && !s.Setup.Monitor:
 		s.Phase = PhaseBrightness
 	case len(s.PhaseAdjustments(PhaseBrightness, 1))+len(s.PhaseAdjustments(PhaseContrast, 1))+len(s.PhaseAdjustments(PhaseGamma, 1)) > 0:
 		s.Phase = PhasePeak

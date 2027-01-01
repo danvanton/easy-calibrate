@@ -2,6 +2,7 @@ package server
 
 import (
 	"math"
+	"slices"
 
 	"github.com/danvanton/easy-calibrate/internal/guide"
 	"github.com/danvanton/easy-calibrate/internal/patterns"
@@ -51,6 +52,14 @@ func BuildReport(s *session.Session) Report {
 	rep := Report{PassDE: s.Setup.PassDE, Start: s.Start, End: s.End, Adjustments: s.Adjustments, Notes: s.Notes}
 	rep.Rows, rep.Before, rep.After = reportRows(s, s.Plan())
 	rep.Advice = guide.ReportAdvice(s, final(rep.Rows))
+	if s.Setup.Monitor {
+		rep.Notes = slices.Clone(rep.Notes) // the session's own
+	}
+	for _, texts := range [][]string{rep.Advice, rep.Notes} {
+		for i := range texts {
+			texts[i] = guide.Words(s, texts[i])
+		}
+	}
 	if s.Setup.Color {
 		rep.ColorRows, rep.ColorBefore, rep.ColorAfter = reportRows(s, s.ColorPlan())
 	}
