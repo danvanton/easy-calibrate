@@ -44,7 +44,7 @@ func where(s *session.Session, st Step) *Where {
 		key, controls = tvs.Picture, st.Controls
 	} else if _, ok := phaseColor(st.Phase); ok {
 		key, controls = tvs.ColorTuner, st.Controls
-	} else if _, ok := phaseLevel(st.Phase); ok {
+	} else if _, ok := phaseLevel(st.Phase); ok || isFinder(st.Phase) {
 		key, controls = finePlace(s.FinePoints), st.Controls
 	} else if st.Kind == "choose" {
 		key, controls = finePlace(tv.FinePoints), nil
@@ -55,7 +55,10 @@ func where(s *session.Session, st Step) *Where {
 	}
 	w := &Where{TV: tv.Name, Open: tv.Open, Path: place.Path, Likely: place.Likely}
 	if st.Kind == "adjust" || st.Kind == "pick" {
-		level, _ := phaseLevel(st.Phase)
+		level := 0.0
+		if _, ok := phaseLevel(st.Phase); ok {
+			level = controlLevel(st.Controls[0])
+		}
 		if r := place.NoteLevels; r == nil || (level >= r[0] && level <= r[1]) {
 			w.Note = place.Note
 		}

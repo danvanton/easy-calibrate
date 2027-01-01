@@ -60,9 +60,12 @@ type SimTV struct {
 	color     string // color on screen, "" for gray
 	rel       colorsci.XYZ
 	colorCtl  map[string][3]float64
-	point     map[int][3]float64 // multi-point clicks by gray level
-	Noise     float64            // relative noise, e.g. 0.002
-	rng       *rand.Rand
+	point     map[int][3]float64 // multi-point clicks by the level in the control's name
+	// PointScale is where the multi-point controls really work, as a share of
+	// the level in their name. 0 means right where it says.
+	PointScale float64
+	Noise      float64 // relative noise, e.g. 0.002
+	rng        *rand.Rand
 }
 
 // NewSimTV returns a TV that is a little too blue in the highlights and a
@@ -244,7 +247,11 @@ func (t *SimTV) XYZ() colorsci.XYZ {
 		// Each multi-point control works around its own level and fades out
 		// 10 % away, so neighbors overlap.
 		for level, clicks := range t.point {
-			w := math.Max(0, 1-math.Abs(v*100-float64(level))/10)
+			at := float64(level)
+			if t.PointScale > 0 {
+				at *= t.PointScale
+			}
+			w := math.Max(0, 1-math.Abs(v*100-at)/10)
 			rgb[i] *= 1 + clicks[i]*0.7/100*w
 		}
 		if t.Ceil[i] > 0 {

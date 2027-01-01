@@ -184,13 +184,16 @@ Light sensor: Off</textarea></label>
           <label>Folder <input name="patternDir"></label>
           <div class="grid3">
             <label>Gray steps
-              <select name="step"><option value="10">10% (11 files)</option><option value="5">5% (21 files)</option></select>
+              <select name="step"><option value="10">10% (11 grays)</option><option value="5">5% (21 grays)</option></select>
             </label>
             <label>Window size % <input name="window" type="number" value="10" min="1" max="100"></label>
             <label>Minutes per file <input name="minutes" type="number" value="10" min="1" max="60"></label>
           </div>
+          <label>All patterns in one video
+            <select name="hold"><option value="16">16 seconds per pattern</option><option value="30">Slow meter: 30 seconds per pattern</option></select>
+          </label>
           <p class="hint" id="tv-steps" hidden></p>
-          <p class="hint">There is one video file per gray step, plus 7 for the colors. Play them in the TV's own media player, not from a media server that might change them.</p>
+          <p class="hint">The two files that start with 00 have many patterns in a row: one for measuring everything, and one for the fine-tuning. The others have one pattern each: one file per gray step, plus 7 for the colors. Play them in the TV's own media player, not from a media server that might change them.</p>
         </details>
       </div>
       <div class="page" data-page="ready" hidden>
@@ -268,8 +271,24 @@ Light sensor: Off</textarea></label>
         </form>
       </div>
 
+      <div id="video-row" hidden>
+        <p id="video-error" class="notice" role="alert" hidden></p>
+        <progress id="video-bar" aria-label="Patterns read" hidden></progress>
+        <p id="video-left" class="hint" role="status"></p>
+        <div class="go">
+          <button type="button" id="video-start" class="primary">Start</button>
+          <button type="button" id="video-stop" class="secondary" hidden>Stop</button>
+          <button type="button" id="video-slow" class="secondary" hidden>I have the files for a slow meter</button>
+          <button type="button" id="video-files" class="link">Play the files one by one instead</button>
+        </div>
+      </div>
       <div id="read-row" class="go" hidden>
         <button id="read" class="primary">Read</button>
+        <button type="button" id="use-video" class="link" hidden>Play one video with all patterns instead</button>
+      </div>
+      <div id="find-row" class="go" hidden>
+        <button type="button" id="find-yes" class="primary">Find out first</button>
+        <button type="button" id="find-no" class="secondary">Go straight to fine-tuning</button>
       </div>
       <div id="stage-row" class="off-stage" hidden>
         <p class="hint">The app reads the monitor by itself while the patterns are up, and stops when it needs you.</p>
@@ -373,6 +392,7 @@ Light sensor: Off</textarea></label>
 <script src="screen.js"></script>
 <script src="setup.js"></script>
 <script src="prep.js"></script>
+<script src="video.js"></script>
 <script src="hdr.js"></script>
 <script src="app.js"></script>
 </body>

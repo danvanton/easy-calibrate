@@ -71,6 +71,10 @@ func (s *Server) handleVideo(w http.ResponseWriter, r *http.Request) {
 		}
 		s.stopVideoLocked()
 		s.advanceLocked()
+	case "slow": // the stick has the files for a slow meter
+		guide.SlowVideos(s.sess)
+		s.stopVideoLocked()
+		s.advanceLocked()
 	default:
 		http.NotFound(w, r)
 		return

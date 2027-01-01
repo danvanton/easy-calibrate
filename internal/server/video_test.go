@@ -99,6 +99,10 @@ func TestStopVideo(t *testing.T) {
 	if st := state(t, h); st.Step.Video == nil {
 		t.Error("the video didn't come back")
 	}
+	post(t, h, "/api/video/slow", nil)
+	if st := state(t, h); !strings.Contains(st.Step.Video.File, "30 s each") {
+		t.Errorf("slow video: %+v", st.Step.Video)
+	}
 	// A session that is closed meanwhile isn't written to.
 	post(t, h, "/api/video/start", nil)
 	post(t, h, "/api/session/close", nil)
@@ -147,4 +151,40 @@ func TestMissedPatterns(t *testing.T) {
 			t.Errorf("90%% scored against %.0f nits", r.Eval.TargetY)
 		}
 	}
+}
+
+// The control finder, from the question to the first gray, over the API.
+func TestFinderInDemo(t *testing.T) {
+	srv, h := videoSession(t, time.Nanosecond)
+	srv.simTV.PointScale = 0.75
+	srv.sess.Phase = guide.PhaseFineAsk
+	post(t, h, "/api/fine", map[string]any{"points": 20})
+	if w := post(t, h, "/api/finder", map[string]any{"run": true}); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	for i := 0; i < 12; i++ {
+		st := state(t, h)
+		switch {
+		case strings.HasPrefix(st.Step.Phase, "fine:"):
+			if f := st.Session.Finder; len(f.Map) < 2 {
+				t.Errorf("found %+v", f)
+			}
+			return
+		case st.Step.Kind == "video":
+			post(t, h, "/api/video/start", nil)
+			if st := waitVideo(t, h); st.Video != nil {
+				t.Fatal(st.Video.Error)
+			}
+		case st.Step.Kind == "adjust":
+			if st.Step.Where == nil && st.Session.Setup.TV != "" {
+				t.Error("no directions")
+			}
+			var cs []change
+			for _, c := range st.Step.Changes {
+				cs = append(cs, change{Control: c.Control, Value: c.To})
+			}
+			post(t, h, "/api/adjust", map[string]any{"changes": cs})
+		}
+	}
+	t.Fatalf("stuck at %+v", state(t, h).Step)
 }

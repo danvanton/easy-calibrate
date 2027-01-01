@@ -106,6 +106,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/skip", s.handleSkip)
 	mux.HandleFunc("POST /api/prep", s.handlePrep)
 	mux.HandleFunc("POST /api/fine", s.handleFine)
+	mux.HandleFunc("POST /api/finder", s.handleFinder)
 	mux.HandleFunc("POST /api/video/{action}", s.handleVideo)
 	mux.HandleFunc("POST /api/meter/test", s.handleMeterTest)
 	mux.HandleFunc("POST /api/meter/driver", s.handleMeterDriver)
@@ -797,6 +798,29 @@ func (s *Server) handleFine(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := guide.ChooseFine(s.sess, req.Points); err != nil {
+		fail(w, http.StatusConflict, err)
+		return
+	}
+	s.advanceLocked()
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// handleFinder answers whether to find what each fine-tuning control changes.
+func (s *Server) handleFinder(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Run bool `json:"run"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sess == nil {
+		fail(w, http.StatusConflict, errors.New("no session"))
+		return
+	}
+	if err := guide.ChooseFinder(s.sess, req.Run); err != nil {
 		fail(w, http.StatusConflict, err)
 		return
 	}

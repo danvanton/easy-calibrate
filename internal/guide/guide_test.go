@@ -32,7 +32,15 @@ func walkOn(t *testing.T, s *session.Session, tv *meter.SimTV, fine int) []Step 
 		switch st.Kind {
 		case "done":
 			return steps
+		case "video":
+			playInto(t, s, tv, st)
 		case "choose":
+			if st.Phase == PhaseFindAsk {
+				if err := ChooseFinder(s, true); err != nil {
+					t.Fatal(err)
+				}
+				continue
+			}
 			if err := ChooseFine(s, fine); err != nil {
 				t.Fatal(err)
 			}

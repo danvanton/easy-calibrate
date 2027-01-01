@@ -50,6 +50,9 @@ func VideoFor(s *session.Session, st Step) (patterns.Video, bool) {
 	if st.Video == nil {
 		return patterns.Video{}, false
 	}
+	if isFinder(s.Phase) {
+		return finderVideoOf(s), true
+	}
 	return sweepVideoOf(s), true
 }
 
@@ -62,10 +65,16 @@ func UseVideos(s *session.Session, on bool) error {
 	return nil
 }
 
+// SlowVideos switches to the videos made for a slow meter.
+func SlowVideos(s *session.Session) { s.Setup.Hold = patterns.SlowHold }
+
 // AddVideo stores what was read from the video of the current step.
 func AddVideo(s *session.Session, st Step, res follow.Result) error {
 	if st.Video == nil {
 		return errors.New("the app has already moved on from that step")
+	}
+	if isFinder(s.Phase) {
+		return addFinder(s, res)
 	}
 	addSweep(s, res)
 	return nil

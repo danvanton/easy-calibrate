@@ -81,6 +81,9 @@ func Skip(s *session.Session, phase string, all bool) error {
 	color, isColor := phaseColor(phase)
 	_, isFine := phaseLevel(phase)
 	switch {
+	case isFinder(phase) && phase != PhaseFindAsk && s.Phase == phase:
+		skipFinder(s)
+		return nil
 	case !isColor && !isFine && !isWhiteBalance(phase) && !isLevels(phase):
 		return errors.New("only adjustments can be skipped")
 	case s.Phase != phase:

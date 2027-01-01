@@ -82,20 +82,21 @@ func ChooseFine(s *session.Session, points int) error {
 	s.Cycle = s.FineRound
 	s.End = nil
 	s.SweepFrom = s.LastID() // the final sweep is measured again afterwards
-	s.Phase = FinePhase(fineLevels(s)[0])
+	offerFinder(s)
 	return nil
 }
 
 // fineLevels are the gray levels to tune, bright to dark: those that the TV
-// has a control for and the USB stick has a file for.
+// has a control for and the USB stick has a file for. Each control is used for
+// one gray, the one it changes most.
 func fineLevels(s *session.Session) []float64 {
-	spacing := 100 / float64(s.FinePoints)
 	var out []float64
+	used := map[float64]bool{}
 	plan := s.Plan()
 	for i := len(plan) - 1; i >= 0; i-- {
-		l := plan[i].Level
-		if n := l / spacing; l > 0 && math.Abs(n-math.Round(n)) < 1e-6 {
-			out = append(out, l)
+		if c, ok := fineControl(s, plan[i].Level); ok && !used[c] {
+			used[c] = true
+			out = append(out, plan[i].Level)
 		}
 	}
 	return out
@@ -126,7 +127,8 @@ func fineStep(s *session.Session, level float64) (Step, bool) {
 	name := fmtNum(level) + "% gray"
 	rs := s.PhaseReadings(phase, round)
 	adjs := s.PhaseAdjustments(phase, round)
-	step := Step{Phase: phase, Cycle: round, Patch: &p, Title: "Fine-tune " + name, Controls: session.FineControls(level)}
+	control, _ := fineControl(s, level)
+	step := Step{Phase: phase, Cycle: round, Patch: &p, Title: "Fine-tune " + name, Controls: session.FineControls(control)}
 	levels := fineLevels(s)
 	for i, l := range levels {
 		if l == level {
@@ -169,7 +171,10 @@ func fineStep(s *session.Session, level float64) (Step, bool) {
 		return Step{}, true
 	}
 	step.Kind, step.Changes, step.Eval, step.Pass = "adjust", changes, &ev, ev.DE < s.Setup.PassDE
-	step.Find = fmt.Sprintf("Open the TV's %d-point white balance menu, and pick the %s%% step.", s.FinePoints, fmtNum(level))
+	step.Find = fmt.Sprintf("Open the TV's %d-point white balance menu, and pick the %s%% step.", s.FinePoints, fmtNum(control))
 	step.Message = fmt.Sprintf("Error %.1f. Fine-tuning aims for %.1f. If the TV didn't start where the app says, move it by the same number of clicks.", ev.DE, goal)
+	if control != level {
+		step.Message += fmt.Sprintf(" On this TV, the %s%% controls are the ones that change %s.", fmtNum(control), name)
+	}
 	return step, false
 }

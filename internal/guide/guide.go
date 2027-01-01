@@ -20,6 +20,7 @@
 //	        (at most MaxCycles rounds, because Gain and Offset interact)
 //	best    if the rounds ran out, set the controls back to the best round
 //	fine?  ask whether to fine-tune each gray step
+//	map*   (optional) find which gray each of those controls changes, see finder.go
 //	fine:* (optional) adjust each gray step with 10- or 20-point white balance
 //	color:* (optional) adjust Hue, Saturation and Brightness of each color
 //	sweep   read every gray step (and color) again
@@ -124,7 +125,7 @@ type Suggestion struct {
 
 // Step is what the UI shows next.
 type Step struct {
-	Kind       string          `json:"kind"` // read, adjust, pick (a setting by name), enter, choose, prep, done
+	Kind       string          `json:"kind"` // read, video (only from one), adjust, pick (a setting by name), enter, choose, prep, done
 	Phase      string          `json:"phase"`
 	Cycle      int             `json:"cycle"`
 	Patch      *patterns.Patch `json:"patch,omitempty"`
@@ -276,6 +277,9 @@ func next(s *session.Session) (Step, bool) {
 	}
 	if IsPrep(s.Phase) {
 		return prepStep(s)
+	}
+	if isFinder(s.Phase) {
+		return finderStep(s)
 	}
 	switch s.Phase {
 	case "":

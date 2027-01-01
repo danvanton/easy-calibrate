@@ -260,6 +260,7 @@ function fillAnswers(su) {
     f.sdrGamma.append(el('option', { value: su.sdrGamma, text: 'Gamma ' + su.sdrGamma }));
     f.sdrGamma.value = su.sdrGamma;
   }
+  if (su.hold) f.hold.value = su.hold;
   f.guided.value = 'no';
   f.color.checked = su.color;
   f.brightness.checked = su.brightness;

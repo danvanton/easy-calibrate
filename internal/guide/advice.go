@@ -138,8 +138,8 @@ func describeTint(s *session.Session, controls []string, b colorsci.Balance) str
 	where := "Whites"
 	if strings.HasSuffix(controls[0], "Offset") {
 		where = "Dark grays"
-	} else if _, level, ok := strings.Cut(controls[0], " "); ok && strings.HasSuffix(level, "%") {
-		where = level + " grays"
+	} else if level, ok := phaseLevel(s.Phase); ok {
+		where = fmtNum(level) + "% grays"
 	}
 	v := [3]float64{b.R, b.G, b.B}
 	hi, lo := 0, 0
@@ -250,7 +250,8 @@ func learn(s *session.Session, phase string, cycle int) {
 // phaseControls are the red, green and blue controls a phase adjusts.
 func phaseControls(s *session.Session, phase string) []string {
 	if level, ok := phaseLevel(phase); ok {
-		return session.FineControls(level)
+		control, _ := fineControl(s, level)
+		return session.FineControls(control)
 	}
 	if phase == PhaseOffset {
 		return session.WhiteBalanceControls[3:]

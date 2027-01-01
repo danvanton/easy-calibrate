@@ -21,7 +21,7 @@ import (
 // goes further back.
 func Redoable(s *session.Session) []int {
 	u, ok := undoPoint(s)
-	if !ok {
+	if !ok || isFinder(s.Phase) { // the controls may be out of place for the test
 		return nil
 	}
 	last := s.Readings[len(s.Readings)-1]
