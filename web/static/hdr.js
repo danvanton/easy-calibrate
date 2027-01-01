@@ -129,7 +129,7 @@ function renderHDRInstalled() {
   $('hdr-installed').hidden = !list.length;
   $('hdr-installed').replaceChildren(...list.map((i) => el('div', { class: 'card' },
     el('p', {}, el('b', { text: i.name }), ` has a color profile made by Easy Calibrate for ${i.sdr ? 'when HDR is off' : 'HDR'}.`),
-    button('Take it off', 'secondary', () => endHDR('off', 'undo', { demo: false, sdr: i.sdr, display: i.key })),
+    row(button('Take it off', 'secondary', () => endHDR('off', 'undo', { demo: false, sdr: i.sdr, display: i.key })), resultsOf(i)),
     el('p', { class: 'hint', text: (i.original ? `This puts “${i.original}” back, unless you have picked another one since.` : 'There was no profile before.') + ' To measure again the same way, leave it on: the app switches it off meanwhile.' + (i.sdr ? " Before you change the monitor's own controls step by step, take it off." : '') }))));
 }
 
@@ -170,7 +170,8 @@ function hdrEnding({ how, run, demo, sdr, old }) {
       hdrTiles(run),
       el('p', { text: "Leave the monitor's settings as they are. The correction is only right for these" + (kept(run).length ? ':' : '.') }),
       ...keptList(run),
-      el('p', { class: 'hint', text: 'To take the correction off later, open Easy Calibrate again. The button is on the first page.' }), ...sim, again);
+      el('p', { class: 'hint', text: 'To take the correction off later, open Easy Calibrate again. The button is on the first page.' }),
+      ...(demo ? sim : [el('p', { class: 'hint' }, 'You can see these results again at any time under ', el('a', { href: '#results', text: 'Past results' }), ', also after you quit.')]), again);
   }
   const before = old && old.startsWith('Easy Calibrate') ? 'Your earlier color profile is in use again.' : old ? `Windows is using “${old}” again${run ? '' : ', or the profile you picked since'}.` : 'There was no color profile before, so Windows uses none now.';
   if (how === 'off') return hdrCard('The correction is off', el('p', { text: before }), ...sim, again);
@@ -216,11 +217,12 @@ function renderHDR(allowed) {
 const hdrCard = (title, ...kids) => el('div', { class: 'card' }, el('h2', { text: title }), ...kids);
 // pictured is a card with a drawing at the top.
 const pictured = (pic, title, ...kids) => el('div', { class: 'card step' }, el('div', { class: 'pic' }, pic), el('div', { class: 'step-body' }, el('h2', { text: title }), ...kids));
-function hdrRamps(run) {
+// past: the calibration is looked up later (results.js).
+function hdrRamps(run, past) {
   const grays = (res) => res.filter((r) => r.balance && !r.unsure).map((r) => ({ level: r.level, rgb: r.balance }));
   const sets = [];
   if (run.beforeResult) sets.push({ label: `Before: average error ${fmt(run.beforeScore.grayAvg)}`, grays: grays(run.beforeResult) });
-  if (run.afterResult) sets.push({ label: `Now: average error ${fmt(run.afterScore.grayAvg)}`, grays: grays(run.afterResult) });
+  if (run.afterResult) sets.push({ label: `${past ? 'After' : 'Now'}: average error ${fmt(run.afterScore.grayAvg)}`, grays: grays(run.afterResult) });
   return rampPicture(sets);
 }
 const row = (...kids) => el('div', { class: 'adjust-row' }, ...kids);

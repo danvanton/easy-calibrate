@@ -58,7 +58,7 @@ function render() {
   const s = state.session;
   setDevice(s ? s.setup.monitor : $('setup-form').device.value === 'monitor');
   let stages = [[], -1];
-  const page = renderProfiles();
+  const page = [renderProfiles(), renderResults()].some(Boolean);
   const hdr = renderHDR(!s && !page);
   const asking = !s && !page && !hdr && !!state.unfinished;
   renderUnfinished(asking);
@@ -934,9 +934,11 @@ async function loadReport() {
   } catch (e) { showError(e); }
 }
 
-function renderReport(rep) {
-  const box = $('report');
-  box.replaceChildren();
+const renderReport = (rep) => $('report').replaceChildren(...reportCards(rep, state.session.setup));
+
+// reportCards are the settings and the measurements of one session. past: it is
+// looked up later (results.js).
+function reportCards(rep, su, past) {
   const card = el('div', { class: 'card' }, el('h3', { text: 'Grayscale, before and after' }));
   card.append(summary(rep, rep.before, rep.after, 'steps'), chart(rep));
 
@@ -959,11 +961,12 @@ function renderReport(rep) {
   for (const n of rep.advice || []) card.append(el('p', { text: n }));
   for (const n of rep.notes || []) card.append(el('p', { class: 'hint', text: n }));
 
-  const changes = el('div', { class: 'card' }, el('h3', { text: 'Settings to keep' }));
+  const changes = el('div', { class: 'card' }, el('h3', { text: past ? 'Settings at the end' : 'Settings to keep' }));
   const end = rep.end ? rep.end.controls : {};
   const start = rep.start.controls || {};
   const list = el('ul', { class: 'log all' });
-  const value = (c) => `${end[c]}${(start[c] || 0) !== end[c] ? ` (was ${start[c] || 0})` : ''}`;
+  // A monitor's controls may not have been at 0, so there it takes a known value.
+  const value = (c) => `${end[c]}${(start[c] || 0) !== end[c] && (c in start || !su.monitor) ? ` (was ${start[c] || 0})` : ''}`;
   const colorControls = COLORS.flatMap((c) => COLOR_PARTS.map((p) => `${c} ${p}`));
   const levels = [...new Set(Object.keys(end).map((c) => /^(?:Red|Green|Blue) ([\d.]+)%$/.exec(c)).filter(Boolean).map((m) => m[1]))].sort((a, b) => b - a);
   const fineControls = levels.flatMap((l) => ['Red', 'Green', 'Blue'].map((c) => `${c} ${l}%`));
@@ -973,7 +976,7 @@ function renderReport(rep) {
     if (c in end) list.append(el('li', {}, el('b', { text: c }), ` ${value(c)}`));
   }
   const was = rep.start.settings || {};
-  const guided = state.session.setup.guided; // then the app knows them all
+  const guided = su.guided; // then the app knows them all
   const picture = Object.entries((rep.end && rep.end.settings) || {});
   if (guided && rep.end && rep.end.preset) picture.push(['Color temperature', rep.end.preset]);
   for (const [k, v] of picture) {
@@ -987,9 +990,9 @@ function renderReport(rep) {
     if (!(`${c} Hue` in end)) continue;
     list.append(el('li', {}, el('b', { text: c }), ' ' + COLOR_PARTS.filter((p) => `${c} ${p}` in end).map((p) => `${p} ${value(`${c} ${p}`)}`).join(' · ')));
   }
-  changes.append(list, el('p', { class: 'hint', text: 'Write these down or take a photo of the ' + device() + '\'s menu. Each input and picture mode keeps its own settings.' }));
-  box.append(changes, card); // the settings first: they are what to write down
-  if (rep.colorRows) box.append(colorCard(rep));
+  changes.append(list, el('p', { class: 'hint', text: (past ? '' : `Write these down or take a photo of the ${su.monitor ? 'monitor' : 'TV'}'s menu. `) + 'Each input and picture mode keeps its own settings.' }));
+  // The settings first: they are what to write down.
+  return [...(rep.end ? [changes] : []), card, ...(rep.colorRows ? [colorCard(rep)] : [])];
 }
 
 const numbersBox = (label, ...inside) => el('details', {}, el('summary', { text: 'Show the numbers' }), el('div', { class: 'scroll', tabindex: 0, role: 'region', 'aria-label': label }, ...inside));

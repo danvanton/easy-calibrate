@@ -25,5 +25,6 @@ Tested with the demo only, in Chromium at phone and laptop size.
 | `pictures.js` | All drawings, and the stages bar |
 | `app.js` | The step card, the report |
 | `hdr.js`, `hdr-guide.js` | Correcting a monitor with a color profile, and setting it up in HDR before that |
+| `results.js` | Past results: the list, and one calibration from before |
 | `graphs.js` | Graphs |
 | `style.css` | Colors and sizes, as variables at the top |
