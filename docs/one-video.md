@@ -1,6 +1,8 @@
 # One video for a whole check, and the control finder
 
-Tested with simulated TVs and meters, and in the demo in Chromium. Not tried yet with a real TV or meter. How fast the simulated "Spyder" reads (about 4 seconds on light patterns, up to 10 near black) is a guess.
+Tested with simulated TVs and meters, and in the demo in Chromium. Not tried yet with a real TV. The simulated "Spyder" takes as long as a real Spyder5 did in two calibrations of an AORUS FV43U in HDR (2027-01-01, ArgyllCMS 3.5.0, one start of spotread per reading): 4.2 seconds from about 14 nits up, 10 at 2.3 nits, 18 at 1 nit, and 21 below that.
+
+With those times the normal videos suit a Spyder5: in the simulation it misses 1 or 2 patterns in every 40, or 1 in 20 with 5% gray steps, and the app asks for those one by one. With the videos for a slow meter it misses none, but they take nearly twice as long.
 
 ## The videos
 
@@ -22,7 +24,7 @@ The app can't see when the user presses play, and there are no sync marks. `inte
 - **A reading only counts if it fitted in one pattern's time,** for every starting time that is still possible. The simulated tests check that no reading of two mixed patterns gets through.
 - **Patterns that were missed are asked for one by one,** from their own files.
 - **A meter that is too slow for the video is told so** after the first light patterns: two readings have to fit in a pattern's time.
-- A paused video, another video, or none gives an error and no readings.
+- A paused video, another video, or none gives an error and no readings. One case can get through with a meter as slow as the Spyder5: playing the video with 5% gray steps when the one with 10% steps is asked for. In 4 of 80 simulated tries the app took it for the right one, with some wrong readings. So check the file name.
 - The user can always play the files one by one instead. The files of older versions have no such videos.
 
 ## The control finder

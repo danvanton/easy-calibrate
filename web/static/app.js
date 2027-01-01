@@ -64,7 +64,8 @@ function render() {
   $('guided').hidden = !s || page;
   if (!s) {
     if (hdr) stages = hdrStages();
-    $('badge').textContent = hdr ? `${state.hdr.run.display.name} · ${state.hdr.run.sdr ? 'SDR' : 'HDR'}` : '';
+    const { name, sdr } = !hdr ? {} : state.hdr.run ? { name: state.hdr.run.display.name, sdr: state.hdr.run.sdr } : hdrEnd;
+    $('badge').textContent = hdr ? `${name} · ${sdr ? 'SDR' : 'HDR'}` : '';
     renderSetup();
     renderSetupProfile();
     renderSetupPage();
@@ -122,7 +123,7 @@ $('quit').addEventListener('click', async () => {
     clearTimeout(pollTimer);
     document.querySelector('main').replaceChildren(el('div', { class: 'card' },
       el('h2', { text: 'Easy Calibrate has quit' }),
-      el('p', { text: 'Your session is saved. Open the app again to carry on. You can close this page.' })));
+      el('p', { text: (state.session && state.step.kind !== 'done' ? 'Your session is saved. Open the app again to carry on. ' : '') + 'You can close this page.' })));
     $('quit').hidden = true;
   } catch (e) { showError(e); }
 });
@@ -506,6 +507,11 @@ function renderStep() {
   $('note').hidden = !state.note || noteSeen();
   $('note-text').textContent = state.note || '';
 
+  $('end-row').hidden = st.kind !== 'done';
+  $('end').hidden = st.kind === 'done'; // the same as Calibrate something else
+  $('end-quit').hidden = !state.canQuit;
+  $('end-other').className = state.canQuit ? 'secondary' : 'primary';
+
   // The fine-tuning question, asked after the basic grayscale and again with the report.
   $('fine-row').hidden = (st.kind !== 'choose' && st.kind !== 'done') || finding || !!s.setup.monitor;
   $('fine-none').hidden = st.kind !== 'choose';
@@ -837,7 +843,8 @@ $('free-save').addEventListener('click', async () => {
   } catch (e) { showError(e); }
 });
 
-$('end').addEventListener('click', async () => {
+// endSession goes back to Setup, filled in with what the TV has now.
+async function endSession(page) {
   try {
     // Start the next session from where this one left the TV.
     const { controls, setup } = state.session;
@@ -855,9 +862,13 @@ $('end').addEventListener('click', async () => {
       f.settings.value = lines.join('\n');
     }
     $('kept-values').hidden = false;
-    goToPage(setupPages().includes('values') ? 'values' : 'ready');
+    if (page) reviewing = false;
+    goToPage(page || (setupPages().includes('values') ? 'values' : 'ready'));
   } catch (e) { showError(e); }
-});
+}
+$('end').addEventListener('click', () => endSession());
+$('end-other').addEventListener('click', () => endSession('device'));
+$('end-quit').addEventListener('click', () => $('quit').click());
 
 function renderLog() {
   const s = state.session;

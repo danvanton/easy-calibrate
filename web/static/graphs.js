@@ -29,6 +29,7 @@ function marker(parent, shape, x, y, color) {
 // drawLines draws one chart into box, at the box's real width so the text is
 // as readable on a phone as on a laptop. It draws again when the width changes.
 //   xs      a label for each position: an array of lines, or null for none
+//   at      a number for each position, to space them by; evenly if left out
 //   series  { name, color, values, shape?, dash?, end? }; end is the letter at the line's end
 //   y       { lo, hi, ticks, log?, text(v) }; values outside are drawn at the edge with their number
 //   ref     value of the dashed target line, if it is the same everywhere
@@ -42,7 +43,8 @@ function drawLines(box, opt) {
     const left = 42, right = 24, top = 10, plot = 160, h = top + plot + 8 + lines * 14;
     const { lo, hi } = opt.y;
     const scale = opt.y.log ? Math.log10 : (v) => v;
-    const X = (i) => left + (opt.xs.length === 1 ? 0.5 : i / (opt.xs.length - 1)) * (w - left - right - 16) + 8;
+    const at = opt.at || opt.xs.map((_, i) => i), span = at[at.length - 1] - at[0];
+    const X = (i) => left + (span ? (at[i] - at[0]) / span : 0.5) * (w - left - right - 16) + 8;
     const Y = (v) => top + plot - (scale(Math.max(lo, Math.min(hi, v))) - scale(lo)) / (scale(hi) - scale(lo)) * plot;
     const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     for (const [k, v] of Object.entries({ viewBox: `0 0 ${w} ${h}`, width: w, height: h, role: 'img', 'aria-label': opt.label })) svg.setAttribute(k, v);
@@ -216,6 +218,7 @@ function renderSteps(g, later) {
   const read = pts.filter((p) => p.y !== undefined).length;
   $('steps-title').textContent = `${final ? 'Every gray step, after adjusting' : 'Every gray step, before adjusting'}${read < pts.length ? ` (${read} of ${pts.length} read)` : ''}`;
   const xs = pts.map((p) => (p.level % 20 === 0 ? [`${p.level}%`] : null));
+  const at = pts.map((p) => p.level);
   const series = balanceSeries(pts.map((p) => p.balance));
   const tip = (i) => {
     const p = pts[i];
@@ -243,11 +246,11 @@ function renderSteps(g, later) {
   $('steps-plots').replaceChildren(
     figure('Color balance', [...series, TARGET], {
       label: 'Red, green and blue at each gray step. The numbers are in the table below.',
-      xs, series, ref: 100, tip, y: balanceAxis(series.flatMap((s) => s.values), 10),
+      xs, at, series, ref: 100, tip, y: balanceAxis(series.flatMap((s) => s.values), 10),
     }, later),
     figure('Brightness, nits', drawn, {
       label: 'Brightness at each gray step against the target. The numbers are in the table below.',
-      xs, series: drawn, tip, y: { lo: ticks[0], hi, ticks, log: true, text: (v) => String(v) },
+      xs, at, series: drawn, tip, y: { lo: ticks[0], hi, ticks, log: true, text: (v) => String(v) },
     }, later));
   $('steps-note').textContent = pts.some((p) => p.targetY > 0) ? '' : 'The brightness target appears once 100% white has been read.';
   $('steps-numbers').replaceChildren(numbers(['Step', ...RGB.map((c) => c.name), 'Nits', 'Target'],

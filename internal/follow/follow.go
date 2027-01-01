@@ -108,10 +108,9 @@ func tooSlow(v patterns.Video, samples []sample) error {
 	if len(took) < minSlots {
 		return nil
 	}
-	slices.Sort(took)
-	// The quicker ones: a reading that began in the dark is slow as well.
-	if typical := took[len(took)/4]; typical > hold/2 {
-		return TooSlow{typical, hold}
+	// The quickest: a reading that began in the dark is slow with any meter.
+	if quickest := slices.Min(took); quickest > hold/2 {
+		return TooSlow{quickest, hold}
 	}
 	return nil
 }

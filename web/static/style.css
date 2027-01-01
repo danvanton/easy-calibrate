@@ -91,6 +91,7 @@ button.small { min-height: 44px; padding: 4px 14px; font-size: 15px; float: righ
 footer button.small { float: none; display: block; margin-top: 12px; }
 .go { display: grid; gap: 8px; margin-top: 20px; }
 .go .hint { margin: 0; }
+#end-row { margin-bottom: 24px; }
 .go .primary { font-size: 19px; min-height: 58px; }
 .adjust-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 .adjust-row select, .adjust-row input { width: auto; flex: 1 1 140px; margin: 0; }

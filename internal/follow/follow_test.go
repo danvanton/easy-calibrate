@@ -43,7 +43,7 @@ func TestFollow(t *testing.T) {
 	}
 	for name, video := range videos {
 		for _, f := range []patterns.Format{patterns.SDR, patterns.HDR10} {
-			for _, speed := range []float64{0.2, 1, 1.5} {
+			for _, speed := range []float64{0.2, 1, 1.5, spyder} {
 				t.Run(fmt.Sprint(name, " ", f, " ", speed), func(t *testing.T) {
 					t.Parallel()
 					missed, patternsSeen, failed := 0, 0, 0
@@ -51,8 +51,8 @@ func TestFollow(t *testing.T) {
 						rng := rand.New(rand.NewSource(seed))
 						tv := setUp(f, rng)
 						v := video(f)
-						takes := SpyderLike(rng)
-						src := &Sim{TV: tv, Video: v, Starts: 60*rng.Float64() - 8, Rate: 1.001, Takes: func(n float64) float64 { return speed * takes(n) }}
+						takes := slowMeter(speed, rng)
+						src := &Sim{TV: tv, Video: v, Starts: 60*rng.Float64() - 8, Rate: 1.001, Takes: takes}
 						res, err := Follow(context.Background(), src, v, quiet)
 						if err != nil {
 							// A rather slow meter may fail now and then, but it must say so.
@@ -71,7 +71,11 @@ func TestFollow(t *testing.T) {
 						}
 					}
 					t.Logf("%s %s speed %v: missed %d of %d", name, f, speed, missed, patternsSeen)
-					if speed <= 1 && missed > patternsSeen/20 {
+					most := patternsSeen / 20
+					if speed == spyder {
+						most = patternsSeen / 12 // its 21 seconds in the dark only just fit
+					}
+					if speed <= 1 && missed > most {
 						t.Errorf("%s %s speed %v: missed %d of %d", name, f, speed, missed, patternsSeen)
 					}
 				})
@@ -79,6 +83,17 @@ func TestFollow(t *testing.T) {
 		}
 	}
 }
+
+// slowMeter is a meter that takes longer in the dark, seconds on light patterns
+// times speed. spyder stands for the measured one instead.
+func slowMeter(speed float64, rng *rand.Rand) func(float64) float64 {
+	if speed == spyder {
+		return SpyderLike(rng)
+	}
+	return func(nits float64) float64 { return speed * (3.5 + 6/(1+nits)) * (0.9 + 0.2*rng.Float64()) }
+}
+
+const spyder = -1
 
 // A very slow meter is told so early, and can use the slower video.
 func TestFollowSlowMeter(t *testing.T) {
@@ -93,8 +108,7 @@ func TestFollowSlowMeter(t *testing.T) {
 			for _, hold := range []float64{patterns.DefaultHold, patterns.SlowHold} {
 				rng := rand.New(rand.NewSource(seed))
 				v := patterns.CheckVideo(f, 10, true, hold)
-				takes := SpyderLike(rng)
-				src := &Sim{TV: setUp(f, rng), Video: v, Starts: 30 * rng.Float64(), Takes: func(n float64) float64 { return 2.6 * takes(n) }}
+				src := &Sim{TV: setUp(f, rng), Video: v, Starts: 30 * rng.Float64(), Takes: slowMeter(2.6, rng)}
 				res, err := Follow(context.Background(), src, v, quiet)
 				var slow TooSlow
 				if hold == patterns.DefaultHold {
@@ -129,7 +143,7 @@ func TestFollowWrongVideo(t *testing.T) {
 	} {
 		for seed := int64(0); seed < 6; seed++ {
 			rng := rand.New(rand.NewSource(seed))
-			src := &Sim{TV: setUp(patterns.HDR10, rng), Video: v, Starts: 30 * rng.Float64(), Takes: SpyderLike(rng)}
+			src := &Sim{TV: setUp(patterns.HDR10, rng), Video: v, Starts: 30 * rng.Float64(), Takes: slowMeter(1, rng)}
 			set(src)
 			res, err := Follow(context.Background(), src, v, quiet)
 			if err == nil {

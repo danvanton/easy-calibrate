@@ -11,7 +11,7 @@ Windows 11 only. On other systems, and without a meter, the demo works. The code
 1. **Put the meter on the square.** A small square is on top of everything, in the middle of the monitor.
 2. **Measure.** About 45 to 50 patterns: grays from black to full white, colors, and some checks. If the active profile already corrects something, a neutral one takes its place meanwhile.
 3. **Correct and check.** The app makes the profile, has Windows use it, and measures again. If the result is worse overall, the earlier profile comes back by itself.
-4. **Keep it or take it off.** White can also be changed by eye.
+4. **Keep it or take it off.** White can also be changed by eye. Either way, a last page says what is on now and what to enter in games.
 
 ## The monitor's own settings first
 
