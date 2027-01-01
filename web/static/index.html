@@ -32,7 +32,7 @@
         
         <div class="tiles">
           <label class="tile"><span class="tile-pic" data-tile="tv"></span><span class="tile-text"><b>A TV</b><small>You play pattern files from a USB stick, and change the settings the app names.</small></span><input type="radio" name="device" value="tv" checked></label>
-          <label class="tile"><span class="tile-pic" data-tile="monitor"></span><span class="tile-text"><b>A computer monitor</b><small>The app shows the patterns itself.</small></span><input type="radio" name="device" value="monitor"></label>
+          <label class="tile"><span class="tile-pic" data-tile="monitor"></span><span class="tile-text"><b>A computer monitor</b><small>Or a laptop's own screen. The app shows the patterns itself.</small></span><input type="radio" name="device" value="monitor"></label>
         </div>
       </div>
       <div class="page" data-page="hdr" hidden>
@@ -48,7 +48,7 @@
         <h2>Do you want help with the monitor's HDR settings first?</h2>
         <p class="lead">Getting the monitor close first leaves less for the color profile to correct.</p>
         <div class="tiles">
-          <label class="tile"><span class="tile-pic" data-tile="guide"></span><span class="tile-text"><b>Yes, guide me</b><small>The app compares its HDR modes, then helps with the settings your monitor lets you change.</small></span><input type="radio" name="hdrGuided" value="yes" checked></label>
+          <label class="tile"><span class="tile-pic" data-tile="guide"></span><span class="tile-text"><b>Yes, guide me</b><small>The app compares its HDR modes, then helps with the settings your monitor lets you change. Skipped for a laptop's own screen.</small></span><input type="radio" name="hdrGuided" value="yes" checked></label>
           <label class="tile"><span class="tile-pic" data-tile="profile"></span><span class="tile-text"><b>No, keep my current settings</b><small>Goes straight to measuring the monitor and making the color profile.</small></span><input type="radio" name="hdrGuided" value="no"></label>
         </div>
       </div>
@@ -57,7 +57,7 @@
         
         <div class="tiles">
           <label class="tile"><span class="tile-pic" data-tile="controls"></span><span class="tile-text"><b>With the monitor's own controls</b><small>Step by step. Keeps the most brightness and works with every computer. Best if the monitor has Red, Green and Blue controls.</small></span><input type="radio" name="sdrWay" value="controls" checked></label>
-          <label class="tile"><span class="tile-pic" data-tile="profile"></span><span class="tile-text"><b>With a Windows color profile</b><small>Leaves the controls alone. It works on its own, and you can take it off again. It costs a little brightness.</small></span><input type="radio" name="sdrWay" value="profile"></label>
+          <label class="tile"><span class="tile-pic" data-tile="profile"></span><span class="tile-text"><b>With a Windows color profile</b><small>Leaves the controls alone. It works on its own, and you can take it off again. It costs a little brightness. Choose this for a laptop's own screen.</small></span><input type="radio" name="sdrWay" value="profile"></label>
         </div>
         <p class="hint">You can do both: the controls first, then the profile.</p>
       </div>
@@ -185,7 +185,7 @@ Light sensor: Off</textarea></label>
           <label class="tile"><span class="tile-pic" data-tile="unknown"></span><span class="tile-text"><b>I don't know</b><small>The meter stays at its usual setting.</small></span><input type="radio" name="screenType" value="" checked></label>
           <label class="tile"><span class="tile-pic" data-tile="dots"></span><span class="tile-text"><b>Quantum dot</b><small>Sold as QLED, QD or Quantum Dot. Many Mini LED screens are too.</small></span><input type="radio" name="screenType" value="qled"></label>
           <label class="tile"><span class="tile-pic" data-tile="wide"></span><span class="tile-text"><b>Wide color LED</b><small>An LCD with 90% or more of DCI-P3, and no mention of quantum dots.</small></span><input type="radio" name="screenType" value="wide"></label>
-          <label class="tile"><span class="tile-pic" data-tile="led"></span><span class="tile-text"><b>Ordinary LED</b><small>Most office monitors, laptops and cheaper TVs.</small></span><input type="radio" name="screenType" value="led"></label>
+          <label class="tile"><span class="tile-pic" data-tile="led"></span><span class="tile-text"><b>Ordinary LED</b><small>Most office monitors, many laptops and cheaper TVs.</small></span><input type="radio" name="screenType" value="led"></label>
           <label class="tile"><span class="tile-pic" data-tile="oled"></span><span class="tile-text"><b>OLED</b><small>Each pixel makes its own light, so black is fully black.</small></span><input type="radio" name="screenType" value="oled"></label>
           <label class="tile"><span class="tile-pic" data-tile="qdoled"></span><span class="tile-text"><b>QD-OLED</b><small>An OLED that is sold as QD-OLED.</small></span><input type="radio" name="screenType" value="qdoled"></label>
           <label class="tile"><span class="tile-pic" data-tile="tubes"></span><span class="tile-text"><b>Older LCD</b><small>Lit by fluorescent tubes (CCFL), mostly from before 2010.</small></span><input type="radio" name="screenType" value="ccfl"></label>

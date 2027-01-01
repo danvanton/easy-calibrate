@@ -141,7 +141,11 @@ func (w windows) list() ([]connected, error) {
 		}
 		c := connected{path: p, device: syscall.UTF16ToString(src.name[:])}
 		c.Key, c.Name = syscall.UTF16ToString(dst.path[:]), syscall.UTF16ToString(dst.name[:])
-		if c.Name == "" {
+		switch dst.technology {
+		case 6, 11, 13, 0x80000000: // LVDS, embedded DisplayPort or UDI, internal
+			c.BuiltIn = true
+		}
+		if c.Name == "" || c.BuiltIn { // the panel's part number, if anything
 			c.Name = "Built-in screen"
 		}
 		for _, o := range outputs {

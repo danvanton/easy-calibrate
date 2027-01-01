@@ -76,12 +76,19 @@ async function loadHDRDisplays() {
   }
   const pick = el('select', { id: 'hdr-display' }, ...ready.map((d) => el('option', { value: d.key, text: d.name })));
   const gamma = el('select', { id: 'hdr-gamma' }, ...[['2.2', 'Gamma 2.2'], ['2.4', 'Gamma 2.4'], ['srgb', 'sRGB']].map(([value, text]) => el('option', { value, text })));
-  const todo = el('ul');
+  const todo = el('ul'), lead = el('p');
+  const guides = (d) => hdrGuided() && !d.builtIn; // a laptop has no menu to guide through
   const advise = async () => { // for the monitor that is picked
     const d = ready.find((x) => x.key === pick.value);
     const notes = await api('GET', '/api/tv?name=' + encodeURIComponent(d.name)).catch(() => null);
     if (ask !== hdrAsked || d.key !== pick.value) return;
-    todo.replaceChildren(...((hdrGuided() && ["The monitor's own settings come after this, one at a time."]) || (notes && notes[sdr ? 'sdr' : 'hdr']) || (sdr ? [
+    lead.textContent = guides(d) ? 'Before you start:' : 'Set these first, then leave them alone. The correction is only right for the settings it was made with.';
+    todo.replaceChildren(...((d.builtIn && [
+      'Plug in the charger. On battery, many laptops change the brightness by themselves.',
+      'Set the brightness you normally use. The correction is made at that brightness.',
+      'In Windows, Settings › System › Display › Brightness: turn off anything that changes the brightness by itself.',
+      "In the laptop maker's own app, such as MyASUS: the normal color mode, and no eye care or vivid mode. Leave it that way, as these can use color profiles too.",
+    ]) || (hdrGuided() && ["The monitor's own settings come after this, one at a time."]) || (notes && notes[sdr ? 'sdr' : 'hdr']) || (sdr ? [
       "In the monitor's menu: pick the picture mode you want to use, and set its brightness the way you like it.",
       'Turn off local dimming, dynamic contrast, low blue light and anything else that changes the picture by itself.',
     ] : [
@@ -89,19 +96,19 @@ async function loadHDRDisplays() {
       'Local dimming: the way you normally use it.',
     ])).concat([
       'In Windows: Night light off. In the graphics card\'s own app: color settings at their defaults.',
-      'Let the monitor warm up for 30 minutes, and make the room dark.',
+      `Let the ${d.builtIn ? 'screen' : 'monitor'} warm up for 30 minutes, and make the room dark.`,
     ]).map((t) => el('li', { text: t })));
   };
   const begin = button('Show me where to put the meter', 'primary wide', async () => {
     await meterReady(begin);
-    await hdrStep('begin', { demo, sdr, display: pick.value, guide: hdrGuided(), meter: meterRequest(), options: { gamma: gamma.value } });
+    await hdrStep('begin', { demo, sdr, display: pick.value, guide: guides(ready.find((x) => x.key === pick.value)), meter: meterRequest(), options: { gamma: gamma.value } });
   });
   pick.addEventListener('change', advise);
   await advise();
   if (ask !== hdrAsked) return;
   show(
     ready.length > 1 ? el('label', {}, 'Which one?', pick) : el('p', {}, el('b', { text: ready[0].name })),
-    el('p', { text: hdrGuided() ? 'Before you start:' : 'Set these first, then leave them alone. The correction is only right for the settings it was made with.' }),
+    lead,
     todo,
     ...(sdr ? [el('label', {}, 'Brightness curve', gamma), el('p', { class: 'hint', text: 'Gamma 2.2 is what most monitors, games and websites expect. 2.4 is darker, for films in a dark room.' })] : []),
     begin);

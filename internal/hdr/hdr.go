@@ -21,8 +21,10 @@ type Display struct {
 	Key  string `json:"key"`  // stays the same between restarts
 	Name string `json:"name"` // "AORUS FV43U"
 	HDR  bool   `json:"hdr"`  // HDR is on
-	Auto bool   `json:"auto"` // Windows manages the colors of SDR apps on it
-	Bits int    `json:"bits"` // per color, as sent to the monitor
+	// BuiltIn: a laptop's own screen, which has no menu of its own.
+	BuiltIn bool `json:"builtIn,omitempty"`
+	Auto    bool `json:"auto"` // Windows manages the colors of SDR apps on it
+	Bits    int  `json:"bits"` // per color, as sent to the monitor
 
 	// What Windows tells games the monitor can do. It comes from the active
 	// profile, or from the monitor itself without a valid one.

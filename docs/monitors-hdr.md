@@ -66,6 +66,16 @@ Seen on one PC (GeForce RTX 5070 Ti): a profile with altered curves tinted the d
 
 Not known: how it loads on a monitor without HDR, and whether the matrix reaches the mouse pointer, which [others report](https://github.com/dantmnf/MHC2) it may not. On an 8-bit connection, smooth gradients may show faint steps.
 
+## A laptop's own screen
+
+It is called "Built-in screen". It has no menu, so the guided settings are skipped, and the advice is about the charger, automatic brightness and the maker's color app instead. A black level of 0, as on an OLED, is fine in the math. The square to put the meter on is dimmed after 5 minutes.
+
+Not tried on a real one. Open questions:
+
+- ASUS's MyASUS (Splendid) [uses color profiles](https://www.asus.com/us/support/faq/1045740/) for its own modes. It may put them back over the app's, or the other way round.
+- Laptop OLEDs, such as the [Samsung panel in the Zenbook Q539ZD](https://www.notebookcheck.net/Asus-Zenbook-Flip-15-Q539ZD-OLED-display-is-40-percent-dimmer-than-what-the-manufacturer-is-advertising.631712.0.html), have red, green and blue pixels. The meters' OLED setting the app looks for is for the white OLEDs in LG TVs, so "OLED" may pick a wrong one on a meter that has it (the Spyder5 has none).
+- The correction is for one brightness, and laptops change theirs often.
+
 ## The profile
 
 [Microsoft's format](https://learn.microsoft.com/windows/win32/wcs/display-calibration-mhc): an ICC profile with an `MHC2` tag (`profile.go`). Learned on a real PC:
