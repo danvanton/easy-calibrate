@@ -18,7 +18,6 @@ Choose "A computer monitor" in Setup. The app shows the patterns on the monitor 
 - **HDR off.** What a browser shows in HDR mode depends on Windows, the browser and the monitor together, so [HDR](monitors-hdr.md) has a pattern window of its own.
 - **Brightness is left alone.** On a monitor it is the amount of light, so it is set before starting.
 - **Red, Green and Blue** are one control each, usually from 0 to 100 and already at the top. The app never asks for more than the highest value: it brings the other colors down. They are judged on white (100 %), since there is no Offset or multi-point white balance.
-- **The app may overshoot** when a control does little at first and more later. On an AORUS FV43U, Green 100 to 95 took 1.8 nits off and 95 to 86 took 33. It recovers after a few more changes. Not fixed yet.
 - **Colors** have Hue and Saturation, and no Brightness. They may start at 50 instead of 0, so without a value in Setup the app asks what the monitor shows before the first change.
 - The target is gamma 2.2 by default.
 
@@ -36,3 +35,22 @@ The app guides the monitor's own controls and makes no color profile, because th
 | Another window over the square | Can't be detected unless the reading comes out wrong; the app asks. |
 
 An old color profile shouldn't be put back afterwards: it describes the monitor with its old settings.
+
+## For the next version
+
+**White balance can overshoot when a control responds unevenly.** To be fixed after v0.3.0. From the session on the AORUS FV43U, white at 100 %, Red at 100 throughout:
+
+| Change | Nits | x, y | Error |
+|---|---|---|---|
+| Start: Green 100, Blue 100 | 329.4 | 0.2961, 0.3287 | 10.45 |
+| Green 100 to 95 | 327.6 | 0.2937, 0.3223 | 9.49 |
+| Green 95 to 86 | 294.4 | 0.2971, 0.3032 | 11.02 |
+| Green 86 to 93 | 320.0 | 0.2945, 0.3179 | 8.11 |
+| Blue 100 to 95 | 315.6 | 0.3014, 0.3285 | 7.47 |
+| Green 93 to 90 | 304.4 | 0.3027, 0.3219 | 4.66 |
+| Blue 95 to 93 | 303.1 | 0.3053, 0.3260 | 3.97 |
+| Green 90 to 89 | 299.5 | 0.3057, 0.3237 | 3.32 |
+| Blue 93 to 91 | 298.4 | 0.3083, 0.3279 | 2.68 |
+| Green 89 to 88 | 294.6 | 0.3089, 0.3256 | 1.90 |
+
+The first 5 clicks of Green took off 1.8 nits and the next 9 took off 33.2. So what the app learned per click from the first change was far too small for the second. Ideas: move less when the last change did much less than expected, and trust the newest change most.
