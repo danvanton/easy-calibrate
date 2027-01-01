@@ -224,3 +224,41 @@ func TestPrepKeepsTheLook(t *testing.T) {
 	}
 	t.Fatal("no look screen")
 }
+
+// Reading white again isn't a mode change, so going back to the first screen
+// mustn't say so.
+func TestPrepAgainIsNotAModeChange(t *testing.T) {
+	again := false
+	prepRun(t, Config{SessionDir: t.TempDir(), SimDelay: time.Nanosecond}, map[string]any{"format": "sdr"}, func(st stateResp) map[string]any {
+		switch {
+		case st.Step.Phase == "prep:backlight" && !again:
+			again = true
+			return map[string]any{"action": "again"}
+		case st.Step.Phase == "prep:mode" && again:
+			if strings.Contains(st.Step.Title, "again") {
+				t.Errorf("title %q after only reading white again", st.Step.Title)
+			}
+			return map[string]any{"action": "leave"}
+		case again:
+			return map[string]any{"action": "back"}
+		}
+		return nil
+	})
+}
+
+// "It's off" has to record that, whatever a saved profile said before.
+func TestPrepItsOff(t *testing.T) {
+	for _, was := range []string{"", "On"} {
+		h := New(Config{SessionDir: t.TempDir(), SimDelay: time.Nanosecond}, fstest.MapFS{}).Handler()
+		post(t, h, "/api/session", map[string]any{"setup": map[string]any{"guided": true, "pictureMode": "X", "settings": map[string]string{"Light sensor": was}}, "meter": map[string]any{"kind": "sim"}})
+		for i := 0; i < 2; i++ {
+			st := state(t, h)
+			if w := post(t, h, "/api/prep", map[string]any{"phase": st.Step.Phase, "action": "next", "value": st.Step.Prep.Value}); w.Code != 200 {
+				t.Errorf("was %q: %s", was, w.Body)
+			}
+		}
+		if got := state(t, h).Session.Setup.Settings["Light sensor"]; got != "Off" {
+			t.Errorf("was %q, recorded %q", was, got)
+		}
+	}
+}

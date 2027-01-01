@@ -40,6 +40,7 @@ const (
 	prepLevels     = prepPrefix + "levels"
 	prepWB         = prepPrefix + "wb"
 	prepReady      = prepPrefix + "ready"
+	prepChanged    = prepPrefix + "changed" // not a screen: marks that the picture mode had changed
 )
 
 // The order is free, except for the second picture mode check: it goes where the file
@@ -272,15 +273,17 @@ func prepStep(s *session.Session) (Step, bool) {
 		} else {
 			st.Message += " TVs keep separate settings for SDR and HDR, so what the menu says at other times doesn't count."
 		}
-		if s.PrepFrom > 0 {
+		if s.Stops[prepKey(prepChanged)] != "" {
 			st.Title = "Pick the picture mode again"
 			st.Message = fmt.Sprintf("The settings entered so far may belong to the other mode, so let's go through them again. Your answers are kept, so this is quick. Play “%s”, then pick the mode you want while it is playing.", st.Patch.File)
 		}
 		pr.Label, pr.Value, pr.Actions = "Picture mode now says", mode, []PrepAction{next}
 	case prepSensor:
 		note("Turn off the light sensor", "It changes the picture when the room gets lighter or darker, which would spoil the readings. Keep the same file playing.", "Light sensor now says", "It's off")
+		pr.Value = "Off"
 	case prepEnergy:
 		note("Turn off energy saving", "It dims the picture by itself, which would spoil the readings.", "Energy saving now says", "It's off")
+		pr.Value = "Off"
 	case prepDimming:
 		note("Look up Local dimming", "Leave it the way you watch. The app only notes it, because changing it later would change the readings.", "Local dimming says", "Next")
 	case prepPresetName:
@@ -651,6 +654,7 @@ func AnswerPrep(s *session.Session, a PrepAnswer) error {
 		for _, p := range plan {
 			delete(s.Stops, prepKey(p))
 		}
+		s.Stops[prepKey(prepChanged)] = prepDone
 		s.Phase = prepMode
 	case "again":
 		if value != "" {
@@ -698,6 +702,7 @@ func prepNext(s *session.Session, set, value string, values map[string]float64, 
 			s.PrepFrom = s.LastID() // readings of another mode
 		}
 		s.Setup.PictureMode = value
+		delete(s.Stops, prepKey(prepChanged))
 	case prepLevels, prepWB:
 		for _, c := range numbers {
 			v, ok := values[c]
