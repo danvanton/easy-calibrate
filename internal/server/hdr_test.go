@@ -72,3 +72,43 @@ func TestHDROnlyLocally(t *testing.T) {
 		}
 	}
 }
+
+// The steps before measuring, over the same address the page uses.
+func TestHDRGuided(t *testing.T) {
+	h := New(Config{SessionDir: t.TempDir(), SimDelay: time.Nanosecond}, fstest.MapFS{}).Handler()
+	step := func(name string, body map[string]any, code int) {
+		t.Helper()
+		body["demo"] = true
+		if w := post(t, h, "/api/hdr/"+name, body); w.Code != code {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body)
+		}
+	}
+	step("begin", map[string]any{"display": "demo", "guide": true}, 200)
+	if hdrWait(t, h, hdr.Placing).Guide == nil {
+		t.Fatal("the steps weren't offered")
+	}
+	step("guide", map[string]any{}, 200)
+	hdrWait(t, h, hdr.Modes)
+	step("mode", map[string]any{"name": " "}, 409)
+	step("mode", map[string]any{"name": "HDR_Movie"}, 200)
+	if g := hdrWait(t, h, hdr.Modes).Guide; len(g.Modes) != 1 || g.Modes[0].Readings != nil || !g.Modes[0].Best {
+		t.Errorf("after one mode: %+v", g)
+	}
+	step("use-mode", map[string]any{"name": "HDR_Movie"}, 200)
+	step("open", map[string]any{"open": []string{"volume"}}, 409)
+	step("open", map[string]any{"open": []string{"contrast", "dimming"}}, 200)
+	step("next", map[string]any{"at": 1}, 409)
+	step("next", map[string]any{"at": 0}, 200)
+	step("tune", map[string]any{"at": 1, "values": map[string]any{"Contrast": 50}, "top": 100}, 200)
+	hdrWait(t, h, hdr.Tuning)
+	step("settle", map[string]any{"at": 1}, 200)
+	step("next", map[string]any{"at": 1}, 200)
+	if g := hdrWait(t, h, hdr.Placing).Guide; !g.Done || len(g.Kept) != 2 {
+		t.Errorf("at the end: %+v", g)
+	}
+	step("back", map[string]any{}, 200)
+	step("close", map[string]any{}, 200)
+	if got := state(t, h).HDR; got.Run != nil {
+		t.Errorf("still going: %+v", got.Run)
+	}
+}

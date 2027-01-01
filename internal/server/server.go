@@ -230,7 +230,9 @@ func (s *Server) handleQuit(w http.ResponseWriter, r *http.Request) {
 // Close stops a pattern job in progress and lets go of the meter.
 func (s *Server) Close() {
 	for _, p := range s.profiling {
-		p.run.Close()
+		if err := p.run.Close(); err != nil {
+			log.Print(err)
+		}
 	}
 	s.mu.Lock()
 	s.stopVideoLocked()

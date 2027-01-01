@@ -1,6 +1,6 @@
 # Computer monitors: correcting with a Windows color profile
 
-With HDR on, most monitors lock their color controls. So the app doesn't guide the monitor's menu here. It makes a **Windows HDR color profile**, which the graphics card applies to everything on the screen. On one PC (Windows 11, GeForce RTX 5070 Ti) such a profile was seen to reach the desktop and an HDR game, Avatar: Frontiers of Pandora, in borderless and fullscreen.
+With HDR on, most monitors lock their color controls. So the app corrects the monitor with a **Windows HDR color profile**, which the graphics card applies to everything on the screen. What a monitor does let you change can be set up [first](#the-monitors-own-settings-first). On one PC (Windows 11, GeForce RTX 5070 Ti) such a profile was seen to reach the desktop and an HDR game, Avatar: Frontiers of Pandora, in borderless and fullscreen.
 
 **Status: measured and corrected on one real monitor** (see below). Otherwise the math and the steps are tested against a simulated one, and the pattern window's pixels on Windows in software.
 
@@ -12,6 +12,24 @@ Windows 11 only. On other systems, and without a meter, the demo works. The code
 2. **Measure.** About 45 to 50 patterns: grays from black to full white, colors, and some checks. If the active profile already corrects something, a neutral one takes its place meanwhile.
 3. **Correct and check.** The app makes the profile, has Windows use it, and measures again. If the result is worse overall, the earlier profile comes back by itself.
 4. **Keep it or take it off.** White can also be changed by eye.
+
+## The monitor's own settings first
+
+Optional, in HDR only. Setup asks "Are the monitor's HDR settings ready?". The less the profile has to correct, the less brightness it costs. **Tested on the simulated monitor only.**
+
+1. **HDR modes.** You pick a mode in the monitor's menu and type its name. 14 patterns later the app has its gray, color and brightness errors. The closest of two or three is recommended. Between two that are about as close (one point), the brighter one wins, and one that is over 25 % brighter than the closest is mentioned. Light that changes with what was shown before counts against a mode, because no correction can remove it.
+2. **What can be changed.** You tick what isn't locked in that mode. If that's nothing, the app goes on to measuring.
+3. **One setting at a time**, in this order:
+   - Dark, Light or Color Enhance and the like: off. Not measured.
+   - Local dimming: as you want to use it. Not measured, because the patterns can't judge it: they favor "off", which costs deep blacks.
+   - Color temperature: choices are compared like modes. Left out if Red, Green and Blue can be changed.
+   - Brightness, then Contrast: up if the middle grays (about 30 to 250 nits) are more than 5 % too dark. **Too bright is left alone**, since the profile can take grays down for free, but can't bring back lost highlights. Exceptions: a picture over twice too bright, and a lower Contrast that doesn't cost peak brightness.
+   - Red, Green and Blue, on 50 and 65 % gray. Those that can't go higher are what the others come down to.
+4. Then the full measurement and the correction, as always. The settings to keep, and what they were, are listed at the end.
+
+Controls respond unevenly (see [monitors.md](monitors.md#for-the-next-version)). So each change is worked out from the newest one, is at most twice as large, no larger if the last one did much less than expected, and stays between values known to be too low and too high. A control that does nothing is noticed and put back. After 8 tries, or 3 without improvement, the best one is used.
+
+The app's correction, or any other, is off from the first comparison until the monitor was measured. Leaving, quitting, or starting the app again after a crash puts it back. The code is in `guided.go` and `adjust.go`, the page in `hdr-guide.js`.
 
 ## Patterns
 

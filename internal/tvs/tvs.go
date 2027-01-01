@@ -62,6 +62,14 @@ type Screen struct {
 	FilesURL string `json:"filesUrl"`
 }
 
+// HDRMode is one of a monitor's picture modes for HDR.
+type HDRMode struct {
+	Name string `json:"name"`
+	// Open is what can be changed in it: extras, dimming, temp, brightness,
+	// contrast or rgb. See internal/hdr/adjust.go.
+	Open []string `json:"open"`
+}
+
 // Profile is one TV family's menus.
 type Profile struct {
 	Name       string           `json:"name"`
@@ -76,6 +84,8 @@ type Profile struct {
 	Setup      []Setting        `json:"setup,omitempty"`
 	// HDR is how to set a monitor before calibrating it in HDR.
 	HDR []string `json:"hdr,omitempty"`
+	// HDRModes are a monitor's HDR picture modes.
+	HDRModes []HDRMode `json:"hdrModes,omitempty"`
 	// SDR is the same for correcting it with a color profile, with HDR off.
 	SDR     []string `json:"sdr,omitempty"`
 	Sources []Source `json:"sources"`

@@ -3,9 +3,11 @@ package hdr
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math"
 	"math/rand"
 	"os"
+	"strconv"
 	"sync"
 	"time"
 
@@ -53,6 +55,8 @@ type Sim struct {
 	Transposed, Stubborn bool
 	// NeedsReload: a new profile only counts once HDR was switched off and on.
 	NeedsReload bool
+	// set is what the pretend monitor's own menu is set to: see Adjust.
+	set map[string]string
 	// OnShow is called for each patch shown.
 	OnShow func(Patch)
 }
@@ -98,6 +102,80 @@ func NewSDRSim() *Sim {
 		}
 	}
 	return s
+}
+
+// simSettings is how the pretend HDR monitor comes out of the box.
+var simSettings = map[string]string{"HDR mode": "HDR 1000", "Brightness": "60", "Contrast": "50", "Red": "100", "Green": "100", "Blue": "100", "Color temperature": "Cool"}
+
+// Adjust changes a setting, as a user would in the menu.
+func (s *Sim) Adjust(setting, value string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.set == nil {
+		s.set = maps.Clone(simSettings)
+	}
+	s.set[setting] = value
+}
+
+// Reset puts every setting back to how it came.
+func (s *Sim) Reset() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.set = nil
+}
+
+// Settings is what the menu shows.
+func (s *Sim) Settings() map[string]string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.set == nil {
+		return maps.Clone(simSettings)
+	}
+	return maps.Clone(s.set)
+}
+
+// menu is what the settings do to the light of each channel, and to the most
+// each can give. As it comes, they do nothing.
+func (s *Sim) menu() (light, most vec) {
+	light, most = vec{1, 1, 1}, vec{1, 1, 1}
+	scale := func(v *vec, by ...float64) {
+		for c := range v {
+			v[c] *= by[c%len(by)]
+		}
+	}
+	value := func(name string) float64 {
+		v, err := strconv.ParseFloat(s.set[name], 64)
+		if err != nil {
+			v, _ = strconv.ParseFloat(simSettings[name], 64)
+		}
+		return v
+	}
+	if s.set == nil {
+		return light, most
+	}
+	switch s.set["HDR mode"] {
+	case "HDR_Game": // made to stand out
+		scale(&light, 1.5, 1.45, 1.7)
+	case "HDR_Movie": // dark and warm
+		scale(&light, 0.72, 0.68, 0.55)
+		scale(&most, 0.75)
+	}
+	switch s.set["Color temperature"] {
+	case "Normal":
+		scale(&light, 1, 0.98, 0.92)
+	case "Warm":
+		scale(&light, 1, 0.9, 0.7)
+	}
+	b := (20 + value("Brightness")) / 80
+	scale(&light, b)
+	scale(&most, b)
+	scale(&light, math.Max(value("Contrast"), 1)/50)
+	for c, name := range []string{"Red", "Green", "Blue"} {
+		k := math.Pow(math.Max(value(name), 1)/100, 1.5)
+		light[c] *= k
+		most[c] *= k
+	}
+	return light, most
 }
 
 // load is Windows reading the default profile. It ignores a bad one.
@@ -222,6 +300,7 @@ func (s *Sim) XYZ() colorsci.XYZ {
 		}
 	}
 	var l vec
+	own, most := s.menu()
 	for c := range v {
 		if s.sdr {
 			l[c] = s.Max[c] * math.Pow(v[c], s.Gamma[c])
@@ -229,7 +308,9 @@ func (s *Sim) XYZ() colorsci.XYZ {
 		}
 		l[c] = 100 * math.Pow(colorsci.PQToNits(v[c])/100, s.Gamma[c])
 		// Runs out of brightness softly, as monitors do.
-		l[c] = s.Max[c] * math.Pow(1-math.Exp(-math.Pow(l[c]/s.Max[c], 4)), 0.25)
+		l[c] *= own[c]
+		top := s.Max[c] * most[c]
+		l[c] = top * math.Pow(1-math.Exp(-math.Pow(l[c]/top, 4)), 0.25)
 	}
 	if s.Jump > 0 {
 		top := math.Max(v[0], math.Max(v[1], v[2]))
