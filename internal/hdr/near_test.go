@@ -20,6 +20,7 @@ func saved(t *testing.T, name string) (before, after []Reading) {
 	}
 	now := &before
 	for _, l := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		l = strings.TrimSpace(l) // Git may check it out with \r\n
 		if l == "# after" {
 			now = &after
 		}
