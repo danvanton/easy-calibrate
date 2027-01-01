@@ -257,6 +257,27 @@ func tryNear(rs []Reading, panel mat, nits float64) (m mix, off float64, n int) 
 		}
 	}
 	m.nits = nits
+	// With one try too dark and one too bright, the white is between them, if
+	// it's anywhere: the light can jump there, and then a slope leads far off.
+	var dark, light *try
+	for i := range tries {
+		t := &tries[i]
+		if e := mean(t.err); e < 0 && (dark == nil || e > mean(dark.err)) {
+			dark = t
+		} else if e >= 0 && (light == nil || e < mean(light.err)) {
+			light = t
+		}
+	}
+	if dark != nil && light != nil && mean(dark.x) < mean(light.x) {
+		lo, hi := mean(dark.err), mean(light.err)
+		f := -lo / (hi - lo)
+		for c := range m.signal {
+			x := dark.x[c] + f*(light.x[c]-dark.x[c])
+			tint := (1-f)*(dark.err[c]-lo) + f*(light.err[c]-hi)
+			m.signal[c] = math.Min(colorsci.NitsToPQ(math.Exp(x-tint/1.5)), 1)
+		}
+		return m, worst(best), len(tries)
+	}
 	all := mean(best.err)
 	for c := range best.x {
 		x := best.x[c] - all/slope - (best.err[c]-all)/1.5

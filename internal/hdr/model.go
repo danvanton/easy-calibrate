@@ -258,6 +258,13 @@ func Solve(rs []Reading, opt Options) (*Correction, error) {
 				}
 			}
 			mixes = append(mixes, mix{nits, s})
+			// The curves can't go down again, so a darker white that asks for
+			// more of a channel would tint everything above it.
+			for i := len(mixes) - 2; i >= 0; i-- {
+				for c := range s {
+					mixes[i].signal[c] = math.Min(mixes[i].signal[c], mixes[i+1].signal[c])
+				}
+			}
 		}
 	}
 	// Up to here the curves are good enough.

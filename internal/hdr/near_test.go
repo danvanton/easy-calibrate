@@ -151,3 +151,52 @@ func TestNearWhites(t *testing.T) {
 		})
 	}
 }
+
+// Test build 8 on the same monitor. Its light jumped from 529 to 676 nits
+// between two nearly equal mixes, so the white at 584 nits it looked for isn't
+// there. What it made of those tries had more green and blue than the
+// brightest white, and as curves can't go down again, every white above it
+// came out with 6 % too little red.
+func TestNearWhitesAcrossAJump(t *testing.T) {
+	rs, after := saved(t, "fv43u-hdr-3.txt")
+	panel, _, err := model(rs, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	signal, top, ok := brightestWhite(rs, panel)
+	if !ok {
+		t.Fatal("no brightest white")
+	}
+	for i, r := range rs {
+		for j, n := range []string{"White at 508 nits", "White at 584 nits"} {
+			if strings.HasPrefix(r.Patch.Name, n) {
+				rs[i].Patch.Level = levelOf(nearNits(top)[j])
+			}
+		}
+	}
+	real, _ := meanOf(after, Gray, 100)
+	if s := shares(panel, real); s[0] > 0.96*s[1] {
+		t.Fatalf("that run's white was fine: %.0f", s)
+	}
+	mixes := nearWhites(rs, panel)
+	if len(mixes) != nearSteps {
+		t.Fatalf("%d mixes", len(mixes))
+	}
+	for c, v := range mixes[1].signal { // between the two tries
+		if v *= maxCode; v < []float64{791, 760, 755}[c]-1 || v > []float64{793, 762, 759}[c]+1 {
+			t.Errorf("channel %d: %.1f", c, v)
+		}
+	}
+	c, err := Solve(rs, Options{Curve: true, Colors: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, nits := range []float64{600, 650, 700, 10000} {
+		got := c.sends(vec{nits, nits, nits})
+		for i := range got {
+			if got[i] > signal[i]+0.001 || nits >= 700 && got[i] < signal[i]-0.001 {
+				t.Errorf("%.0f nits, channel %d: signal %.1f, the brightest white has %.1f", nits, i, got[i]*maxCode, signal[i]*maxCode)
+			}
+		}
+	}
+}
