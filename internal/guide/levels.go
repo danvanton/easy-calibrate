@@ -165,6 +165,9 @@ func brightnessStep(s *session.Session) (Step, bool) {
 	delta := math.Round(-off(last) / perClick)
 	delta = math.Max(-most, math.Min(most, delta))
 	repeat := StopOvershoot
+	if to := within(s, session.Brightness, from+delta); to != from+delta {
+		delta, repeat = to-from, StopReach
+	}
 	if s.Setup.Format != patterns.HDR10 {
 		start, known := valueAt(s, session.Brightness, rs[0])
 		if !known {
@@ -319,10 +322,15 @@ func contrastStep(s *session.Session) (Step, bool) {
 	if !known {
 		return enterStep(s, step.Title, session.Contrast), false
 	}
+	to := within(s, session.Contrast, from-contrastClicks)
+	if to >= from {
+		s.Stops[stopKey(s)] = StopReach
+		return Step{}, true
+	}
 	step.Kind, step.Patch = "adjust", &hi
 	step.Title = "Lower Contrast"
 	step.Find = "It is the TV's Contrast setting."
-	step.Changes = []Suggestion{newSuggestion(session.Contrast, from, from-contrastClicks,
+	step.Changes = []Suggestion{newSuggestion(session.Contrast, from, to,
 		fmt.Sprintf("%s has almost as much %s as %s (%.0f%%), so detail in the brightest parts is lost.", lo.Name, []string{"red", "green", "blue"}[ch], hi.Name, share*100))}
 	return step, false
 }

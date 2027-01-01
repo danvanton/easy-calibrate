@@ -55,6 +55,8 @@ Other commands:
 
 Measuring everything, before and after, takes [one video](docs/one-video.md) of 6 to 11 minutes that the app follows by itself, or a file per pattern if you prefer. Before 10- or 20-point fine-tuning, the app can also find out which gray each of those controls really changes.
 
+The TV won't go as far as the app asks? Press **The TV stops before …** and enter where it stops. The app keeps to that from then on, also in the next session for that TV, and uses the other settings instead.
+
 Pressed Read while the TV was still on the wrong pattern? Press **Redo** below the step, next to the last reading, and read again. It works at every step and undoes anything the app concluded from that reading. In the before and final measurements, you can also redo any single step from the log. The app asks when a reading looks like the previous pattern was still playing.
 
 While you measure, graphs show the red, green and blue balance and the brightness of every gray step against the target. While you adjust, they show the last few readings, and whether the last change helped.

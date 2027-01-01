@@ -105,6 +105,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/session/{id}/end", s.handleEndUnfinished)
 	mux.HandleFunc("POST /api/read", s.handleRead)
 	mux.HandleFunc("POST /api/redo", s.handleRedo)
+	mux.HandleFunc("POST /api/end", s.handleEnd)
 	mux.HandleFunc("POST /api/adjust", s.handleAdjust)
 	mux.HandleFunc("POST /api/skip", s.handleSkip)
 	mux.HandleFunc("POST /api/prep", s.handlePrep)
@@ -446,6 +447,7 @@ func (s *Server) handleNewSession(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
+	ends := session.EndsOf(s.cfg.SessionDir, req.Setup)
 	s.mu.Lock()
 	s.stopVideoLocked()
 	old := s.m
@@ -471,6 +473,7 @@ func (s *Server) handleNewSession(w http.ResponseWriter, r *http.Request) {
 	}
 	s.endUnfinishedLocked()
 	s.sess = session.New(req.Setup, s.cfg.SessionDir)
+	s.sess.Ends = ends
 	s.syncSimLocked()
 	guide.Begin(s.sess)
 	s.advanceLocked()
@@ -774,6 +777,48 @@ func (s *Server) handleAdjust(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			fail(w, http.StatusBadRequest, err)
 			return
+		}
+	}
+	s.advanceLocked()
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// handleEnd notes that the TV's menu stops before the value the app asked for.
+func (s *Server) handleEnd(w http.ResponseWriter, r *http.Request) {
+	var req change
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sess == nil {
+		fail(w, http.StatusConflict, errors.New("no session"))
+		return
+	}
+	if s.videoRunning() {
+		fail(w, http.StatusConflict, errVideoRunning)
+		return
+	}
+	if s.sess.Setup.MeterKind == "sim" {
+		if err := s.ensureMeterLocked(); err != nil {
+			fail(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
+	changed, err := guide.StopsAt(s.sess, req.Control, req.Value)
+	if err != nil {
+		fail(w, http.StatusConflict, err)
+		return
+	}
+	if changed {
+		a, err := s.sess.AddAdjustment(req.Control, req.Value, false)
+		if err != nil {
+			fail(w, http.StatusBadRequest, err)
+			return
+		}
+		if s.simTV != nil {
+			s.simTV.Adjust(a.Control, a.After-a.Before)
 		}
 	}
 	s.advanceLocked()

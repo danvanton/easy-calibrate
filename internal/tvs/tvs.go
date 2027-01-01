@@ -70,18 +70,27 @@ type HDRMode struct {
 	Open []string `json:"open"`
 }
 
+// End is how far a control goes; nil if that isn't known.
+type End struct {
+	Up   *float64 `json:"up,omitempty"`
+	Down *float64 `json:"down,omitempty"`
+}
+
 // Profile is one TV family's menus.
 type Profile struct {
-	Name       string           `json:"name"`
-	Models     []string         `json:"models"`            // whole words matched against the TV name
-	Open       string           `json:"open"`              // how to open the menu
-	Monitor    bool             `json:"monitor,omitempty"` // a computer monitor, not a TV
-	RGBMax     float64          `json:"rgbMax,omitempty"`  // highest value of a monitor's Red, Green and Blue
-	FinePoints int              `json:"finePoints,omitempty"`
-	Screen     *Screen          `json:"screen,omitempty"`
-	Places     map[string]Place `json:"places"`
-	SetupNote  string           `json:"setupNote,omitempty"`
-	Setup      []Setting        `json:"setup,omitempty"`
+	Name       string   `json:"name"`
+	Models     []string `json:"models"`            // whole words matched against the TV name
+	Open       string   `json:"open"`              // how to open the menu
+	Monitor    bool     `json:"monitor,omitempty"` // a computer monitor, not a TV
+	RGBMax     float64  `json:"rgbMax,omitempty"`  // highest value of a monitor's Red, Green and Blue
+	FinePoints int      `json:"finePoints,omitempty"`
+	// Ends is where controls stop, by session.EndName. Only what was seen on
+	// such a TV: the user is asked about the others when it matters.
+	Ends      map[string]End   `json:"ends,omitempty"`
+	Screen    *Screen          `json:"screen,omitempty"`
+	Places    map[string]Place `json:"places"`
+	SetupNote string           `json:"setupNote,omitempty"`
+	Setup     []Setting        `json:"setup,omitempty"`
 	// HDR is how to set a monitor before calibrating it in HDR.
 	HDR []string `json:"hdr,omitempty"`
 	// HDRModes are a monitor's HDR picture modes.

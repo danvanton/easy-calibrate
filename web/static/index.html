@@ -292,13 +292,19 @@ Light sensor: Off</textarea></label>
         <div class="where" data-where hidden></div>
         <p class="hint" id="suggest-why"></p>
         <div id="adj-own" hidden>
+          <p class="hint" id="adj-single">Change one setting per reading, so the app can see what each one does.</p>
           <div class="grid3" id="adj-fields"></div>
           <label class="inline" id="adj-fix-row"><input type="checkbox" id="adj-fix"> <span>I didn't change the <span class="device">TV</span>. The app just has the wrong numbers</span></label>
+        </div>
+        <div id="adj-stop" hidden>
+          <label>It stops at <input type="number" step="1" id="adj-stop-at"></label>
+          <p class="hint">Leave the <span class="device">TV</span> on that value. The app won't ask for more than that again, and uses the other settings instead.</p>
         </div>
         <div class="go">
           <p class="hint" id="close-menu">Then close the menu, or slide it away from the meter.</p>
           <button id="adj-save" class="primary"></button>
           <button type="button" id="adj-other" class="link">It says something else</button>
+          <button type="button" id="adj-end" class="link"></button>
         </div>
       </div>
 

@@ -234,6 +234,9 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 	step.Kind, step.Changes = "adjust", []Suggestion{sug}
 	step.Find = "Open the TV's color tuner (in its calibration or expert picture settings), and pick " + color + "."
 	step.Message = StatusLine(ev, s.Setup.PassDE) + wideNote(s, rs[0].Eval)
+	if gs := groups(s, phase, 1); len(gs) > 0 && len(gs[len(gs)-1].from) > 1 {
+		step.Message += " Several settings changed before that reading, so the app can't tell what each one did. Change only this one now."
+	}
 	return step, false
 }
 
@@ -342,6 +345,9 @@ func suggestColor(s *session.Session, p patterns.Patch, r session.Reading) (Sugg
 		}
 		for n := 1; n <= limit; n++ {
 			for _, d := range []float64{float64(n), float64(-n)} {
+				if to := s.Controls[c] + d; within(s, c, to) != to {
+					continue
+				}
 				if de := colorsci.DeltaE2000(want.Lab(), moved(got, resp, d).Lab()); de < bestDE-1e-9 {
 					bestDE, control, delta = de, c, d
 				}
@@ -351,12 +357,28 @@ func suggestColor(s *session.Session, p patterns.Patch, r session.Reading) (Sugg
 	if control == "" {
 		return Suggestion{}, 0
 	}
-	why := describeColor(p.Color, r.Eval)
+	why := describeColor(p.Color, r.Eval) + atEnd(s, p.Color, r.Eval)
 	if _, known := response(s, control); !known && strings.HasSuffix(control, " Hue") {
 		why += " TVs differ in which way Hue turns, so this first change also shows the app the direction."
 	}
 	from := s.Controls[control]
 	return newSuggestion(control, from, from+delta, why), now - bestDE
+}
+
+// atEnd says why the app doesn't ask for more or less Brightness.
+func atEnd(s *session.Session, color string, e session.Eval) string {
+	c := color + " Brightness"
+	if !slices.Contains(s.Setup.ColorControls(color), c) {
+		return ""
+	}
+	l, now := endOf(s, c), s.Controls[c]
+	switch {
+	case e.LumErrPct >= 2 && l.Down != nil && now <= *l.Down:
+		return " Its Brightness is as low as your TV goes, so the other settings have to help."
+	case e.LumErrPct <= -2 && l.Up != nil && now >= *l.Up:
+		return " Its Brightness is as high as your TV goes, so the other settings have to help."
+	}
+	return ""
 }
 
 func moved(c colorsci.LCh, r session.Response, clicks float64) colorsci.LCh {
