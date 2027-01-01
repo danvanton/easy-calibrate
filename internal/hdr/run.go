@@ -578,7 +578,7 @@ func (r *Runner) read(ctx context.Context, plan []Patch, keep func(*State, []Rea
 		if err := w.Check(); err != nil { // stopped or covered during the reading
 			return nil, err
 		}
-		out = append(out, Reading{Patch: p, XYZ: got.XYZ, Raw: got.Raw})
+		out = append(out, Reading{Patch: p, XYZ: got.XYZ, Raw: got.Raw, Time: time.Now()})
 		r.update(func(st *State) { keep(st, slices.Clone(out)) })
 	}
 	return out, nil

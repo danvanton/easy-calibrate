@@ -79,6 +79,8 @@ type Patch struct {
 	Color  string  `json:"color,omitempty"` // "" for grays
 	RGB    [3]int  `json:"rgb"`             // 10-bit full range, PQ, BT.2020
 	Window float64 `json:"window"`          // share of the screen's area
+	// Repeat: only there to compare, or to lead up to the next patch.
+	Repeat bool `json:"repeat,omitempty"`
 }
 
 // The kinds of patch.
@@ -115,6 +117,11 @@ func gray(level float64) Patch {
 	return Patch{Kind: Gray, Name: trim(level) + "% gray", Level: level, RGB: [3]int{c, c, c}, Window: patchWindow}
 }
 
+func again(p Patch) Patch {
+	p.Repeat = true
+	return p
+}
+
 var colorParts = []struct {
 	name string
 	rgb  [3]float64
@@ -135,12 +142,17 @@ func colorPatch(kind, name string, rgb [3]float64, g colorsci.Gamut, nits float6
 // Plan is everything measured before correcting: gray steps from black up,
 // closer together where monitors start to run out of brightness, and colors.
 // The reference gray comes back at the start, middle and end to catch drift.
+//
+// With local dimming, a patch can come out darker after a brighter one than
+// after a darker one (18 % on an AORUS FV43U). So everything the correction is
+// worked out from follows something darker or about as bright: the grays go up,
+// and a dark gray comes before the colors.
 func Plan() []Patch {
-	out := []Patch{gray(refLevel), gray(0)}
+	out := []Patch{again(gray(refLevel)), gray(0)}
 	for _, l := range []float64{10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60, 62.5, 65, 67.5, 70, 72.5, 75, 80, 90, 100} {
 		out = append(out, gray(l))
 	}
-	out = append(out, Patch{Kind: Full, Name: "Full white", Level: 100, RGB: [3]int{maxCode, maxCode, maxCode}, Window: 1}, gray(refLevel))
+	out = append(out, Patch{Kind: Full, Name: "Full white", Level: 100, RGB: [3]int{maxCode, maxCode, maxCode}, Window: 1}, again(gray(refLevel)), again(gray(leadLevel)))
 	for _, c := range colorParts {
 		out = append(out, colorPatch(Color, c.name, c.rgb, colorsci.Rec709, colorNits))
 	}
@@ -151,8 +163,11 @@ func Plan() []Patch {
 		p.Name, p.Level = "Bright "+lower(c.name), sumLevel
 		out = append(out, p)
 	}
-	return append(out, gray(refLevel))
+	return append(out, again(gray(refLevel)))
 }
+
+// leadLevel is the gray shown before the colors.
+const leadLevel = 30
 
 // sumLevel is the gray (about 400 nits) that the Sum patches add up to.
 const sumLevel = 65
@@ -174,6 +189,7 @@ func CheckPlan() []Patch {
 	for _, l := range []float64{0, 10, 15, 20, 30, 40, 50, 60, 65, 70, 75, 100} {
 		out = append(out, gray(l))
 	}
+	out = append(out, again(gray(leadLevel)))
 	for _, c := range colorParts {
 		out = append(out, colorPatch(Color, c.name, c.rgb, colorsci.Rec709, colorNits))
 	}

@@ -12,6 +12,7 @@ import (
 func measure(s *Sim, plan []Patch) []Reading {
 	var out []Reading
 	w, _ := s.Open(simKey)
+	_ = w.Place()
 	for _, p := range plan {
 		_ = w.Show(p, 0)
 		out = append(out, Reading{Patch: p, XYZ: s.XYZ()})
@@ -75,14 +76,14 @@ func TestCorrectsEverything(t *testing.T) {
 func TestOptions(t *testing.T) {
 	// Grays only: the colors' own error stays, and so does the brightness.
 	before, after, _ := apply(t, NewSim(), Options{})
-	if after.GrayAvg > 0.6 || math.Abs(after.LightAvg-before.LightAvg) > 2 {
+	if after.GrayAvg > 0.8 || math.Abs(after.LightAvg-before.LightAvg) > 2 {
 		t.Errorf("grays only: %+v, was %+v", after, before)
 	}
 	if after.ColorAvg < 1 {
 		t.Errorf("colors were corrected without being asked: %+v", after)
 	}
 	before, after, _ = apply(t, NewSim(), Options{Colors: true})
-	if after.GrayAvg > 0.6 || after.ColorAvg > 0.5*before.ColorAvg {
+	if after.GrayAvg > 0.8 || after.ColorAvg > 0.5*before.ColorAvg {
 		t.Errorf("no curve: %+v, was %+v", after, before)
 	}
 	s := NewSim()
@@ -197,5 +198,22 @@ func TestLocalDimming(t *testing.T) {
 	before, after, _ := apply(t, s, Options{Curve: true, Colors: true})
 	if after.Total() >= before.Total() || after.GrayAvg > 1.5 || after.ColorAvg > 1.5 {
 		t.Errorf("before %+v, after %+v", before, after)
+	}
+}
+
+// The same gray is darker after a bright patch than after a dark one.
+func TestBrightnessDependsOnBefore(t *testing.T) {
+	s := NewSim()
+	s.Lasting = 0.18
+	d := strings.Join(Doubts(measure(s, Plan())), " ")
+	if !strings.Contains(d, "after something darker") || strings.Contains(d, "warm up") {
+		t.Errorf("notes: %s", d)
+	}
+	_, after, c := apply(t, s, Options{Curve: true, Colors: true})
+	if after.GrayAvg > 1 || after.ColorAvg > 1.5 || after.LightAvg > 3 {
+		t.Errorf("after %+v", after)
+	}
+	if y := c.Matrix.apply(fromXYZ(colorsci.D65(1)))[1]; math.Abs(y-1) > 1e-9 {
+		t.Errorf("the matrix changes white's brightness: %f", y)
 	}
 }

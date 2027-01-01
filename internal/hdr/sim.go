@@ -33,6 +33,10 @@ type Sim struct {
 	// Dimming turns the light down for a patch around this many nits or
 	// darker, as local dimming does for a small patch on black. 0 for none.
 	Dimming float64
+	// Lasting is how much darker (0.18 for 18 %) middle grays come out after
+	// something brighter than after something darker, as on an AORUS FV43U.
+	Lasting float64
+	bright  bool // the last clearly dark or bright patch was bright
 
 	// Transposed applies the matrix the wrong way round, and Stubborn ignores
 	// new profiles, for tests.
@@ -186,6 +190,11 @@ func (s *Sim) XYZ() colorsci.XYZ {
 			l[c] *= dim
 		}
 	}
+	if s.bright {
+		for c := range l {
+			l[c] *= 1 - s.Lasting
+		}
+	}
 	out := s.Panel.apply(l)
 	k := 1 + s.Noise*s.rng.NormFloat64()
 	white := colorsci.D65(s.Black)
@@ -199,10 +208,20 @@ func (s *Sim) Open(string) (Screen, error) { return simScreen{s}, nil }
 
 type simScreen struct{ s *Sim }
 
-func (w simScreen) Place() error { return nil }
+func (w simScreen) Place() error {
+	w.s.mu.Lock()
+	w.s.bright = true // the square is
+	w.s.mu.Unlock()
+	return nil
+}
 func (w simScreen) Show(p Patch, _ float64) error {
 	w.s.mu.Lock()
 	w.s.shown = p
+	if top := max(p.RGB[0], p.RGB[1], p.RGB[2]); top > 520 {
+		w.s.bright = true
+	} else if top < 450 {
+		w.s.bright = false
+	}
 	f := w.s.OnShow
 	w.s.mu.Unlock()
 	if f != nil {

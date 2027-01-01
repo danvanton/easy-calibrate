@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"time"
 
 	"github.com/danvanton/easy-calibrate/internal/colorsci"
 )
@@ -14,6 +15,7 @@ type Reading struct {
 	Patch Patch        `json:"patch"`
 	XYZ   colorsci.XYZ `json:"xyz"`
 	Raw   string       `json:"raw,omitempty"`
+	Time  time.Time    `json:"time,omitzero"`
 }
 
 // Options is what the correction should change. Grays are always made neutral.
@@ -108,7 +110,7 @@ func meanOf(rs []Reading, kind string, level float64) (colorsci.XYZ, int) {
 	var sum colorsci.XYZ
 	n := 0
 	for _, r := range rs {
-		if r.Patch.Kind == kind && r.Patch.Level == level {
+		if r.Patch.Kind == kind && r.Patch.Level == level && !r.Patch.Repeat {
 			sum.X, sum.Y, sum.Z = sum.X+r.XYZ.X, sum.Y+r.XYZ.Y, sum.Z+r.XYZ.Z
 			n++
 		}
@@ -125,12 +127,12 @@ type grayPoint struct {
 	got  colorsci.XYZ
 }
 
-// grays are the gray steps above black, darkest first, repeats averaged.
+// grays are the gray steps above black, darkest first, without the repeats.
 func grays(rs []Reading) []grayPoint {
 	var out []grayPoint
 	for _, r := range rs {
 		v := float64(r.Patch.RGB[0]) / maxCode
-		if r.Patch.Kind != Gray || v == 0 || slices.ContainsFunc(out, func(g grayPoint) bool { return g.v == v }) {
+		if r.Patch.Kind != Gray || r.Patch.Repeat || v == 0 || slices.ContainsFunc(out, func(g grayPoint) bool { return g.v == v }) {
 			continue
 		}
 		got, _ := meanOf(rs, Gray, r.Patch.Level)
@@ -217,7 +219,11 @@ func Solve(rs []Reading, opt Options) (*Correction, error) {
 		trim[c] = (100 + opt.Trim[c]) / (100 + top)
 	}
 	toWhite := to2020.scaleCols(trim).mul(to2020.inverse())
-	out := &Correction{Matrix: to2020.mul(panel.inverse()).mul(toWhite)}
+	// The matrix leaves the brightness of white alone. That part goes into the
+	// curves, so that no graphics card has to handle a matrix far from 1.
+	m := to2020.mul(panel.inverse()).mul(toWhite)
+	gain := m.apply(fromXYZ(colorsci.D65(1)))[1]
+	out := &Correction{Matrix: m.mul(mat{{1 / gain, 0, 0}, {0, 1 / gain, 0}, {0, 0, 1 / gain}})}
 
 	// The brightest white that all three channels can reach together. Above
 	// it the curves stay flat, or the brightest whites would take a tint.
@@ -243,7 +249,7 @@ func Solve(rs []Reading, opt Options) (*Correction, error) {
 	for c := range 3 {
 		out.Curves[c] = make([]float64, curveSize)
 		for i := range out.Curves[c] {
-			nits := colorsci.PQToNits(float64(i)/(curveSize-1)) / need[c]
+			nits := colorsci.PQToNits(float64(i)/(curveSize-1)) * gain / need[c]
 			v := signal(tables[c], need[c]*math.Min(bright(nits), limit))
 			if i > 0 {
 				v = math.Max(v, out.Curves[c][i-1])
@@ -392,7 +398,7 @@ func Evaluate(rs []Reading) (Score, []Result) {
 		want := p.Target()
 		if p.Kind == Gray {
 			got, n := meanOf(rs, Gray, p.Level)
-			if n == 0 || p.Level == 0 {
+			if n == 0 || p.Level == 0 || p.Repeat {
 				continue
 			}
 			r := Result{Name: p.Name, Level: p.Level, Want: math.Min(want.Y, s.Peak), Got: got.Y, DE: colorsci.GrayDeltaE2000Ref(got, s.Peak)}
@@ -433,12 +439,17 @@ func Doubts(rs []Reading) []string {
 	var out []string
 	lo, hi := math.Inf(1), 0.0
 	for _, r := range rs {
-		if r.Patch.Kind == Gray && r.Patch.Level == refLevel {
+		if r.Patch.Kind == Gray && r.Patch.Level == refLevel && r.Patch.Repeat {
 			lo, hi = math.Min(lo, r.XYZ.Y), math.Max(hi, r.XYZ.Y)
 		}
 	}
 	if hi > lo*1.03 {
 		out = append(out, fmt.Sprintf("The same gray measured between %.1f and %.1f nits during the run. Let the monitor warm up for 30 minutes, and check that the meter didn't move.", lo, hi))
+	}
+	if g, n := meanOf(rs, Gray, refLevel); n > 0 && hi > 0 {
+		if k := 100 * ((lo+hi)/2/g.Y - 1); math.Abs(k) > 6 {
+			out = append(out, fmt.Sprintf("The same gray measured %.0f nits after something darker and %.0f nits after something brighter. Local dimming can do that. The tint can still be corrected, but how bright grays are will keep varying with the picture.", g.Y, (lo+hi)/2))
+		}
 	}
 	if slices.ContainsFunc(grays(rs), func(g grayPoint) bool {
 		return g.want >= colorFloor && g.want < dimBelow && g.got.Y < 0.6*g.want

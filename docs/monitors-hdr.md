@@ -9,7 +9,7 @@ Windows 11 only. On other systems, and without a meter, the demo works. The code
 ## Steps
 
 1. **Put the meter on the square.** A small square is on top of everything, in the middle of the monitor.
-2. **Measure.** 37 patterns: grays from black to full white, colors, and some checks. If the active profile already corrects something, a neutral one takes its place meanwhile.
+2. **Measure.** 38 patterns: grays from black to full white, colors, and some checks. If the active profile already corrects something, a neutral one takes its place meanwhile.
 3. **Correct and check.** The app makes the profile, has Windows use it, and measures again. If the result is worse overall, the earlier profile comes back by itself.
 4. **Keep it or take it off.** White can also be changed by eye.
 
@@ -43,6 +43,12 @@ Scores are the same as for TVs: tint of the grays in delta E 2000 relative to th
 ## Undo
 
 What to put back is written to `hdr/undo.json` in the sessions folder before anything changes. Setup has a **Take it off** button for as long as a correction is in use. The app only ever removes profiles whose name starts with “Easy Calibrate HDR”. By hand: Settings › System › Display › Color profile.
+
+## Seen on a real monitor
+
+First run on an AORUS FV43U in HDR 1000 with a Spyder5 (2026-12-31, before correcting): about 30 to 40 % darker than HDR10 asks from 40 % gray up, brightest white 788 nits, red 10 to 15 % low. Red, green and blue added up to white within 2 %.
+
+The same 50 % gray read 62 nits after a darker patch and 51 to 52 after a brighter one, with the same tint. So the grays are read from dark to bright, and a dark gray comes before the colors. The repeats are only compared, and the correction isn't worked out from them.
 
 ## Not known yet
 
