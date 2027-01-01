@@ -209,7 +209,7 @@ function renderStage() {
   const card = $('stage-card');
   const own = phase !== 'run' || done || count > 0;
   card.hidden = !own;
-  document.querySelector('.card.step').classList.toggle('off-stage', own || newestWarning());
+  document.querySelector('#guided .card.step').classList.toggle('off-stage', own || newestWarning());
   $('warning').classList.toggle('off-stage', own);
   if (own) renderStageCard(card, done, count);
   if (reading || count) drive();

@@ -15,61 +15,76 @@
 </header>
 
 <main>
-  <div id="error" class="error" hidden></div>
+  <div id="error" class="error" role="alert" hidden></div>
+  <div id="stages" hidden></div>
 
   <!-- Saved profiles: the list, one profile, or its form (see profiles.js) -->
   <section id="profiles" hidden></section>
 
-  <!-- Setup: shown when there is no session -->
+  <!-- Setup: one question per screen (see setup.js). It is one form all the
+       same, so that nothing typed is lost on the way back. -->
   <section id="setup" hidden>
-    <p class="lead monitor-only not-hdr">Calibrate your monitor's grays and colors one step at a time. The app shows the patterns on the monitor, reads them by itself, and stops when there is a setting to change.</p>
-    <p class="lead hdr-only">Calibrate your monitor without changing its own controls. The app measures it, makes a Windows color profile that corrects the grays and colors, and measures again to check.</p>
-    <p class="lead tv-only">Calibrate your TV's grayscale and colors one step at a time. Answer a few questions, make the pattern files for a USB stick, then follow the steps.</p>
-
     <div id="hdr-installed" hidden></div>
     <div id="setup-profile" hidden></div>
-    <form id="setup-form" autocomplete="off">
-      <fieldset>
-        <legend>1. Your <span class="device">TV</span></legend>
-        <div class="row">
-          <span class="label">What are you calibrating?</span>
-          <label class="inline"><input type="radio" name="device" value="tv" checked> A TV</label>
-          <label class="inline"><input type="radio" name="device" value="monitor"> A computer monitor</label>
+    <form id="setup-form" class="card" autocomplete="off">
+      <div class="page" data-page="device" hidden>
+        <h2>What are you calibrating?</h2>
+        
+        <div class="tiles">
+          <label class="tile"><span class="tile-pic" data-tile="tv"></span><span class="tile-text"><b>A TV</b><small>You play pattern files from a USB stick, and change the settings the app names.</small></span><input type="radio" name="device" value="tv" checked></label>
+          <label class="tile"><span class="tile-pic" data-tile="monitor"></span><span class="tile-text"><b>A computer monitor</b><small>The app shows the patterns itself.</small></span><input type="radio" name="device" value="monitor"></label>
         </div>
-        <div class="row monitor-only">
-          <span class="label">Is HDR on in Windows?</span>
-          <label class="inline"><input type="radio" name="hdrMode" value="off" checked> Off</label>
-          <label class="inline"><input type="radio" name="hdrMode" value="on"> On</label>
+      </div>
+      <div class="page" data-page="hdr" hidden>
+        <h2>Is HDR on in Windows?</h2>
+        <p class="lead">HDR on and HDR off are two separate calibrations.</p>
+        <div class="tiles">
+          <label class="tile"><span class="tile-pic" data-tile="sdr"></span><span class="tile-text"><b>Off</b><small>Start here if you want to do both.</small></span><input type="radio" name="hdrMode" value="off" checked></label>
+          <label class="tile"><span class="tile-pic" data-tile="hdr"></span><span class="tile-text"><b>On</b><small>The app makes a Windows color profile, which also works in HDR games.</small></span><input type="radio" name="hdrMode" value="on"></label>
         </div>
-        <p class="hint monitor-only">They are two separate calibrations. Most monitors lock their controls in HDR, so there the app makes a Windows color profile, which also works in HDR games. With HDR off, you can choose:</p>
-        <div class="monitor-only hdr-off-only">
-          <label class="inline"><input type="radio" name="sdrWay" value="controls" checked> Change the monitor's own controls, step by step</label>
-          <p class="hint">Keeps the most brightness and works with every computer. Best if the monitor has Red, Green and Blue controls.</p>
-          <label class="inline"><input type="radio" name="sdrWay" value="profile"> Leave the monitor's controls alone</label>
-          <p class="hint">The app measures, and corrects the picture with a Windows color profile. It works on its own, and you can take it off again. It costs a little brightness.</p>
+        <p class="hint">Some monitors share Brightness, Contrast or Red, Green and Blue between the two. If you change those later, measure the other one again.</p>
+      </div>
+      <div class="page" data-page="way" hidden>
+        <h2>How should it be corrected?</h2>
+        
+        <div class="tiles">
+          <label class="tile"><span class="tile-pic" data-tile="controls"></span><span class="tile-text"><b>With the monitor's own controls</b><small>Step by step. Keeps the most brightness and works with every computer. Best if the monitor has Red, Green and Blue controls.</small></span><input type="radio" name="sdrWay" value="controls" checked></label>
+          <label class="tile"><span class="tile-pic" data-tile="profile"></span><span class="tile-text"><b>With a Windows color profile</b><small>Leaves the controls alone. It works on its own, and you can take it off again. It costs a little brightness.</small></span><input type="radio" name="sdrWay" value="profile"></label>
         </div>
-        <p class="hint monitor-only">Doing more than one? Start with the monitor's own controls, then the profile with HDR off, then HDR. Some monitors share Brightness, Contrast or Red, Green and Blue between HDR on and off. If you change those later, measure the others again.</p>
-        <div class="not-hdr">
-        <label><span class="tv-only">TV model</span><span class="monitor-only">Monitor model</span> <input name="tv" value="Hisense 55U8H"></label>
+        <p class="hint">You can do both: the controls first, then the profile.</p>
+      </div>
+      <div class="page" data-page="model" hidden>
+        <h2>Which <span class="device">TV</span> is it?</h2>
+        
+        <label>Model <input name="tv" value="Hisense 55U8H"></label>
         <p class="hint" id="tv-known"></p>
-        <label>Input <input name="input" value="Built-in media player (USB)"></label>
-        <div class="row tv-only">
-          <span class="label">Signal</span>
-          <label class="inline"><input type="radio" name="format" value="hdr10" checked> HDR10</label>
-          <label class="inline"><input type="radio" name="format" value="sdr"> SDR</label>
+        <label>Input you are using <input name="input" value="Built-in media player (USB)"></label>
+      </div>
+      <div class="page" data-page="signal" hidden>
+        <h2>Which kind of picture?</h2>
+        <p class="lead">The TV keeps separate settings for each, so they are calibrated one at a time.</p>
+        <div class="tiles">
+          <label class="tile"><span class="tile-pic" data-tile="hdr"></span><span class="tile-text"><b>HDR10</b><small>For movies, shows and games in HDR.</small></span><input type="radio" name="format" value="hdr10" checked></label>
+          <label class="tile"><span class="tile-pic" data-tile="sdr"></span><span class="tile-text"><b>SDR</b><small>For everything that is not in HDR.</small></span><input type="radio" name="format" value="sdr"></label>
         </div>
-        <div id="guided-choice" class="tv-only">
-          <label class="inline"><input type="radio" name="guided" value="yes" checked> Guide me through the TV's settings first</label>
-          <p class="hint">One thing per screen: picture mode, Backlight, Color Temperature and Gamma. The app measures the choices and tells you which to keep.</p>
-          <label class="inline"><input type="radio" name="guided" value="no"> The TV is set up already. I'll enter its settings here</label>
+      </div>
+      <div class="page" data-page="guided" hidden>
+        <h2>Are the TV's picture settings ready?</h2>
+        
+        <div class="tiles">
+          <label class="tile"><span class="tile-pic" data-tile="guide"></span><span class="tile-text"><b>No, guide me</b><small>One setting per screen. The app measures the choices and tells you which to keep.</small></span><input type="radio" name="guided" value="yes" checked></label>
+          <label class="tile"><span class="tile-pic" data-tile="enter"></span><span class="tile-text"><b>Yes, I'll enter them</b><small>You type in what the TV shows now.</small></span><input type="radio" name="guided" value="no"></label>
         </div>
-        <div id="own-settings">
-        <label>Picture mode <input name="pictureMode" placeholder="for example Filmmaker or Theater Night"></label>
+      </div>
+      <div class="page" data-page="settings" hidden>
+        <h2>What does the <span class="device">TV</span> say now?</h2>
+        <p class="lead">The app can't read its menus, so it starts from what you enter.</p>
         <details id="tv-setup" hidden>
           <summary>Where to find these settings on your <span class="device">TV</span></summary>
           <p class="hint" id="tv-setup-note"></p>
           <ul id="tv-setup-list" class="places"></ul>
         </details>
+        <label>Picture mode <input name="pictureMode" placeholder="for example Filmmaker or Theater Night"></label>
         <label>Color temperature preset <input name="preset" placeholder="for example Warm1 or Warm2"></label>
         <label>Other settings that affect readings <span class="hint">one per line, as they are now</span>
           <textarea name="settings" rows="7">Backlight:
@@ -77,33 +92,58 @@ Gamma / ST.2084:
 Local dimming:
 Energy saving: Off
 Light sensor: Off</textarea></label>
-        <details id="start-values" open>
-          <summary>Current Brightness, Contrast and white balance<span class="tv-only"> (2-point)</span></summary>
-          <p class="hint">Enter what the <span class="device">TV</span> shows now, also where it says 0. The app can't read its menus, so it counts from these.</p>
-          <p class="hint" id="kept-values" hidden>Filled in from the session you just ended. Check them against the <span class="device">TV</span>, above all if you changed the picture mode or input.</p>
+      </div>
+      <div class="page" data-page="values" hidden>
+        <h2>Brightness, Contrast and white balance</h2>
+        <p class="lead">Enter what the <span class="device">TV</span> shows now, even where it says 0.</p>
+        <div id="start-values">
+          <p class="hint" id="kept-values" hidden>Filled in from the session you just ended. Check them against the <span class="device">TV</span>, especially if you changed the picture mode or input.</p>
           <div class="grid3" id="controls-grid"></div>
-        </details>
         </div>
         <p class="hint monitor-only">Red, Green and Blue are in the color temperature menu, under a choice often called User or Custom. Pick that one, or they can't be changed.</p>
-        <label class="inline monitor-only">Highest value they go to <input type="number" name="rgbMax" value="100" min="1" style="width:90px"></label>
-        <label class="inline"><input type="checkbox" name="brightness" checked> <span class="tv-only">Set Brightness and check Contrast (and Gamma in SDR) first</span><span class="monitor-only">Check Contrast and Gamma first</span></label>
-        <p class="hint monitor-only">They decide how light every gray is, so they come before the white balance. Brightness is how much light a monitor gives: set it to what you like before you start, and leave it there.</p>
-        <p class="hint tv-only">They decide how light every gray is, so they come before the white balance. Contrast is only changed if bright detail is being lost.</p>
-        <label class="inline"><input type="checkbox" name="color" checked> <span>Calibrate colors too, with the <span class="device">TV</span>'s own color controls</span></label>
-        <p class="hint monitor-only">After the grayscale, the app also guides Hue and Saturation for red, green, blue, cyan, magenta and yellow (often called 6-axis color). Turn this off if your monitor doesn't have that.</p>
-        <p class="hint tv-only">After the grayscale, the app also guides Hue, Saturation and Brightness for red, green, blue, cyan, magenta and yellow. Turn this off if this picture mode has no color tuner.</p>
-        <details id="color-values">
+        <label class="inline monitor-only">Highest value they go to <input type="number" name="rgbMax" value="100" min="1" class="short"></label>
+      </div>
+      <div class="page" data-page="goal" hidden>
+        <h2>How far do you want to go?</h2>
+        
+        <div class="tiles">
+          <label class="tile"><span class="tile-pic" data-tile="quick"></span><span class="tile-text"><b>Quick</b><small>Stops once the error is comfortably under the target.</small></span><input type="radio" name="level" value="quick" checked></label>
+          <label class="tile"><span class="tile-pic" data-tile="thorough"></span><span class="tile-text"><b>Thorough</b><small>Keeps going toward 1.0 while it still helps.</small></span><input type="radio" name="level" value="thorough"></label>
+        </div>
+        <label class="inline"><input type="checkbox" name="color" checked> <span>Calibrate colors too</span></label>
+        <p class="hint monitor-only">With Hue and Saturation for six colors, often called 6-axis color. Turn this off if your monitor doesn't have that.</p>
+        <p class="hint tv-only">With Hue, Saturation and Brightness for six colors. Turn this off if this picture mode has no color tuner.</p>
+        <div id="own-color"><details id="color-values">
           <summary>Current color tuner values</summary>
           <p class="hint">Enter what the <span class="device">TV</span> shows now.<span class="tv-only"> Leave 0 if it's at its defaults.</span><span class="monitor-only"> Or leave these empty, and the app asks when it gets there.</span></p>
           <div class="grid3" id="color-controls-grid"></div>
+        </details></div>
+        <details>
+          <summary>More options</summary>
+          <label class="inline"><input type="checkbox" name="brightness" checked> <span class="tv-only">Set Brightness and check Contrast (and Gamma in SDR) first</span><span class="monitor-only">Check Contrast and Gamma first</span></label>
+          <p class="hint monitor-only">They decide how light every gray is. Brightness is how much light a monitor gives: set it to what you like before you start, and leave it there.</p>
+          <p class="hint tv-only">They decide how light every gray is. Contrast is only changed if bright detail is being lost.</p>
+          <label class="inline"><input type="checkbox" name="beforeSweep" checked> <span>Measure everything first, for a before and after report</span></label>
+          <label id="gamma-row">SDR target
+            <select name="sdrGamma"><option value="bt1886">BT.1886</option><option value="2.2">Gamma 2.2</option><option value="2.4">Gamma 2.4</option></select>
+          </label>
+          <label class="monitor-only">Gray steps
+            <select name="monitorStep"><option value="10">10% (11 steps)</option><option value="5">5% (21 steps)</option></select>
+          </label>
+          <div class="grid3">
+            <label>Target error (delta E 2000) <input name="passDE" type="number" step="0.1" value="3.0" min="0.5" max="10"></label>
+            <label>Gray used for Gain, % <input name="gainLevel" type="number" value="80" min="50" max="100"></label>
+            <label class="tv-only">Gray used for Offset, % <input name="offsetLevel" type="number" value="20" min="10" max="40"></label>
+          </div>
         </details>
+      </div>
+      <div class="page" data-page="meter" hidden>
+        <h2>Which meter do you have?</h2>
+        
+        <div class="tiles">
+          <label class="tile"><span class="tile-pic" data-tile="meter"></span><span class="tile-text"><b>A Spyder5, or another one</b><small>Read through ArgyllCMS, which comes with the app.</small></span><input type="radio" name="meterKind" value="spotread" checked></label>
+          <label class="tile"><span class="tile-pic" data-tile="demo"></span><span class="tile-text"><b>None, show me a demo</b><small>With a simulated meter and <span class="device">TV</span>.</small></span><input type="radio" name="meterKind" value="sim"></label>
         </div>
-      </fieldset>
-
-      <fieldset>
-        <legend>2. Meter</legend>
-        <label class="inline"><input type="radio" name="meterKind" value="spotread" checked> Spyder5 (or another meter) through ArgyllCMS</label>
-        <label class="inline"><input type="radio" name="meterKind" value="sim"> <span>Demo: no meter, simulated <span class="device">TV</span></span></label>
         <div id="spotread-opts">
           <p class="hint" id="spotread-found"></p>
           <details id="meter-setup">
@@ -116,7 +156,7 @@ Light sensor: Off</textarea></label>
             <p><b>Spyder4 and Spyder5 display types (optional).</b> The meter works without this. It adds the maker's settings for more kinds of screen, copied from the Datacolor software you already have. We aren't allowed to include them.</p>
             <label>Datacolor installer file <input name="vendorFile" placeholder="leave empty if the Datacolor software is installed here"></label>
             <button type="button" id="vendor-data" class="secondary">Add the display types</button>
-            <p class="hint" id="setup-result"></p>
+            <p class="hint" id="setup-result" role="status"></p>
           </details>
           <details>
             <summary>Meter options</summary>
@@ -129,66 +169,54 @@ Light sensor: Off</textarea></label>
             <p class="hint">A Spyder4 or Spyder5 has more display types after the one-time setup above.</p>
           </details>
         </div>
-        <button type="button" id="test-meter" class="secondary">Test meter</button>
-        <span id="test-result" class="hint"></span>
-      </fieldset>
-
-      <fieldset class="monitor-only not-hdr">
-        <legend>3. Patterns on the screen</legend>
-        <p class="hint">There are no files to make. After you press Start, the app shows the patterns full screen, in this window or in one you move to the monitor. It works with one screen or two.</p>
-        <label>Gray steps
-          <select name="monitorStep"><option value="10">10 % (11 steps)</option><option value="5">5 % (21 steps)</option></select>
-        </label>
-      </fieldset>
-
-      <fieldset class="tv-only">
-        <legend>3. Pattern files for the USB stick</legend>
-        <p class="hint">The app makes one video file per gray step, plus 7 color files if you calibrate colors. Copy the folder to a USB stick formatted as FAT32 or NTFS, not exFAT, and play the files in the TV's own media player. Don't use a media server that might transcode.</p>
-        <label>Folder <input name="patternDir"></label>
-        <div class="grid3">
-          <label>Window size % <input name="window" type="number" value="10" min="1" max="100"></label>
-          <label>Minutes per file <input name="minutes" type="number" value="10" min="1" max="60"></label>
-          <label>Gray steps
-            <select name="step"><option value="10">10 % (11 files)</option><option value="5">5 % (21 files)</option></select>
-          </label>
-        </div>
-        <p class="hint" id="tv-steps" hidden></p>
-        <button type="button" id="make-patterns" class="secondary">Make pattern files</button>
-        <button type="button" id="cancel-patterns" class="secondary" hidden>Cancel</button>
-        <div id="job" class="hint"></div>
-      </fieldset>
-
-      <div id="hdr-setup" hidden></div>
-
-      <fieldset class="not-hdr">
-        <legend>4. How far to go</legend>
-        <label class="inline"><input type="radio" name="level" value="quick" checked> Quick: stop once the error is comfortably under the target</label>
-        <label class="inline"><input type="radio" name="level" value="thorough"> Thorough: keep going toward 1.0 while it still helps</label>
-        <div class="grid3">
-          <label>Target error (delta E 2000) <input name="passDE" type="number" step="0.1" value="3.0" min="0.5" max="10"></label>
-          <label>Brightest gain patch % <input name="gainLevel" type="number" value="80" min="50" max="100"></label>
-          <label class="tv-only">Offset patch % <input name="offsetLevel" type="number" value="20" min="10" max="40"></label>
-        </div>
-        <label class="inline"><input type="checkbox" name="beforeSweep" checked> Measure everything first, for a before and after report</label>
-        <label id="gamma-row">SDR target
-          <select name="sdrGamma"><option value="bt1886">BT.1886</option><option value="2.2">Gamma 2.2</option><option value="2.4">Gamma 2.4</option></select>
-        </label>
-      </fieldset>
-
-      <div class="checklist not-hdr">
-        <strong>Before you start</strong>
-        <ul>
-          <li>Let the <span class="device">TV</span> warm up for about 30 minutes, with the picture mode you are calibrating.</li>
-          <li class="tv-only">Put the meter flat against the center of the screen, in a dark room.</li>
-          <li class="monitor-only">Have the meter ready, and make the room dark. The app shows you where to put it.</li>
-          <li class="tv-only">Plug the USB stick with the pattern files into the TV.</li>
-        </ul>
+        <div class="adjust-row"><button type="button" id="test-meter" class="secondary">Test meter</button>
+        <span id="test-result" class="hint" role="status"></span></div>
       </div>
-      <div class="card notice" id="blank-settings" role="alert" hidden>
+      <div class="page" data-page="patterns" hidden>
+        <h2>Put the patterns on a USB stick</h2>
+        <p class="lead">Make the files, copy the folder to the stick, then plug it into the TV. If the stick already has them, continue.</p>
+        <div class="adjust-row"><button type="button" id="make-patterns" class="secondary">Make pattern files</button>
+        <button type="button" id="cancel-patterns" class="secondary" hidden>Cancel</button></div>
+        <div id="job" class="hint" role="status"></div>
+        <p>Format the stick as FAT32 or NTFS. Many TVs can't read exFAT.</p>
+        <details>
+          <summary>Folder, gray steps and other options</summary>
+          <label>Folder <input name="patternDir"></label>
+          <div class="grid3">
+            <label>Gray steps
+              <select name="step"><option value="10">10% (11 files)</option><option value="5">5% (21 files)</option></select>
+            </label>
+            <label>Window size % <input name="window" type="number" value="10" min="1" max="100"></label>
+            <label>Minutes per file <input name="minutes" type="number" value="10" min="1" max="60"></label>
+          </div>
+          <p class="hint" id="tv-steps" hidden></p>
+          <p class="hint">There is one video file per gray step, plus 7 for the colors. Play them in the TV's own media player, not from a media server that might change them.</p>
+        </details>
+      </div>
+      <div class="page" data-page="ready" hidden>
+        <h2>Ready to start</h2>
+        
+        <ul class="ready-list">
+          <li>Let the <span class="device">TV</span> warm up for about 30 minutes.</li>
+          <li>Make the room dark.</li>
+          <li class="tv-only">Plug in the USB stick, and put the meter flat against the center of the screen.</li>
+          <li class="monitor-only">Have the meter ready. The app shows you where to put it.</li>
+        </ul>
+        <h3>Your answers</h3>
+        <dl id="answers"></dl>
+        <div class="notice" id="blank-settings" role="alert" hidden>
         <p><b>These are still empty:</b> <span id="blank-list"></span>.</p>
         <p class="hint">Without them the app can't tell what state your <span class="device">TV</span> was in, and its numbers may not match the menu. <span class="tv-only">Empty white balance values count as 0.</span><span class="monitor-only">An empty Red, Green or Blue counts as the highest value.</span></p>
+        <button type="button" id="fill-blank" class="secondary">Fill them in</button>
       </div>
-      <button type="submit" id="start" class="primary not-hdr">Start calibrating</button>
+      </div>
+      <div class="page" data-page="hdr-ready" hidden><div id="hdr-setup" hidden></div></div>
+
+      <div class="go">
+        <button type="submit" id="next" class="primary">Continue</button>
+        <button type="submit" id="start" class="primary" hidden>Start calibrating</button>
+        <button type="button" id="setup-back" class="link">Back</button>
+      </div>
     </form>
   </section>
 
@@ -208,29 +236,26 @@ Light sensor: Off</textarea></label>
       <button type="button" id="note-ok" class="secondary">Keep it this bright</button>
     </div>
     <div class="card step">
-      <div class="step-head">
-        <h2 id="step-title"></h2>
-        <span id="step-progress" class="pill"></span>
-      </div>
+      <div id="picture" class="pic" hidden></div>
+      <div class="step-body">
+      <h2 id="step-title"></h2>
+      <p id="try-result" class="try-result" role="status" hidden></p>
       <p id="step-file" class="file"></p>
       <p id="step-message"></p>
 
-      <div id="eval" hidden>
-        <div class="bigscore"><span id="eval-de"></span><small>error (delta E 2000)</small></div>
-        <div class="bars" id="bars"></div>
-        <p class="hint" id="eval-detail"></p>
-      </div>
-
-      <p id="try-result" class="try-result" role="status" hidden></p>
-
       <div id="suggestion" hidden>
-        <div class="suggest" id="suggest-text"></div>
-        <p class="hint" id="suggest-why"></p>
+        <p id="step-find" hidden></p>
         <div class="where" data-where hidden></div>
-        <div class="grid3" id="adj-fields"></div>
-        <label class="inline" id="adj-fix-row"><input type="checkbox" id="adj-fix"> <span>I didn't change the <span class="device">TV</span>. The app just has the wrong numbers</span></label>
-        <button id="adj-save" class="primary"></button>
-        <p class="hint" id="close-menu">Close the menu or slide it away from the meter before reading again.</p>
+        <p class="hint" id="suggest-why"></p>
+        <div id="adj-own" hidden>
+          <div class="grid3" id="adj-fields"></div>
+          <label class="inline" id="adj-fix-row"><input type="checkbox" id="adj-fix"> <span>I didn't change the <span class="device">TV</span>. The app just has the wrong numbers</span></label>
+        </div>
+        <div class="go">
+          <p class="hint" id="close-menu">Then close the menu, or slide it away from the meter.</p>
+          <button id="adj-save" class="primary"></button>
+          <button type="button" id="adj-other" class="link">It says something else</button>
+        </div>
       </div>
 
       <div id="prep" hidden>
@@ -243,75 +268,93 @@ Light sensor: Off</textarea></label>
         </form>
       </div>
 
-      <div id="read-row" hidden>
-        <button id="read" class="primary big">Read</button>
+      <div id="read-row" class="go" hidden>
+        <button id="read" class="primary">Read</button>
       </div>
       <div id="stage-row" class="off-stage" hidden>
         <p class="hint">The app reads the monitor by itself while the patterns are up, and stops when it needs you.</p>
-        <div class="adjust-row">
+        <div class="go">
           <button type="button" id="stage-here" class="primary">Show the patterns on this screen</button>
           <button type="button" id="stage-window" class="secondary">Open them in a window for another screen</button>
         </div>
       </div>
-      <div id="prep-nav" class="adjust-row" hidden>
-        <button type="button" id="prep-back" class="secondary">Back</button>
-        <button type="button" id="prep-leave" class="secondary">Skip the guided setup</button>
-      </div>
-      <div id="redo-row" class="adjust-row" hidden>
-        <button type="button" id="redo" class="secondary"></button>
-        <span class="hint"><span class="tv-only">Wrong pattern playing, or the meter moved?</span><span class="monitor-only">Did the meter move?</span></span>
-      </div>
-      <div id="skip-row" class="adjust-row" hidden>
-        <button type="button" id="skip-one" class="secondary"></button>
-        <button type="button" id="skip-all" class="secondary"></button>
-      </div>
       <div id="fine-row" hidden>
         <div class="where" data-where hidden></div>
         <p id="fine-hint" class="hint"></p>
-        <div class="adjust-row">
+        <div class="go">
           <button type="button" id="fine-none" class="primary">Continue without fine-tuning</button>
           <button type="button" id="fine-10" class="secondary">Fine-tune with 10-point</button>
           <button type="button" id="fine-20" class="secondary">Fine-tune with 20-point</button>
         </div>
       </div>
+
+      <div id="prep-nav" hidden><button type="button" id="prep-back" class="link">Back</button></div>
+
+      <details id="eval" hidden>
+        <summary>See the measurement</summary>
+        <div class="bigscore"><span id="eval-de"></span><small>error (delta E 2000)</small></div>
+        <div class="bars" id="bars"></div>
+        <p class="hint" id="eval-detail"></p>
+      </details>
+      <details id="trouble" hidden>
+        <summary>Something wrong?</summary>
+        <div id="redo-row" class="trouble-row" hidden>
+          <p><span class="tv-only">Wrong pattern playing, or the meter moved?</span><span class="monitor-only">Did the meter move?</span></p>
+          <button type="button" id="redo" class="secondary"></button>
+        </div>
+        <div id="skip-row" class="trouble-row" hidden>
+          <p>Is a setting missing, or do you want to move on?</p>
+          <div class="adjust-row">
+            <button type="button" id="skip-one" class="secondary"></button>
+            <button type="button" id="skip-all" class="secondary"></button>
+          </div>
+        </div>
+        <div id="leave-row" class="trouble-row" hidden>
+          <p>Are the settings fine as they are?</p>
+          <button type="button" id="prep-leave" class="secondary">Skip the guided setup</button>
+        </div>
+      </details>
       <details id="stops-box">
         <summary>Finished so far</summary>
         <ul id="stops" class="hint"></ul>
       </details>
-    </div>
-
-    <div class="card off-stage" id="graphs" hidden>
-      <div id="tries">
-        <h3 id="tries-title"></h3>
-        <div id="tries-plots"></div>
-        <details><summary>Show the numbers</summary><div id="tries-numbers" class="scroll"></div></details>
       </div>
-      <details id="steps-graph">
-        <summary id="steps-title"></summary>
-        <div id="steps-plots" class="plots"></div>
-        <p id="steps-note" class="hint"></p>
-        <details><summary>Show the numbers</summary><div id="steps-numbers" class="scroll"></div></details>
-      </details>
     </div>
 
     <div id="save-profile" class="card off-stage" hidden></div>
 
     <div id="report" class="off-stage" hidden></div>
 
-    <div class="card off-stage">
-      <h3>Log</h3>
-      <ul id="log" class="log"></ul>
+    <div class="card off-stage" id="graphs" hidden>
+      <div id="tries">
+        <h3 id="tries-title"></h3>
+        <div id="tries-plots"></div>
+        <details><summary>Show the numbers</summary><div id="tries-numbers" class="scroll" tabindex="0" role="region" aria-label="Numbers of the last readings"></div></details>
+      </div>
+      <details id="steps-graph">
+        <summary id="steps-title"></summary>
+        <div id="steps-plots" class="plots"></div>
+        <p id="steps-note" class="hint"></p>
+        <details><summary>Show the numbers</summary><div id="steps-numbers" class="scroll" tabindex="0" role="region" aria-label="Numbers for every gray step"></div></details>
+      </details>
+    </div>
+
+    <div class="session off-stage">
       <details>
-        <summary>Log a change you made yourself</summary>
+        <summary>Log</summary>
+        <ul id="log" class="log" tabindex="0" aria-label="Log"></ul>
+        <p class="hint" id="session-path"></p>
+      </details>
+      <details>
+        <summary>Changed something else on the <span class="device">TV</span>?</summary>
         <div class="adjust-row">
-          <input id="free-control" placeholder="control, e.g. Backlight">
-          <input id="free-value" type="number" step="1" placeholder="new value">
+          <input id="free-control" aria-label="Setting" placeholder="setting, e.g. Backlight">
+          <input id="free-value" aria-label="New value" type="number" step="1" placeholder="new value">
           <button id="free-save" class="secondary">Log it</button>
         </div>
         <label class="inline"><input type="checkbox" id="free-fix"> <span>I didn't change the <span class="device">TV</span>. The app just has the wrong number</span></label>
       </details>
-      <p class="hint" id="session-path"></p>
-      <button id="end" class="secondary">End this session</button>
+      <button id="end" class="link">End this session</button>
     </div>
   </section>
 </main>
@@ -325,8 +368,10 @@ Light sensor: Off</textarea></label>
   <button type="button" id="quit" class="secondary small" hidden>Quit</button>
 </footer>
 <script src="graphs.js"></script>
+<script src="pictures.js"></script>
 <script src="profiles.js"></script>
 <script src="screen.js"></script>
+<script src="setup.js"></script>
 <script src="prep.js"></script>
 <script src="hdr.js"></script>
 <script src="app.js"></script>

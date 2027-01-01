@@ -52,6 +52,7 @@ function renderProfiles() {
     if (id === 'new') box.replaceChildren(profileForm(null));
     else if (p) box.replaceChildren(...(edit ? [profileForm(p)] : profileView(p, list.open)));
     else box.replaceChildren(...profileList(list, !!id));
+    focusHeading();
   });
   return true;
 }
@@ -162,8 +163,8 @@ function profileView(p, sessionOpen) {
   if (p.notes) card.append(el('p', { class: 'notes', text: p.notes }));
   if (list.children.length) card.append(el('h3', { text: 'Picture settings' }), list);
   for (const t of tables) {
-    card.append(el('h3', { text: t.title }), el('div', { class: 'scroll' }, el('table', {},
-      el('tr', {}, ...['', ...t.cols].map((h) => el('th', { text: h }))),
+    card.append(el('h3', { text: t.title }), el('div', { class: 'scroll', tabindex: 0, role: 'region', 'aria-label': t.title }, el('table', {},
+      el('tr', {}, el('td'), ...t.cols.map((h) => el('th', { text: h }))),
       ...t.rows.map(([label, ...cs]) => el('tr', {}, el('td', { text: label }), ...cs.map((c) => el('td', { text: c in controls ? controls[c] : '–' })))))));
   }
   card.append(el('div', { class: 'adjust-row no-print' }, start,
@@ -175,7 +176,7 @@ function profileView(p, sessionOpen) {
     const rep = p.results.report, changed = changedSince(p);
     const res = el('div', { class: 'card' }, el('h3', { text: `Results, measured ${day(p.results.date)}` }));
     if (changed.length) res.append(el('p', { class: 'warn', text: `These results were measured with different values for ${changed.join(', ')}.` }));
-    if (!rep.after) res.append(el('p', { class: 'hint', text: 'This session had no final sweep, so there are only results from before adjusting.' }));
+    if (!rep.after) res.append(el('p', { class: 'hint', text: 'Nothing was measured again at the end, so there are only results from before adjusting.' }));
     res.append(summary(rep, rep.before, rep.after, 'steps'), chart(rep));
     if (rep.colorBefore || rep.colorAfter) res.append(el('h4', { text: 'Colors' }), summary(rep, rep.colorBefore, rep.colorAfter, 'colors'));
     out.push(res);
@@ -206,7 +207,7 @@ function profileForm(p) {
     el('label', {}, 'Signal', format), field('Color temperature preset', 'preset', su.preset),
     el('label', {}, 'Picture settings, one per line', settings));
   for (const t of tables) {
-    form.append(el('h3', { text: t.title }), el('table', { class: 'inputs' }, el('tr', {}, ...['', ...t.cols].map((h) => el('th', { text: h }))),
+    form.append(el('h3', { text: t.title }), el('table', { class: 'inputs' }, el('tr', {}, el('td'), ...t.cols.map((h) => el('th', { text: h }))),
       ...t.rows.map(([label, ...cs]) => el('tr', {}, el('td', { text: label }), ...cs.map((c) => el('td', {}, number(c)))))));
   }
   if (others.length) form.append(el('h3', { text: 'Other values' }), ...others.map((c) => el('label', {}, c, number(c))));
@@ -238,7 +239,14 @@ function fillSetup(p) {
   startProfile = p;
   history.pushState(null, '', '#');
   render(); // makes the fields the first time
-  const f = $('setup-form'), su = p.setup, controls = su.controls || {}, settings = su.settings || {};
+  fillAnswers(p.setup);
+  $('kept-values').hidden = true;
+  goToPage('ready');
+}
+
+// fillAnswers puts the answers of an earlier calibration into Setup.
+function fillAnswers(su) {
+  const f = $('setup-form'), controls = su.controls || {}, settings = su.settings || {};
   f.device.value = su.monitor ? 'monitor' : 'tv';
   switchDevice(!!su.monitor);
   f.hdrMode.value = 'off'; // saved profiles are for the step-by-step way
@@ -269,11 +277,8 @@ function fillSetup(p) {
     if (inp.closest('details') && inp.value !== '') inp.closest('details').open = true;
   }
   f.settings.value = settingNames(settings).filter((k) => !own.includes(k)).map((k) => `${k}: ${settings[k]}`).join('\n');
-  $('kept-values').hidden = true;
   updateSetupVisibility();
   updateTV();
-  renderSetupProfile();
-  window.scrollTo(0, 0);
 }
 
 function renderSetupProfile() {
@@ -282,5 +287,5 @@ function renderSetupProfile() {
   if (!startProfile) return;
   box.className = 'checklist';
   box.replaceChildren(el('p', {}, 'Filled in from ', el('a', { href: '#profile/' + startProfile.id, text: startProfile.name }),
-    `. Set the ${device()} to these values, or change any that differ, then start.`));
+    `. Set the ${device()} to these values, or change any that differ here, then start.`));
 }

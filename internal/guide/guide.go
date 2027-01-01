@@ -106,7 +106,7 @@ func StopMessage(reason string) string {
 	case StopFar:
 		return fmt.Sprintf("Stopped %.0f from where it started. Needing more than that usually means another setting is the cause, such as Gamma, and it can hide detail in dark scenes.", maxBrightTotal)
 	case StopLimit:
-		return "Stopped after many adjustments on this patch."
+		return "Stopped after many adjustments."
 	}
 	return reason
 }
@@ -130,6 +130,7 @@ type Step struct {
 	Patch      *patterns.Patch `json:"patch,omitempty"`
 	Title      string          `json:"title"`
 	Message    string          `json:"message"`
+	Find       string          `json:"find,omitempty"`       // where the change is made, for a TV without menu directions
 	Suggestion *Suggestion     `json:"suggestion,omitempty"` // the first of Changes
 	Changes    []Suggestion    `json:"changes,omitempty"`    // everything to change before the next reading
 	Eval       *session.Eval   `json:"eval,omitempty"`
@@ -349,7 +350,7 @@ func sweepStep(s *session.Session) (Step, bool) {
 		p := p
 		title := "Measure before adjusting"
 		if s.Phase == PhaseSweep {
-			title = "Final sweep"
+			title = "Measure everything again"
 		}
 		return Step{
 			Kind: "read", Phase: s.Phase, Cycle: s.Cycle, Patch: &p, Title: title,
@@ -366,7 +367,7 @@ func sweepStep(s *session.Session) (Step, bool) {
 }
 
 func sweepMessage(p patterns.Patch, i int) string {
-	msg := fmt.Sprintf("Play “%s” on the TV, wait for it to settle, then press Read.", p.File)
+	msg := "Wait for the picture to settle, then press Read."
 	switch i {
 	case 0:
 		msg += " White comes first, because the other steps are scored against it."
@@ -383,8 +384,8 @@ func whiteStep(s *session.Session) (Step, bool) {
 	}
 	p := s.Patch(100)
 	return Step{
-		Kind: "read", Phase: PhaseWhite, Cycle: s.Cycle, Patch: &p, Title: "Measure peak white",
-		Message: fmt.Sprintf("Play “%s”, then press Read. Errors are scored against your TV's own white, so the app needs it first.", p.File),
+		Kind: "read", Phase: PhaseWhite, Cycle: s.Cycle, Patch: &p, Title: "Measure white",
+		Message: readFile + " Errors are scored against your TV's own white, so the app needs it first.",
 	}, false
 }
 
@@ -441,10 +442,10 @@ func drift(rs []session.Reading) float64 {
 func noiseStep(s *session.Session) (Step, bool) {
 	rs := s.PhaseReadings(PhaseNoise, 1)
 	p := gainPatch(s)
-	step := Step{Kind: "read", Phase: PhaseNoise, Cycle: 1, Patch: &p, Title: "Check meter noise"}
+	step := Step{Kind: "read", Phase: PhaseNoise, Cycle: 1, Patch: &p, Title: "Check how steady the readings are"}
 	if n := len(rs); n < NoiseReads {
-		step.Message = fmt.Sprintf("Play “%s”. Keep the meter still: it will read %d times to learn how steady it is (reading %d of %d).",
-			p.File, NoiseReads, n+1, NoiseReads)
+		step.Message = fmt.Sprintf("Keep the meter still: it will read %d times to learn how steady it is (reading %d of %d).",
+			NoiseReads, n+1, NoiseReads)
 		step.Progress = fmt.Sprintf("%d of %d", n+1, NoiseReads)
 		return step, false
 	}
@@ -498,7 +499,7 @@ func loopStep(s *session.Session) (Step, bool) {
 	// Need a fresh reading: none yet, or the last change hasn't been read.
 	if len(rs) == 0 || (len(adjs) > 0 && adjs[len(adjs)-1].ReadingAfter == 0) {
 		step.Kind = "read"
-		step.Message = fmt.Sprintf("Play “%s”, then press Read.", p.File)
+		step.Message = readFile
 		if len(rs) > 0 {
 			step.Message = "Keep the same pattern playing and press Read to check your change."
 		}
@@ -513,17 +514,20 @@ func loopStep(s *session.Session) (Step, bool) {
 		return Step{}, true
 	}
 	step.Kind, step.Changes, step.Eval, step.Pass = "adjust", changes, &ev, ev.DE < s.Setup.PassDE
-	step.Message = "Open the TV's white balance menu (2-point), make this change, then enter what the TV shows now. " + StatusLine(ev, s.Setup.PassDE)
+	step.Find = "Open the TV's 2-point white balance menu."
+	step.Message = StatusLine(ev, s.Setup.PassDE)
 	return step, false
 }
 
+// readFile is for a step that reads the file the UI names in its heading.
+const readFile = "Press Read when the file is playing."
+
 // StatusLine is a one-line plain summary of a gray reading.
 func StatusLine(e session.Eval, pass float64) string {
-	verdict := "Already within target, but this should bring it closer."
 	if e.DE >= pass {
-		verdict = "Not there yet."
+		return fmt.Sprintf("Error %.1f. Aim for under %.1f.", e.DE, pass)
 	}
-	return fmt.Sprintf("Error %.1f (target under %.1f). %s", e.DE, pass, verdict)
+	return fmt.Sprintf("Error %.1f, already under %.1f. This should bring it closer.", e.DE, pass)
 }
 
 func finishPhase(s *session.Session, de float64) {
@@ -577,7 +581,7 @@ func bestStep(s *session.Session) (Step, bool) {
 		return Step{}, true
 	}
 	best := bestCycle(s)
-	why := fmt.Sprintf("Round %d had the lowest overall error, so the final sweep should measure its values.", best.Cycle)
+	why := fmt.Sprintf("Round %d had the lowest overall error, so its values are the ones to measure at the end.", best.Cycle)
 	var changes []Suggestion
 	for _, k := range session.WhiteBalanceControls {
 		if from, to := s.Controls[k], best.Controls[k]; from != to {
@@ -588,7 +592,7 @@ func bestStep(s *session.Session) (Step, bool) {
 		return Step{
 			Kind: "adjust", Phase: PhaseBest, Cycle: s.Cycle,
 			Title:   "Set the best values",
-			Message: "Gain and Offset kept trading error, so go back to the best round's values in the TV's white balance menu.",
+			Message: "Gain and Offset kept undoing each other, so go back to the best round's values in the TV's white balance menu.",
 			Changes: changes, Controls: session.WhiteBalanceControls,
 		}, false
 	}

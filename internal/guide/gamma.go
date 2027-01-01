@@ -49,15 +49,14 @@ func gammaStep(s *session.Session) (Step, bool) {
 	}
 	read := func(level float64, message string) (Step, bool) {
 		p := s.Patch(level)
-		step.Kind, step.Patch = "read", &p
-		step.Message = fmt.Sprintf(message, p.File)
+		step.Kind, step.Patch, step.Message = "read", &p, message
 		return step, false
 	}
 
 	// White has to be read again if Contrast was changed after its last reading.
 	contrast := s.PhaseAdjustments(PhaseContrast, s.Cycle)
 	if n := len(contrast); n > 0 && contrast[n-1].ReadingAfter == 0 && newestGray(s, 100, 0, PhaseGamma) == nil {
-		return read(100, "Contrast was changed, so white is needed again. Play “%s”, then press Read.")
+		return read(100, "Contrast was changed, so white is needed again. "+readFile)
 	}
 
 	if s.Stops[prepKey(prepGamma)] != "" {
@@ -77,10 +76,10 @@ func gammaStep(s *session.Session) (Step, bool) {
 	}
 	mid := newestGray(s, gammaLevel, since, phases...)
 	if pending {
-		return read(gammaLevel, "Play “%s” and press Read to check your change.")
+		return read(gammaLevel, readFile)
 	}
 	if mid == nil {
-		return read(gammaLevel, "The TV's Gamma setting decides how light the middle grays are. Play “%s”, then press Read.")
+		return read(gammaLevel, "The TV's Gamma setting decides how light the middle grays are. "+readFile)
 	}
 	p := s.Patch(gammaLevel)
 	target := TargetY(s, p)
@@ -119,7 +118,7 @@ func gammaStep(s *session.Session) (Step, bool) {
 	if len(adjs) == 0 {
 		dark := newestGray(s, gammaDarkLevel, 0, phases...)
 		if dark == nil {
-			return read(gammaDarkLevel, "The middle gray is off. One darker gray shows whether Gamma is the cause. Play “%s”, then press Read.")
+			return read(gammaDarkLevel, "The middle gray is off. One darker gray shows whether Gamma is the cause. "+readFile)
 		}
 		if ratio := (logNits(dark.XYZ.Y) - math.Log(TargetY(s, s.Patch(gammaDarkLevel)))) / now.off; ratio <= 0 || ratio >= gammaDarkRatio {
 			s.Stops[stopKey(s)] = StopNotGamma

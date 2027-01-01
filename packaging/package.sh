@@ -50,6 +50,7 @@ put_licenses() { # folder
   mkdir -p "$1"
   cp "$tools"/licenses/* "$1/"
   cp "$here/../LICENSE" "$1/Easy-Calibrate-AGPLv3.txt"
+  cp "$here/../web/static/fonts/Atkinson-Hyperlegible-OFL.txt" "$1/"
   cp "$(go env GOROOT)/LICENSE" "$1/Go.txt"
   if [ "$target" = windows-amd64 ]; then
     driver="

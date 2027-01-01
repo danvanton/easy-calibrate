@@ -19,13 +19,19 @@ async function hdrStep(step, body = {}) {
   await refresh();
 }
 
+// The parts of it, for the bar at the top.
+const HDR_STAGES = ['Setup', 'Measure', 'Correct', 'Check'];
+function hdrStages() {
+  const { phase, total, progress } = state.hdr.run;
+  const at = { place: 1, measure: 1, review: 2, load: 2, check: 3, done: 3, reverted: 3 }[phase];
+  return [HDR_STAGES, at, ['measure', 'check'].includes(phase) && total ? `${Math.min(progress + 1, total)} of ${total}` : ''];
+}
+
 // ---------- Setup ----------
 
 let hdrAsked = 0;
 function renderHDRSetup() {
   const on = hdrChosen();
-  document.body.classList.toggle('hdr-setup', on);
-  document.body.classList.toggle('hdr-on', hdrOn());
   const box = $('hdr-setup');
   box.hidden = !on;
   const key = on ? `${hdrDemo()} ${hdrOn()}` : '';
@@ -36,10 +42,10 @@ function renderHDRSetup() {
 
 async function loadHDRDisplays() {
   const box = $('hdr-setup'), ask = ++hdrAsked, demo = hdrDemo(), sdr = !hdrOn();
-  const show = (...kids) => box.replaceChildren(el('fieldset', {}, el('legend', { text: '3. Get ready' }), ...kids));
+  const show = (...kids) => box.replaceChildren(el('h2', { text: 'Get ready' }), ...kids);
   if (!state.local) { show(el('p', { text: 'Open Easy Calibrate on the computer the monitor is connected to.' })); return; }
   if (!state.hdr.supported && !demo) {
-    show(el('p', { text: 'This needs Windows 11, because the correction is a Windows color profile. On this computer you can try it with the demo, under Meter above.' }));
+    show(el('p', { text: 'This needs Windows 11, because the correction is a Windows color profile. On this computer you can try it with the demo, on the Meter screen before this one.' }));
     return;
   }
   let displays;
@@ -85,7 +91,7 @@ async function loadHDRDisplays() {
     el('p', { text: 'Set these first, then leave them alone. The correction is only right for the settings it was made with.' }),
     todo,
     ...(sdr ? [el('label', {}, 'Brightness curve', gamma), el('p', { class: 'hint', text: 'Gamma 2.2 is what most monitors, games and websites expect. 2.4 is darker, for films in a dark room.' })] : []),
-    button('Show me where to put the meter', 'primary', () => hdrStep('begin', { demo, sdr, display: pick.value, meter: meterRequest(), options: { gamma: gamma.value } })));
+    button('Show me where to put the meter', 'primary wide', () => hdrStep('begin', { demo, sdr, display: pick.value, meter: meterRequest(), options: { gamma: gamma.value } })));
 }
 const again = () => button('Look again', 'secondary', loadHDRDisplays);
 
@@ -115,11 +121,25 @@ function renderHDR(allowed) {
   $('hdr').dataset.for = key;
   const kids = { place: hdrPlace, measure: hdrReading, load: hdrLoading, check: hdrReading, review: hdrReview, done: hdrDone, reverted: hdrReverted }[run.phase](run);
   const error = run.error ? [el('p', { class: 'error', role: 'alert', text: run.error })] : [];
+  // What had the focus is drawn again, such as the Stop button after each reading.
+  const was = $('hdr').contains(document.activeElement) && document.activeElement.matches('button, h2') && document.activeElement.textContent;
   $('hdr').replaceChildren(...error, ...kids);
+  const again = was && [...$('hdr').querySelectorAll('button, h2')].find((b) => b.textContent === was);
+  if (again && again.tagName === 'H2') again.tabIndex = -1;
+  if (again) again.focus({ preventScroll: true });
   return true;
 }
 
-const hdrCard = (title, ...kids) => el('div', { class: 'card step' }, el('h2', { text: title }), ...kids);
+const hdrCard = (title, ...kids) => el('div', { class: 'card' }, el('h2', { text: title }), ...kids);
+// pictured is a card with a drawing at the top.
+const pictured = (pic, title, ...kids) => el('div', { class: 'card step' }, el('div', { class: 'pic' }, pic), el('div', { class: 'step-body' }, el('h2', { text: title }), ...kids));
+function hdrRamps(run) {
+  const grays = (res) => res.filter((r) => r.balance && !r.unsure).map((r) => ({ level: r.level, rgb: r.balance }));
+  const sets = [];
+  if (run.beforeResult) sets.push({ label: `Before: average error ${fmt(run.beforeScore.grayAvg)}`, grays: grays(run.beforeResult) });
+  if (run.afterResult) sets.push({ label: `Now: average error ${fmt(run.afterScore.grayAvg)}`, grays: grays(run.afterResult) });
+  return rampPicture(sets);
+}
 const row = (...kids) => el('div', { class: 'adjust-row' }, ...kids);
 const closeHDR = (text) => button(text, 'secondary', () => hdrStep('close'));
 const notesOf = (run) => (run.notes || []).map((t) => el('p', { class: 'warn', text: t }));
@@ -135,6 +155,7 @@ function hdrPlace() {
 function hdrReading(run) {
   return [hdrCard(run.phase === 'check' ? 'Checking the correction' : 'Measuring your monitor',
     el('p', { text: run.total ? `Reading ${Math.min(run.progress + 1, run.total)} of ${run.total}: ${run.patch || ''}` : 'Getting ready…' }),
+    el('progress', { max: run.total || 1, value: run.progress || 0, 'aria-label': 'Readings done' }),
     row(button('Stop', 'secondary', () => hdrStep('stop'))))];
 }
 
@@ -142,8 +163,8 @@ const hdrLoading = () => [hdrCard('Switching to the new color profile', el('p', 
 
 function hdrTiles(run) {
   const a = run.beforeScore, b = run.afterScore;
-  const tile = (name, unit, get, d) => el('div', {}, el('span', { text: name }), el('b', { text: b ? `${fmt(get(a), d)} → ${fmt(get(b), d)}` : fmt(get(a), d) }), el('span', { class: 'hint', text: unit }));
-  return el('div', { class: 'summary' },
+  const tile = (name, unit, get, d) => el('div', {}, el('dt', {}, name, el('small', { text: unit })), el('dd', { text: b ? `${fmt(get(a), d)} → ${fmt(get(b), d)}` : fmt(get(a), d) }));
+  return el('dl', { class: 'results' },
     tile('Gray error', 'average delta E 2000', (s) => s.grayAvg, 1),
     tile('Color error', 'average delta E 2000', (s) => s.colorAvg, 1),
     tile('Brightness of grays', '% off on average', (s) => s.lightAvg, 0),
@@ -158,7 +179,7 @@ function hdrDetails(run) {
     const balances = grays.map((r) => ({ R: r.balance[0], G: r.balance[1], B: r.balance[2] }));
     const every = sets.flatMap(([, s]) => s.filter((r) => r.balance && !r.unsure).flatMap((r) => r.balance));
     const plot = el('div', { class: 'plot' });
-    plots.append(el('div', {}, el('h4', { text: name }), plot));
+    plots.append(el('div', {}, el('h3', { text: name }), plot));
     drawLines(plot, {
       label: `Red, green and blue in each gray, ${name.toLowerCase()}`, ref: 100, y: balanceAxis(every, 5),
       xs: grays.map((r, i) => (i % 2 ? null : [`${r.level}%`])), series: balanceSeries(balances),
@@ -170,8 +191,8 @@ function hdrDetails(run) {
     ...last.map((_, i) => el('tr', {}, el('td', { text: last[i].name }), el('td', { text: nits(last[i].want) }),
       ...sets.flatMap(([, s]) => [el('td', { text: nits(s[i].got) }), el('td', { text: s[i].unsure ? '–' : fmt(s[i].de) })]))));
   return el('div', { class: 'card' }, el('h3', { text: 'Red, green and blue in the grays' }),
-    el('p', { class: 'hint', text: 'All three at 100 % is a gray without a tint.' }), plots,
-    el('details', {}, el('summary', { text: 'Show the numbers' }), el('div', { class: 'scroll' }, table),
+    el('p', { class: 'hint', text: 'All three at 100% is a gray without a tint.' }), plots,
+    el('details', {}, el('summary', { text: 'Show the numbers' }), el('div', { class: 'scroll', tabindex: 0, role: 'region', 'aria-label': 'Numbers' }, table),
       el('p', { class: 'hint', text: 'Brightness in nits, error in delta E 2000. Grays under 2 nits have no error number, because meters like the Spyder5 can’t see color that dark.' })));
 }
 
@@ -191,18 +212,18 @@ function hdrOptions(run) {
 const applyHDR = () => hdrStep('apply', { options: { colors: $('hdr-colors').checked, curve: $('hdr-curve').checked, trim: [0, 0, 0] } });
 
 function hdrReview(run) {
-  return [hdrCard('Measured. Nothing has changed yet', hdrTiles(run), ...notesOf(run),
+  return [pictured(hdrRamps(run), 'Measured. Nothing has changed yet', hdrTiles(run), ...notesOf(run),
     el('p', { text: 'Keep the meter where it is. The app now makes a color profile with the correction, has Windows use it, and measures again. If that comes out worse, it puts your earlier profile back by itself.' }),
     ...hdrOptions(run),
     row(button('Correct it and check', 'primary', applyHDR), closeHDR('Leave without changing anything'))), hdrDetails(run)];
 }
 
 function hdrDone(run) {
-  const trims = el('div', { class: 'grid3' }, ...['Red', 'Green', 'Blue'].map((c, i) => el('label', {}, c + ' %',
+  const trims = el('div', { class: 'grid3' }, ...['Red', 'Green', 'Blue'].map((c, i) => el('label', {}, c + ', %',
     el('input', { type: 'number', min: '-15', max: '15', step: '1', value: String(run.options.trim[i]), 'data-trim': '' }))));
   const old = run.display.profile;
-  return [hdrCard('The correction is on', hdrTiles(run), ...notesOf(run),
-    el('p', { text: 'You can take the meter off. Windows uses the correction for everything ' + (run.sdr ? 'while HDR is off' : 'in HDR') + ', and after a restart too.' }),
+  return [pictured(hdrRamps(run), run.afterScore.grayAvg < 3 ? 'Your grays are on target' : 'The correction is on', hdrTiles(run), ...notesOf(run),
+    el('p', { text: 'The correction is on, and you can take the meter off. Windows uses it for everything ' + (run.sdr ? 'while HDR is off' : 'in HDR') + ', and after a restart too.' }),
     el('p', { class: 'hint', text: "Keep the monitor's settings as they are now." + (run.sdr ? '' : ` Games that ask for a peak brightness: enter ${fmt(run.newPeak, 0)} nits.`) }),
     row(button('Keep it', 'primary', () => hdrStep('close')), button('Take it off', 'secondary', () => hdrStep('undo', { display: run.display.key }))),
     el('p', { class: 'hint', text: 'You can also take it off later, from Setup' + (old && !old.startsWith('Easy Calibrate') ? `, or in Settings › System › Display › Color profile by choosing “${old}”.` : '.') }),
@@ -214,7 +235,7 @@ function hdrDone(run) {
 }
 
 function hdrReverted(run) {
-  return [hdrCard('That made it worse, so it was taken off', hdrTiles(run), ...notesOf(run),
+  return [pictured(hdrRamps(run), 'That made it worse, so it was taken off', hdrTiles(run), ...notesOf(run),
     el('p', { text: 'Your earlier profile is back. The likely reasons: the meter moved, a monitor setting changed, or this graphics card applies corrections in another way.' }),
     ...hdrOptions(run),
     row(button('Try again', 'primary', applyHDR), closeHDR('Leave'))), hdrDetails(run)];

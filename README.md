@@ -26,7 +26,7 @@ The downloads aren't signed yet, so Windows and macOS warn before opening them t
 
 If you try it on a real TV, please [say how it went](https://github.com/danvanton/easy-calibrate/issues), whether it worked or not.
 
-No meter yet? Pick **Demo** in Setup to walk through a simulated TV.
+No meter yet? Pick **None, show me a demo** in Setup to walk through a simulated TV.
 
 ### Build it yourself
 
@@ -53,7 +53,7 @@ Other commands:
 4. Follow the steps: play the file it names, press Read, change the setting it suggests, read again. Contrast, Gamma (SDR only) and Brightness come first, then the white balance, then the colors.
 5. It stops when the error is under the target (delta E 2000 under 3 by default), or when more tweaking isn't worth it, then shows a before and after report.
 
-Pressed Read while the TV was still on the wrong pattern? Press **Redo the last reading** and read again. It works at every step and undoes anything the app concluded from that reading. In the before and final measurements, you can also redo any single step from the log. The app asks when a reading looks like the previous pattern was still playing.
+Pressed Read while the TV was still on the wrong pattern? Open **Something wrong?**, press **Redo the last reading** and read again. It works at every step and undoes anything the app concluded from that reading. In the before and final measurements, you can also redo any single step from the log. The app asks when a reading looks like the previous pattern was still playing.
 
 While you measure, graphs show the red, green and blue balance and the brightness of every gray step against the target. While you adjust, they show the last few readings, and whether the last change helped.
 
