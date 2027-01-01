@@ -4,6 +4,7 @@
 //
 // The flow for 2-point white balance:
 //
+//	prep:*  (optional) the guided setup, one TV setting at a time, see prep.go
 //	before  (optional) read every gray step, for the before/after report
 //	white   (if there was no before sweep) read 100 % once, for the
 //	        reference white that delta E is scored against
@@ -76,6 +77,7 @@ const (
 	StopDark      = "dark"
 	StopNotGamma  = "notgamma"
 	StopFar       = "far"
+	StopPrep      = "prep"
 )
 
 // StopMessage is the plain-words explanation of a stop reason.
@@ -97,6 +99,8 @@ func StopMessage(reason string) string {
 		return "Skipped."
 	case StopDark:
 		return "Left as it is: this gray is too dark for the meter to judge its color."
+	case StopPrep:
+		return "Chosen in the guided setup."
 	case StopNotGamma:
 		return "Left as it is: the grays aren't off in the way Gamma would change them."
 	case StopFar:
@@ -120,7 +124,7 @@ type Suggestion struct {
 
 // Step is what the UI shows next.
 type Step struct {
-	Kind       string          `json:"kind"` // read, adjust, pick (a setting by name), enter, choose, done
+	Kind       string          `json:"kind"` // read, adjust, pick (a setting by name), enter, choose, prep, done
 	Phase      string          `json:"phase"`
 	Cycle      int             `json:"cycle"`
 	Patch      *patterns.Patch `json:"patch,omitempty"`
@@ -133,6 +137,7 @@ type Step struct {
 	Progress   string          `json:"progress,omitempty"` // "3 of 11"
 	Controls   []string        `json:"controls,omitempty"` // the controls that can be changed in this step
 	Where      *Where          `json:"where,omitempty"`    // menu directions, for TVs with a profile
+	Prep       *Prep           `json:"prep,omitempty"`     // guided setup only
 }
 
 // Gamut picks the RGB primaries for balance: Rec.2020 for HDR10, Rec.709 for SDR.
@@ -175,12 +180,17 @@ func TargetY(s *session.Session, p patterns.Patch) float64 {
 	if white <= 0 {
 		return 0
 	}
+	// A black as light as white is a mistake, such as a covered meter, and has no curve.
 	black := math.Max(measuredY(s, 0), 0)
+	if black >= white {
+		black = 0
+	}
 	switch s.Setup.SDRGamma {
-	case "2.2":
-		return colorsci.PowerGamma(p.Signal, 2.2, white, black)
-	case "2.4":
-		return colorsci.PowerGamma(p.Signal, 2.4, white, black)
+	case "", "bt1886":
+		return colorsci.BT1886(p.Signal, white, black)
+	}
+	if g, err := strconv.ParseFloat(s.Setup.SDRGamma, 64); err == nil && g >= minGamma && g <= maxGamma {
+		return colorsci.PowerGamma(p.Signal, g, white, black)
 	}
 	return colorsci.BT1886(p.Signal, white, black)
 }
@@ -204,7 +214,7 @@ func isReference(phase string) bool {
 	case PhaseBefore, PhaseWhite, PhaseContrast, PhaseGamma, PhasePeak, PhaseSweep:
 		return true
 	}
-	return strings.HasPrefix(phase, finePrefix)
+	return strings.HasPrefix(phase, finePrefix) || IsPrep(phase)
 }
 
 // Goal is the delta E the loop aims for. Quick goes a little under the pass
@@ -219,6 +229,14 @@ func Goal(s *session.Session) float64 {
 
 // Begin moves a new session to its first phase.
 func Begin(s *session.Session) {
+	if s.Setup.Guided {
+		beginPrep(s)
+		return
+	}
+	beginMeasuring(s)
+}
+
+func beginMeasuring(s *session.Session) {
 	if s.Setup.BeforeSweep {
 		s.Phase = PhaseBefore
 	} else {
@@ -251,6 +269,9 @@ func next(s *session.Session) (Step, bool) {
 	}
 	if level, ok := phaseLevel(s.Phase); ok {
 		return fineStep(s, level)
+	}
+	if IsPrep(s.Phase) {
+		return prepStep(s)
 	}
 	switch s.Phase {
 	case "":

@@ -99,6 +99,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/redo", s.handleRedo)
 	mux.HandleFunc("POST /api/adjust", s.handleAdjust)
 	mux.HandleFunc("POST /api/skip", s.handleSkip)
+	mux.HandleFunc("POST /api/prep", s.handlePrep)
 	mux.HandleFunc("POST /api/fine", s.handleFine)
 	mux.HandleFunc("POST /api/meter/test", s.handleMeterTest)
 	mux.HandleFunc("POST /api/meter/driver", s.handleMeterDriver)
@@ -277,7 +278,13 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 		resp.Session, resp.Step, resp.Redo, resp.Note = view, &st, guide.Redoable(view), guide.BrightNote(view)
 		view.Undo = nil // only needed here
 		resp.Graph = BuildGraph(view)
+		if st.Prep != nil && view.Setup.MeterKind == "sim" && (st.Prep.Setting != session.Gamma || view.Setup.Format != patterns.HDR10) {
+			st.Prep.Options = meter.Demo.Choices[st.Prep.Setting]
+		}
 		for k, v := range view.Stops {
+			if phase, _, _ := strings.Cut(k, "/"); guide.IsPrep(phase) {
+				continue // each screen of the setup says what it found
+			}
 			resp.StopText[k] = guide.StopMessage(v)
 		}
 	}
@@ -396,6 +403,7 @@ func (s *Server) handleNewSession(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	s.sess = session.New(req.Setup, s.cfg.SessionDir)
+	s.syncSimLocked()
 	guide.Begin(s.sess)
 	s.advanceLocked()
 	resp := map[string]string{"id": s.sess.ID, "path": s.sess.Path()}
@@ -442,6 +450,7 @@ func (s *Server) ensureMeterLocked() error {
 			}
 			s.simTV.Adjust(a.Control, after-a.Before)
 		}
+		s.syncSimLocked()
 		s.m = &meter.SimMeter{TV: s.simTV, Delay: s.cfg.SimDelay}
 		return nil
 	}
@@ -523,6 +532,7 @@ func (s *Server) handleRead(w http.ResponseWriter, r *http.Request) {
 		Phase: phase, Cycle: cycle, Level: patch.Level, Color: patch.Color, XYZ: rd.XYZ, Raw: rd.Raw, Time: rd.Time,
 		Eval:    guide.Evaluate(s.sess, patch, rd.XYZ),
 		Warning: guide.PatternWarning(s.sess, patch, rd.XYZ),
+		Choice:  guide.PrepChoice(s.sess, phase),
 	})
 	guide.Rescore(s.sess, saved)
 	s.advanceLocked()
@@ -657,6 +667,42 @@ func (s *Server) handleSkip(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, err)
 		return
 	}
+	s.advanceLocked()
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// syncSimLocked sets the demo TV to the choices entered in the guided setup.
+func (s *Server) syncSimLocked() {
+	if s.simTV == nil || s.sess == nil || !s.sess.Setup.Guided {
+		return
+	}
+	if s.simTV.Gammas == nil {
+		s.simTV.Gammas = meter.Demo.Gammas
+	}
+	s.simTV.Presets = meter.Demo.Presets
+	for _, name := range []string{session.Preset, session.Gamma} {
+		s.simTV.Choose(name, s.sess.Choice(name))
+	}
+}
+
+// handlePrep answers a screen of the guided setup.
+func (s *Server) handlePrep(w http.ResponseWriter, r *http.Request) {
+	var req guide.PrepAnswer
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sess == nil {
+		fail(w, http.StatusConflict, errors.New("no session"))
+		return
+	}
+	if err := guide.AnswerPrep(s.sess, req); err != nil {
+		fail(w, http.StatusConflict, err)
+		return
+	}
+	s.syncSimLocked()
 	s.advanceLocked()
 	writeJSON(w, map[string]bool{"ok": true})
 }

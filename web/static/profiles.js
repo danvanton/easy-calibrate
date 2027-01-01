@@ -241,6 +241,11 @@ function fillSetup(p) {
   for (const n of ['tv', 'input', 'pictureMode', 'format', 'preset', 'level', 'passDE', 'sdrGamma', 'step', 'gainLevel', 'offsetLevel', 'displayType']) {
     if (su[n] !== undefined && f[n]) f[n].value = su[n];
   }
+  if (su.sdrGamma && !f.sdrGamma.value) { // a look kept in the guided setup
+    f.sdrGamma.append(el('option', { value: su.sdrGamma, text: 'Gamma ' + su.sdrGamma }));
+    f.sdrGamma.value = su.sdrGamma;
+  }
+  f.guided.value = 'no';
   f.color.checked = su.color;
   f.brightness.checked = su.brightness;
   f.beforeSweep.checked = su.beforeSweep;

@@ -46,6 +46,9 @@ func BrightNote(s *session.Session) string {
 	if s.Setup.Format == patterns.HDR10 || len(s.Readings) == 0 {
 		return ""
 	}
+	if s.Stops[prepKey(prepBacklight)] == prepDone {
+		return "" // they have said they like it
+	}
 	r := s.Readings[len(s.Readings)-1]
 	if r.Level != 100 || r.Color != "" || r.XYZ.Y <= brightSDR || (r.Phase != PhaseBefore && r.Phase != PhaseWhite) {
 		return ""

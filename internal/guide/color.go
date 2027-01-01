@@ -152,6 +152,9 @@ func colorLab(s *session.Session, p patterns.Patch, c colorsci.XYZ) (got, want c
 func evaluateColor(s *session.Session, p patterns.Patch, c colorsci.XYZ) session.Eval {
 	got, want, target := colorLab(s, p, c)
 	x, y := c.Chromaticity()
+	if !(target.Y > 0) { // white read as black, so there is nothing to score against
+		return session.Eval{Y: c.Y, X: x, Yc: y}
+	}
 	tx, ty := target.Chromaticity()
 	return session.Eval{
 		DE: colorsci.DeltaE2000(want.Lab(), got.Lab()), Y: c.Y, X: x, Yc: y,

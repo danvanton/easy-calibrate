@@ -60,6 +60,12 @@ func gammaStep(s *session.Session) (Step, bool) {
 		return read(100, "Contrast was changed, so white is needed again. Play “%s”, then press Read.")
 	}
 
+	if s.Stops[prepKey(prepGamma)] != "" {
+		s.Stops[stopKey(s)] = StopPrep // no need to ask twice
+		nextLevels(s)
+		return Step{}, true
+	}
+
 	// The first measurements count if nothing was changed since.
 	phases := []string{PhaseGamma}
 	if len(contrast) == 0 && len(adjs) == 0 {

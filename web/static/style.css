@@ -143,3 +143,14 @@ a { color: var(--accent); }
 #adj-fields .change { color: var(--text); font-weight: 600; }
 #adj-fields .change input { border-color: var(--accent); }
 #adj-fields .hint { font-weight: 400; }
+
+/* Guided setup */
+#prep-fields { margin: 12px 0; }
+#prep-actions { display: grid; gap: 8px; justify-items: start; }
+#prep-actions .hint { margin: 0 0 6px; }
+#prep-tries .best td { color: var(--text); font-weight: 600; }
+#prep-tries td { color: var(--muted); }
+#prep-facts:empty, #prep-tries:empty { display: none; }
+#prep-nav { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 12px; }
+#guided-choice { margin: 12px 0; }
+#guided-choice .hint { margin: 0 0 0 26px; }

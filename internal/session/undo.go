@@ -20,6 +20,7 @@ type UndoPoint struct {
 	FinePoints  int                 `json:"finePoints,omitempty"`
 	FineRound   int                 `json:"fineRound,omitempty"`
 	SweepFrom   int                 `json:"sweepFrom,omitempty"`
+	PrepFrom    int                 `json:"prepFrom,omitempty"`
 	Noise       float64             `json:"noise"`
 	Sensitivity map[string]float64  `json:"sensitivity,omitempty"`
 	Response    map[string]Response `json:"response,omitempty"`
@@ -36,7 +37,7 @@ type UndoPoint struct {
 func (s *Session) MarkUndo(reading int) UndoPoint {
 	return UndoPoint{
 		Reading: reading, Phase: s.Phase, Cycle: s.Cycle,
-		FinePoints: s.FinePoints, FineRound: s.FineRound, SweepFrom: s.SweepFrom, Noise: s.Noise,
+		FinePoints: s.FinePoints, FineRound: s.FineRound, SweepFrom: s.SweepFrom, PrepFrom: s.PrepFrom, Noise: s.Noise,
 		Sensitivity: maps.Clone(s.Sensitivity), Response: maps.Clone(s.Response),
 		Learned: maps.Clone(s.Learned), Stops: maps.Clone(s.Stops),
 		Limits: maps.Clone(s.Limits), GainLevel: s.GainLevel,
@@ -69,6 +70,7 @@ func (s *Session) Discard(id int, u UndoPoint) error {
 	s.Undo = slices.DeleteFunc(s.Undo, func(p UndoPoint) bool { return p.Reading == id })
 
 	s.Phase, s.Cycle = u.Phase, u.Cycle
+	s.PrepFrom = u.PrepFrom
 	s.FinePoints, s.FineRound, s.SweepFrom, s.Noise = u.FinePoints, u.FineRound, u.SweepFrom, u.Noise
 	s.Sensitivity, s.Response = maps.Clone(u.Sensitivity), maps.Clone(u.Response)
 	s.Learned, s.Stops = maps.Clone(u.Learned), maps.Clone(u.Stops)
