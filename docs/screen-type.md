@@ -28,6 +28,18 @@ Only `.ccss` files can be picked. They describe the light of a screen, and suit 
 
 Owners share files in [DisplayCAL's database](https://colorimetercorrections.displaycal.net/). On January 1, 2027 it had several for the FV43U and none for the U8H. No license is given there, so the app links to it and ships none. ArgyllCMS's own source has two, for a CRT and a 2016 MacBook Pro, which are no use here.
 
+Go by the model, not by the backlight a file names. The three tried for the FV43U say "PFS Phosphor" or "GB-R Phosphor", but the two looked at have one smooth red peak at 630 nm, about 25 nm wide. That fits quantum dots, as Gigabyte says. PFS phosphor has separate peaks near 613, 631 and 648 nm.
+
+On January 1, 2027, those three were tried with a real Spyder5 on an FV43U with HDR off:
+
+| | No file | With a file |
+|---|---|---|
+| White, x and y | 0.3112, 0.3296 | 0.3170 to 0.3179, 0.3323 to 0.3327 |
+| White, nits | 287 | 291.5 |
+| Change (delta E 2000) | | white 3 to 4; red, green and blue under 1 |
+
+So the files agree with each other, and the Spyder5's usual setting reads this screen cooler than they do. Which is right isn't known: a file can't correct a fault in the meter itself.
+
 ## What is recorded
 
 A session and a saved profile keep the answer, the meter's setting with its name, and the correction file. The letters in `spotread`'s list change when settings are added, so an earlier choice is found again by name. Readings taken with different settings can't be compared: when Setup was filled in from an earlier calibration and the answer is changed, it says so. A monitor corrected by color profile has it in the meter line of its record.
