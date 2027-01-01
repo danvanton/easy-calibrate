@@ -48,6 +48,7 @@ async function refresh() {
     render();
   } catch (e) {
     showError(e);
+    if (state && state.hdr && state.hdr.run && state.hdr.run.busy) schedulePoll(3000); // it goes on without the page
   }
 }
 
@@ -57,10 +58,11 @@ function render() {
   const s = state.session;
   setDevice(s ? s.setup.monitor : $('setup-form').device.value === 'monitor');
   const page = renderProfiles();
-  $('setup').hidden = !!s || page;
+  const hdr = renderHDR(!s && !page);
+  $('setup').hidden = !!s || page || hdr;
   $('guided').hidden = !s || page;
   if (!s) {
-    $('badge').textContent = '';
+    $('badge').textContent = hdr ? `${state.hdr.run.display.name} · ${state.hdr.run.sdr ? 'SDR' : 'HDR'}` : '';
     renderSetup();
     renderSetupProfile();
   } else {
@@ -148,6 +150,7 @@ function renderSetup() {
 function updateSetupVisibility() {
   const f = $('setup-form');
   switchDevice(f.device.value === 'monitor');
+  renderHDRSetup();
   $('spotread-opts').hidden = f.meterKind.value !== 'spotread';
   const guided = guidedSetup();
   $('own-settings').hidden = guided; // asked one by one later
@@ -270,9 +273,9 @@ function setupRequest() {
   const controls = {};
   const monitor = device() === 'monitor';
   for (const inp of controlInputs(f.color.checked ? '#setup-form' : '#controls-grid')) {
-    // Without a value the app asks for Brightness and Contrast when it needs
-    // them, and takes a monitor's Red, Green and Blue to be at their highest.
-    if (inp.value === '' && [...PICTURE, ...MONITOR_RGB].includes(inp.dataset.control)) continue;
+    // Without a value the app asks for Brightness, Contrast and a monitor's Hue
+    // and Saturation when it needs them, and takes a monitor's Red, Green and Blue to be at their highest.
+    if (inp.value === '' && (monitor || PICTURE.includes(inp.dataset.control))) continue;
     controls[inp.dataset.control] = Number(inp.value) || 0;
   }
   return {
@@ -310,7 +313,7 @@ function blankSettings() {
     const m = /^([^:]+):\s*$/.exec(line.trim());
     if (m) blank.push(m[1].trim());
   }
-  for (const inp of controlInputs(device() === 'monitor' && f.color.checked ? '#setup-form' : '#controls-grid')) {
+  for (const inp of controlInputs('#controls-grid')) {
     if (inp.value === '') blank.push(inp.dataset.control);
   }
   return blank;
@@ -318,6 +321,7 @@ function blankSettings() {
 
 $('setup-form').addEventListener('submit', async (ev) => {
   ev.preventDefault();
+  if (hdrChosen()) return; // Enter in a field; it has its own button
   showError(null);
   const blank = blankSettings();
   const asked = $('blank-settings');
@@ -518,7 +522,7 @@ function renderChanges(st) {
 
 function renderFix() {
   const enter = state.step.kind === 'enter';
-  $('adj-save').textContent = enter ? 'This is what the TV shows' : $('adj-fix').checked ? "Fix the app's numbers" : `The ${device()} now shows these values`;
+  $('adj-save').textContent = enter ? `This is what the ${device()} shows` : $('adj-fix').checked ? "Fix the app's numbers" : `The ${device()} now shows these values`;
 }
 $('adj-fix').addEventListener('change', () => {
   // Nothing was changed on the TV, so start from the numbers the app has.

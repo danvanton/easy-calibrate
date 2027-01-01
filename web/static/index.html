@@ -22,9 +22,11 @@
 
   <!-- Setup: shown when there is no session -->
   <section id="setup" hidden>
-    <p class="lead monitor-only">Calibrate your monitor's grays and colors one step at a time. The app shows the patterns on the monitor, reads them by itself, and stops when there is a setting to change.</p>
+    <p class="lead monitor-only not-hdr">Calibrate your monitor's grays and colors one step at a time. The app shows the patterns on the monitor, reads them by itself, and stops when there is a setting to change.</p>
+    <p class="lead hdr-only">Calibrate your monitor without changing its own controls. The app measures it, makes a Windows color profile that corrects the grays and colors, and measures again to check.</p>
     <p class="lead tv-only">Calibrate your TV's grayscale and colors one step at a time. Answer a few questions, make the pattern files for a USB stick, then follow the steps.</p>
 
+    <div id="hdr-installed" hidden></div>
     <div id="setup-profile" hidden></div>
     <form id="setup-form" autocomplete="off">
       <fieldset>
@@ -34,6 +36,20 @@
           <label class="inline"><input type="radio" name="device" value="tv" checked> A TV</label>
           <label class="inline"><input type="radio" name="device" value="monitor"> A computer monitor</label>
         </div>
+        <div class="row monitor-only">
+          <span class="label">Is HDR on in Windows?</span>
+          <label class="inline"><input type="radio" name="hdrMode" value="off" checked> Off</label>
+          <label class="inline"><input type="radio" name="hdrMode" value="on"> On</label>
+        </div>
+        <p class="hint monitor-only">They are two separate calibrations. Most monitors lock their controls in HDR, so there the app makes a Windows color profile, which also works in HDR games. With HDR off, you can choose:</p>
+        <div class="monitor-only hdr-off-only">
+          <label class="inline"><input type="radio" name="sdrWay" value="controls" checked> Change the monitor's own controls, step by step</label>
+          <p class="hint">Keeps the most brightness and works with every computer. Best if the monitor has Red, Green and Blue controls.</p>
+          <label class="inline"><input type="radio" name="sdrWay" value="profile"> Leave the monitor's controls alone</label>
+          <p class="hint">The app measures, and corrects the picture with a Windows color profile. It works on its own, and you can take it off again. It costs a little brightness.</p>
+        </div>
+        <p class="hint monitor-only">Doing more than one? Start with the monitor's own controls, then the profile with HDR off, then HDR. Some monitors share Brightness, Contrast or Red, Green and Blue between HDR on and off. If you change those later, measure the others again.</p>
+        <div class="not-hdr">
         <label><span class="tv-only">TV model</span><span class="monitor-only">Monitor model</span> <input name="tv" value="Hisense 55U8H"></label>
         <p class="hint" id="tv-known"></p>
         <label>Input <input name="input" value="Built-in media player (USB)"></label>
@@ -78,9 +94,10 @@ Light sensor: Off</textarea></label>
         <p class="hint tv-only">After the grayscale, the app also guides Hue, Saturation and Brightness for red, green, blue, cyan, magenta and yellow. Turn this off if this picture mode has no color tuner.</p>
         <details id="color-values">
           <summary>Current color tuner values</summary>
-          <p class="hint">Enter what the <span class="device">TV</span> shows now.<span class="tv-only"> Leave 0 if it's at its defaults.</span></p>
+          <p class="hint">Enter what the <span class="device">TV</span> shows now.<span class="tv-only"> Leave 0 if it's at its defaults.</span><span class="monitor-only"> Or leave these empty, and the app asks when it gets there.</span></p>
           <div class="grid3" id="color-controls-grid"></div>
         </details>
+        </div>
       </fieldset>
 
       <fieldset>
@@ -116,7 +133,7 @@ Light sensor: Off</textarea></label>
         <span id="test-result" class="hint"></span>
       </fieldset>
 
-      <fieldset class="monitor-only">
+      <fieldset class="monitor-only not-hdr">
         <legend>3. Patterns on the screen</legend>
         <p class="hint">There are no files to make. After you press Start, the app shows the patterns full screen, in this window or in one you move to the monitor. It works with one screen or two.</p>
         <label>Gray steps
@@ -141,7 +158,9 @@ Light sensor: Off</textarea></label>
         <div id="job" class="hint"></div>
       </fieldset>
 
-      <fieldset>
+      <div id="hdr-setup" hidden></div>
+
+      <fieldset class="not-hdr">
         <legend>4. How far to go</legend>
         <label class="inline"><input type="radio" name="level" value="quick" checked> Quick: stop once the error is comfortably under the target</label>
         <label class="inline"><input type="radio" name="level" value="thorough"> Thorough: keep going toward 1.0 while it still helps</label>
@@ -156,7 +175,7 @@ Light sensor: Off</textarea></label>
         </label>
       </fieldset>
 
-      <div class="checklist">
+      <div class="checklist not-hdr">
         <strong>Before you start</strong>
         <ul>
           <li>Let the <span class="device">TV</span> warm up for about 30 minutes, with the picture mode you are calibrating.</li>
@@ -169,9 +188,12 @@ Light sensor: Off</textarea></label>
         <p><b>These are still empty:</b> <span id="blank-list"></span>.</p>
         <p class="hint">Without them the app can't tell what state your <span class="device">TV</span> was in, and its numbers may not match the menu. <span class="tv-only">Empty white balance values count as 0.</span><span class="monitor-only">An empty Red, Green or Blue counts as the highest value.</span></p>
       </div>
-      <button type="submit" id="start" class="primary">Start calibrating</button>
+      <button type="submit" id="start" class="primary not-hdr">Start calibrating</button>
     </form>
   </section>
+
+  <!-- Calibrating a monitor in HDR (see hdr.js) -->
+  <section id="hdr" hidden></section>
 
   <!-- Guided session -->
   <section id="guided" hidden>
@@ -306,6 +328,7 @@ Light sensor: Off</textarea></label>
 <script src="profiles.js"></script>
 <script src="screen.js"></script>
 <script src="prep.js"></script>
+<script src="hdr.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

@@ -113,7 +113,7 @@ func (s *Setup) Normalize() {
 		}
 	}
 	names := s.BalanceControls()
-	if s.Color {
+	if s.Color && !s.Monitor { // a monitor's may not start at 0, so the guidance asks
 		names = append([]string{}, names...)
 		for _, c := range patterns.ColorNames {
 			names = append(names, s.ColorControls(c)...)

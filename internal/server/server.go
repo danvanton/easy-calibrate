@@ -49,6 +49,9 @@ type Server struct {
 	job     *patternJob
 
 	readMu sync.Mutex // one meter reading at a time
+
+	// Correcting a monitor with a Windows color profile.
+	profiling []*profiling
 }
 
 type patternJob struct {
@@ -66,6 +69,7 @@ func New(cfg Config, ui fs.FS) *Server {
 		cfg.SimDelay = 400 * time.Millisecond
 	}
 	s := &Server{cfg: cfg, ui: ui}
+	s.profiling = newProfiling(cfg)
 	if sess, err := session.Latest(cfg.SessionDir); err == nil && sess != nil && sess.Phase != guide.PhaseDone {
 		s.sess = sess
 		s.advanceLocked()
@@ -112,6 +116,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/profiles/{id}", s.handleEditProfile)
 	mux.HandleFunc("POST /api/profiles/{id}/delete", s.handleDeleteProfile)
 	mux.HandleFunc("GET /api/tv", s.handleTV)
+	mux.HandleFunc("GET /api/hdr/displays", s.handleHDRDisplays)
+	mux.HandleFunc("POST /api/hdr/{step}", s.handleHDR)
 	mux.Handle("/", http.FileServer(http.FS(s.ui)))
 	return securityHeaders(mux)
 }
@@ -218,6 +224,9 @@ func (s *Server) handleQuit(w http.ResponseWriter, r *http.Request) {
 
 // Close stops a pattern job in progress and lets go of the meter.
 func (s *Server) Close() {
+	for _, p := range s.profiling {
+		p.run.Close()
+	}
 	s.mu.Lock()
 	m := s.m
 	s.m = nil
@@ -245,6 +254,7 @@ type stateResp struct {
 	Redo       []int             `json:"redo"`           // IDs of the readings that can be redone, newest first
 	Note       string            `json:"note,omitempty"` // worth knowing about the newest reading; nothing waits for it
 	Graph      *Graph            `json:"graph,omitempty"`
+	HDR        *hdrState         `json:"hdr,omitempty"` // only on the computer itself
 }
 
 func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
@@ -260,6 +270,9 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 	}
 	if p := meter.DriverInstaller(); p != "" {
 		resp.Tools["driver"] = p
+	}
+	if resp.Local {
+		resp.HDR = s.hdrView()
 	}
 	home, _ := os.UserHomeDir()
 	resp.Defaults = map[string]any{
@@ -392,7 +405,11 @@ func (s *Server) handleNewSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if req.Setup.Monitor && req.Setup.Format != patterns.SDR {
-		fail(w, http.StatusBadRequest, errors.New("monitors can only be calibrated in SDR so far"))
+		fail(w, http.StatusBadRequest, errors.New("monitors are calibrated in HDR on a page of their own"))
+		return
+	}
+	if s.profilingNow() != nil {
+		fail(w, http.StatusConflict, errors.New("close the other calibration first"))
 		return
 	}
 	m, tv, err := s.openMeter(r, req.Meter, req.Setup)
@@ -411,6 +428,13 @@ func (s *Server) handleNewSession(w http.ResponseWriter, r *http.Request) {
 		for c, v := range map[string]float64{session.Brightness: tv.Bright, session.Contrast: tv.Contrast} {
 			if _, ok := req.Setup.Controls[c]; !ok {
 				req.Setup.Controls[c] = v
+			}
+		}
+		if req.Setup.Monitor && req.Setup.Color {
+			for _, color := range patterns.ColorNames {
+				for _, c := range req.Setup.ColorControls(color) {
+					req.Setup.Controls[c] += 0 // where it starts
+				}
 			}
 		}
 	}

@@ -241,6 +241,8 @@ function fillSetup(p) {
   const f = $('setup-form'), su = p.setup, controls = su.controls || {}, settings = su.settings || {};
   f.device.value = su.monitor ? 'monitor' : 'tv';
   switchDevice(!!su.monitor);
+  f.hdrMode.value = 'off'; // saved profiles are for the step-by-step way
+  f.sdrWay.value = 'controls';
   f.monitorStep.value = su.step;
   if (su.rgbMax) f.rgbMax.value = su.rgbMax;
   for (const n of ['tv', 'input', 'pictureMode', 'format', 'preset', 'level', 'passDE', 'sdrGamma', 'step', 'gainLevel', 'offsetLevel', 'displayType']) {

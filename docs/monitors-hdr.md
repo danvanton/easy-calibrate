@@ -1,0 +1,76 @@
+# Computer monitors: correcting with a Windows color profile
+
+With HDR on, most monitors lock their color controls. So the app doesn't guide the monitor's menu here. It makes a **Windows HDR color profile**, which the graphics card applies to everything on the screen. On one PC (Windows 11, GeForce RTX 5070 Ti) such a profile was seen to reach the desktop and an HDR game, Avatar: Frontiers of Pandora, in borderless and fullscreen.
+
+**Status: measured and corrected on one real monitor** (see below). Otherwise the math and the steps are tested against a simulated one, and the pattern window's pixels on Windows in software.
+
+Windows 11 only. On other systems, and without a meter, the demo works. The code is in `internal/hdr`, the page in `web/static/hdr.js`.
+
+## Steps
+
+1. **Put the meter on the square.** A small square is on top of everything, in the middle of the monitor.
+2. **Measure.** About 45 to 50 patterns: grays from black to full white, colors, and some checks. If the active profile already corrects something, a neutral one takes its place meanwhile.
+3. **Correct and check.** The app makes the profile, has Windows use it, and measures again. If the result is worse overall, the earlier profile comes back by itself.
+4. **Keep it or take it off.** White can also be changed by eye.
+
+## Patterns
+
+- HDR10 signal values (PQ, BT.2020, 10 bits), drawn in a window of the app's own with Direct3D 11 (`dxgi_windows.go`, `window_windows.go`). It fills rectangles and uses nothing else of it. Windows is told that they are HDR10 values, which it [doesn't tone map](https://learn.microsoft.com/windows/win32/direct3darticles/high-dynamic-range).
+- The patch covers 10 % of the screen, on black. The line along the bottom shows progress.
+- The Windows setting for SDR brightness has no effect on them.
+
+## The correction
+
+The monitor is taken to be three channels, each with its own curve, that add up (`model.go`):
+
+- **Matrix:** the color of each channel, fitted to Rec.709 colors at about 100 nits. P3 colors are measured too, but only to check.
+- **Curves:** each channel's light for each gray. The profile's curves undo them, so that every gray is neutral and as bright as HDR10 asks.
+- **The top:** the plan's steps are too far apart where a monitor runs out of brightness, so the app reads five more grays there. Then it tries mixes of red, green and blue, up to eight, to find the brightest neutral white (`top.go`). The curves end there and stay flat, or the brightest whites would be tinted. If no mix is neutral enough, they end at the brightest gray whose readings can be trusted, which costs peak brightness, and the app says so. The profile tells games the new peak.
+- **The dark end:** under 2 nits the meter's color isn't trusted (a Spyder5 misses blue there), so those grays get the color correction of the 2-nit one.
+
+Readings that can't be right, such as a brighter gray measuring darker, stop the calibration with a reason. Drift, and bright colors that don't add up to white, give a note. Grays under 10 nits may be much too dark, because local dimming does that. Refused readings are kept in `hdr/<date>-refused.json` in the sessions folder.
+
+Scores are the same as for TVs: tint of the grays in delta E 2000 relative to the measured peak, and the whole error of the colors relative to white at their level.
+
+## With HDR off
+
+Setup has the same thing for SDR, for people who want to leave the monitor's own controls alone (`sdr.go`). [monitors.md](monitors.md) is about the other way, which changes them. The steps, the undo and the profile format are the same. What differs:
+
+- **Patterns:** plain sRGB signals in the same window: 21 grays, the six full colors and a few mixed ones.
+- **Target:** gamma 2.2 (or 2.4, or the sRGB curve), D65 white, and sRGB colors unless that is turned off. Everything is relative to the brightest white that stays neutral, so some brightness is lost.
+- **Matrix and curves:** in SDR, Windows decodes the signal, applies the matrix, encodes it again and then applies the curves. Sources differ on whether it uses the sRGB curve or gamma 2.2 for that ([Microsoft](https://learn.microsoft.com/windows/win32/wcs/display-calibration-mhc), [dantmnf](https://github.com/dantmnf/MHC2/blob/master/pipeline.md)). So the matrix leaves grays alone and the curves do all of the white balance: grays then come out right either way.
+- **Programs that manage color themselves**, such as browsers and photo editors, read the profile. It describes the corrected monitor: sRGB, or the panel's own colors if those were kept.
+- **"Automatically manage color for apps" must be off.** Windows then uses profiles in another way.
+- **Loading:** if the profile doesn't show up by itself, the app switches HDR on and off for a moment. On a monitor without HDR it can't. It then says so and puts everything back.
+
+Seen on one PC (GeForce RTX 5070 Ti): a profile with altered curves tinted the desktop, Avatar: Frontiers of Pandora and Bastion with HDR off. On the same PC, the correction took an AORUS FV43U (Color Space on Auto, Red 100, Green 88, Blue 91 from the step-by-step way) from a gray error of 2.0 to 0.3, a color error of 5.9 to 0.5, and grays 21 to 0 % off in brightness. The worst color ended at 1.5. The brightest white went from 296 to 293 nits. So the matrix works in SDR too.
+
+Not known: how it loads on a monitor without HDR, and whether the matrix reaches the mouse pointer, which [others report](https://github.com/dantmnf/MHC2) it may not. On an 8-bit connection, smooth gradients may show faint steps.
+
+## The profile
+
+[Microsoft's format](https://learn.microsoft.com/windows/win32/wcs/display-calibration-mhc): an ICC profile with an `MHC2` tag (`profile.go`). Learned on a real PC:
+
+- Windows **silently ignores** a profile whose full-screen brightness (`lumi`) is above its peak. The calls succeed and it shows as the default.
+- So the app checks that Windows now reports the new profile's brightness values. They always differ a little from the old ones for this reason. If they don't show up in 3 seconds, it switches HDR off and on, which makes Windows read the profile again.
+- Programs started inside some other apps get a private copy of the registry. Windows then never sees the change. The check catches that as well.
+
+## Undo
+
+What to put back is written to `undo.json` in the `hdr` or `sdr` folder of the sessions before anything changes. If a new correction measures worse or its check is stopped, the app's earlier correction comes back, or your own profile if there was none. A profile you picked yourself in the meantime is left alone. After switching back, the app checks that Windows really uses the old profile, the same way as for a new one. Setup has a **Take it off** button for as long as a correction is in use. The app only ever removes profiles whose name starts with “Easy Calibrate”. The name also has the monitor, the brightest white in nits (the number to enter in games) and the date. By hand: Settings › System › Display › Color profile.
+
+## Seen on a real monitor
+
+First run on an AORUS FV43U in HDR 1000 with a Spyder5 (2026-12-31, before correcting): about 30 to 40 % darker than HDR10 asks from 40 % gray up, brightest white 788 nits, red 10 to 15 % low. Red, green and blue added up to white within 2 %.
+
+The same 50 % gray read 62 nits after a darker patch and 51 to 52 after a brighter one, with the same tint. So the grays are read from dark to bright, and a dark gray comes before the colors. The repeats are only compared, and the correction isn't worked out from them.
+
+The first correction on it (GeForce RTX 5070 Ti, matrix and curves both applied) took the gray error from 4.0 to 2.1, the color error from 8.6 to 1.9 and the brightness of the grays from 27 to 2 % off. 20 to 70 % gray came out neutral. 75 % and up kept their tint: the monitor goes from 625 to 788 nits between 75 and 80 % signal, most of it by 77 %, and the app had assumed an even rise. That is why the top is now searched.
+
+With that search, the next run took the gray error from 4.4 to 1.0, with whites neutral up to 100 %. The brightest white went from 763 to 680 nits, because the rest of its light was bluish. The color error went from 8.5 to 2.5. It was 1.9 before; part of that is a change in how the colors are fitted, part is that the monitor itself measured differently (red by 10 %). Neither way of fitting predicts the corrected colors better: the monitor isn't quite three channels that add up, and gives about 20 % less extra light than that predicts when red is pushed up inside a strong red. Getting colors closer would take a second round that starts from the readings after correcting.
+
+## Not known yet
+
+- How accurate a Spyder5 is at several hundred nits and on a quantum dot panel. Nothing the app measures can tell, which is why white can be changed by eye.
+- Whether graphics cards other than the one above apply the matrix as documented. The check after correcting would show it.
+- How much local dimming changes the result for real pictures, which aren't a patch on black. It can make the dark grays measure too dark, and lifting them would then make shadows too bright in a brighter scene. The app gives a note when they are far off, and brightness correction can be turned off. The check after correcting uses the same patches, so it can't show this.

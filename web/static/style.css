@@ -43,6 +43,10 @@ input, select, textarea {
 input[type=radio], input[type=checkbox] { width: auto; display: inline; margin: 0; }
 textarea { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 14px; }
 .grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0 12px; }
+/* Labels can wrap. Each field's name, box and hint share the rows of the fields
+   beside it, so that the boxes line up. */
+.grid3 > label { display: grid; grid-row: span 3; grid-template-rows: subgrid; align-items: end; }
+.grid3 > label > .hint { align-self: start; }
 @media (max-width: 600px) { .grid3 { grid-template-columns: 1fr 1fr; } }
 .hint { color: var(--muted); font-size: 13px; }
 details { margin: 8px 0; }
@@ -176,3 +180,14 @@ body.reading main { display: none; }
 #prep-nav { border-top: 1px solid var(--line); margin-top: 18px; padding-top: 12px; }
 #guided-choice { margin: 12px 0; }
 #guided-choice .hint { margin: 0 0 0 26px; }
+
+/* Calibrating a monitor in HDR */
+body:not(.hdr-setup) .hdr-only, body.hdr-setup .not-hdr { display: none !important; }
+body.hdr-on .hdr-off-only { display: none !important; }
+#hdr-setup ul { padding-left: 20px; }
+#hdr-setup li { margin: 6px 0; }
+#hdr .summary span { display: block; }
+#hdr details { margin-top: 14px; }
+/* The square to put the meter on is in the middle of the monitor. */
+body.hdr-place main { margin: 0; width: min(calc(50vw - 16vh), 460px); min-width: 280px; }
+body.hdr-place footer { display: none; }
