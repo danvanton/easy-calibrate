@@ -12,6 +12,7 @@ Each TV is a JSON file in [`internal/tvs/profiles`](../internal/tvs/profiles). T
 | `pick` | What to do in that menu. `{color}`, `{c}` (its initial), `{part}` and `{level}` are filled in. |
 | `note`, `noteLevels` | A tip for that menu, optionally only for a range of gray levels. |
 | `monitor`, `rgbMax` | For computer monitors: marks it as one, and the highest value of its Red, Green and Blue. |
+| `screen` | What kind of screen it is (`type`, one of the kinds in `internal/meter/screen.go`), who says so (`why`), and which correction files there are for it (`files`, `filesUrl`). See [screen-type.md](screen-type.md). |
 | `sources` | Where the names come from. Required. |
 
 Don't guess: a wrong name is worse than none. Leave out a place you can't source, and the app falls back to its general wording.
@@ -33,6 +34,8 @@ Used once on a real 55U8H: the White Balance menu was where the app said. The re
 | Gain and Offset, and "B-Gain" style short names | Same sources |
 | Whether these menus are locked in some picture modes | Unknown. The H8G had them in both SDR and HDR. |
 
+Screen type: quantum dots, from [TechRadar's review](https://www.techradar.com/reviews/hisense-u8h-65u8h) ("Quantum Dot filter", mini-LED backlight). It was written about the 65-inch; that the 55-inch is the same is a guess.
+
 No source mentions a 10-point menu, so choosing 10-point fine-tuning gives the general wording. The links are in the profile's `sources`.
 
 ## AORUS FV43U (computer monitor)
@@ -46,6 +49,7 @@ Only what it says in HDR has been checked on a real FV43U.
 | Color having hue and saturation for six colors | In the manual. What it looks like and its range aren't described. |
 | Settings › Gaming › Black Equalizer, and Settings › Display › HDR (HDMI only) | In the manual |
 | The control button: press, then up for Settings | In the manual. That it's on the bottom edge is from KitGuru's review. |
+| Screen type: quantum dots | [Gigabyte's specifications](https://www.gigabyte.com/Monitor/AORUS-FV43U/sp) ("VA, QD Display") and Tom's Hardware (W-LED edge array, quantum dot filter) |
 | Red, Green and Blue going up to 100 | Guess, from the values in Tom's Hardware's review (100, 97, 99) |
 | Gamma choices 1.8 to 2.6, measuring about 0.2 above their names | KitGuru's review. Tom's Hardware measured about 2.28 at the default setting, which is closer. |
 | sRGB picture mode having no color adjustments, and Auto color space not switching | Tom's Hardware's review |

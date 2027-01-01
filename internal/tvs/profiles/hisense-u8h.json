@@ -3,6 +3,12 @@
   "models": ["U8H", "55U8H", "65U8H", "75U8H"],
   "open": "Press the settings button on the TV remote.",
   "finePoints": 20,
+  "screen": {
+    "type": "qled",
+    "why": "TechRadar's review says it has a quantum dot filter in front of a mini-LED backlight.",
+    "files": "DisplayCAL's database had none for the U8H on January 1, 2027. One for another model may not fit.",
+    "filesUrl": "https://colorimetercorrections.displaycal.net/?html=1&instrument=*&manufacturer_id=HEC&type=*"
+  },
   "places": {
     "picture": {
       "path": ["Settings", "Display & Sound", "Picture"],
@@ -47,6 +53,6 @@
     {"url": "https://rtings.com/discussions/kRZhIUvJYIzO73_T/impossible-to-20-point-calibrate", "for": "A U8H owner using the 20-point white balance, and the 30% to 45% steps hardly reacting."},
     {"url": "https://www.soundandvision.com/content/hisense-65h8g-quantum-lcd-ultra-hdtv-review-settings", "for": "Likely names: an earlier Hisense (H8G) with the same Calibration Settings menu has 2-point (Offset, Gain) and 20-point white balance, and a tuner with Hue, Saturation and Brightness for six colors, in SDR and HDR."},
     {"url": "https://www.avforums.com/threads/hisense-55u7hqtuk-55-calibration.2442455/", "for": "Likely names: an owner's U7K and U7H settings list 2 Point and 20 Point, R-Gain and R-Offset, and a level in 5% steps."},
-    {"url": "https://www.techradar.com/reviews/hisense-u8h-65u8h", "for": "FILMMAKER MODE being the most accurate preset."}
+    {"url": "https://www.techradar.com/reviews/hisense-u8h-65u8h", "for": "FILMMAKER MODE being the most accurate preset, and the screen type: quantum dots and a mini-LED backlight."}
   ]
 }

@@ -32,7 +32,7 @@ func InstallDriver() error {
 }
 
 // InstallVendorData runs ArgyllCMS's oeminst, which copies the display types
-// of a Spyder4 or Spyder5 out of the maker's own software: from file (the
+// of a Spyder4, Spyder5 or i1Display Pro out of the maker's own software: from file (the
 // maker's installer), or from the installed software if file is empty. The data
 // stays on this computer; Easy Calibrate never ships it.
 func InstallVendorData(ctx context.Context, spotreadHint, file string) error {
@@ -76,9 +76,9 @@ func InstallVendorData(ctx context.Context, spotreadHint, file string) error {
 	if ctx.Err() != nil {
 		return errors.New("reading the meter maker's data took too long")
 	}
-	what := "no Datacolor software was found on this computer. Give the path of the Datacolor installer you downloaded or got with the meter"
+	what := "the meter maker's software was not found on this computer. Give the path of the installer you downloaded or got with the meter"
 	if file != "" {
-		what = "no meter data was found in that file. Is it the Datacolor installer for your meter?"
+		what = "no meter data was found in that file. Is it the maker's installer for your meter?"
 	}
 	if s := strings.TrimSpace(string(out)); s != "" {
 		what += " (" + lastLines(s, 2) + ")"

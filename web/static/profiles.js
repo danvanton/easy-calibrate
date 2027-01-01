@@ -149,6 +149,7 @@ function profileView(p, sessionOpen) {
   const row = (k, v) => list.append(el('li', {}, el('b', { text: k }), ` ${v}`));
   if (su.preset) row('Color temperature', su.preset);
   for (const k of settingNames(su.settings)) row(k, su.settings[k]);
+  if (p.results && su.meterKind === 'spotread') row('Measured as', usedAs(su));
   for (const c of otherControls(controls, tables)) row(c, controls[c]);
 
   const start = button('Start a calibration from this', 'primary', () => fillSetup(p));
@@ -253,7 +254,7 @@ function fillAnswers(su) {
   f.sdrWay.value = 'controls';
   f.monitorStep.value = su.step;
   if (su.rgbMax) f.rgbMax.value = su.rgbMax;
-  for (const n of ['tv', 'input', 'pictureMode', 'format', 'preset', 'level', 'passDE', 'sdrGamma', 'step', 'gainLevel', 'offsetLevel', 'displayType']) {
+  for (const n of ['tv', 'input', 'pictureMode', 'format', 'preset', 'level', 'passDE', 'sdrGamma', 'step', 'gainLevel', 'offsetLevel']) {
     if (su[n] !== undefined && f[n]) f[n].value = su[n];
   }
   if (su.sdrGamma && !f.sdrGamma.value) { // a look kept in the guided setup
@@ -267,7 +268,7 @@ function fillAnswers(su) {
   f.beforeSweep.checked = su.beforeSweep;
   if (su.meterKind) f.meterKind.value = su.meterKind;
   if (su.meterMode) f.meterMode.value = su.meterMode;
-  if (state.local) { f.spotreadPath.value = su.meterPath || ''; f.correction.value = su.correction || ''; }
+  if (state.local) { f.spotreadPath.value = su.meterPath || ''; }
   // Brightness and Contrast have their own fields; the rest are lines of text.
   const own = [];
   for (const inp of f.querySelectorAll('[data-control]')) {
@@ -278,6 +279,7 @@ function fillAnswers(su) {
     if (inp.closest('details') && inp.value !== '') inp.closest('details').open = true;
   }
   f.settings.value = settingNames(settings).filter((k) => !own.includes(k)).map((k) => `${k}: ${settings[k]}`).join('\n');
+  fillScreen(su);
   updateSetupVisibility();
   updateTV();
 }

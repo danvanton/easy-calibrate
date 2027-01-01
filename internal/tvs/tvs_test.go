@@ -3,6 +3,8 @@ package tvs
 import (
 	"strings"
 	"testing"
+
+	"github.com/danvanton/easy-calibrate/internal/meter"
 )
 
 func TestFind(t *testing.T) {
@@ -30,6 +32,9 @@ func TestProfilesAreComplete(t *testing.T) {
 				t.Errorf("%s is in both %s and %s", m, seen[m], p.Name)
 			}
 			seen[m] = p.Name
+		}
+		if sc := p.Screen; sc != nil && (meter.ScreenName(sc.Type) == "" || sc.Why == "" || sc.Files == "" || !strings.HasPrefix(sc.FilesURL, "https://")) {
+			t.Errorf("%s: screen is incomplete: %+v", p.Name, sc)
 		}
 		for k, pl := range p.Places {
 			switch k {

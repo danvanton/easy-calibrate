@@ -21,6 +21,7 @@ Tested with the demo only, in Chromium at phone and laptop size.
 | File | What it has |
 |---|---|
 | `setup.js` | The order of the questions, and the list of answers |
+| `screentype.js` | The question about the kind of screen, and what the meter is set to (see [screen-type.md](screen-type.md)) |
 | `pictures.js` | All drawings, and the stages bar |
 | `app.js` | The step card, the report |
 | `graphs.js` | Graphs |

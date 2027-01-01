@@ -266,6 +266,7 @@ async function updateTV() {
     tv = await api('GET', '/api/tv?name=' + encodeURIComponent(name));
   } catch (e) { /* only hints depend on this */ }
   if (ask !== tvAsked) return; // a newer name was typed
+  setModelScreen(tv);
   $('tv-known').textContent = tv ? `The app has menu directions for the ${tv.name}.`
     : name ? `No menu directions for this ${device()} yet. Everything still works: the app names each setting and you find it in the menu.` : '';
   if (tv && !!tv.monitor !== (device() === 'monitor')) $('tv-known').textContent += ` It is a ${tv.monitor ? 'computer monitor' : 'TV'}, so choose that above.`;
@@ -287,8 +288,7 @@ function meterRequest() {
   return {
     kind: f.meterKind.value,
     path: f.spotreadPath.value.trim(),
-    displayType: f.displayType.value.trim(),
-    correction: f.correction.value.trim(),
+    ...screenRequest(),
     mode: f.meterMode.value,
   };
 }
@@ -418,7 +418,7 @@ $('vendor-data').addEventListener('click', (ev) => {
   const f = $('setup-form');
   meterSetup(ev.target, '/api/meter/vendor-data',
     { file: f.vendorFile.value.trim().replace(/^"(.*)"$/, '$1'), path: f.spotreadPath.value.trim() },
-    'Looking for the display types…', 'Added. The display types are ready to use.');
+    'Looking for the screen types…', 'Added. The screen types are ready to use.').then(() => { meterTypes = null; });
 });
 
 $('make-patterns').addEventListener('click', async () => {

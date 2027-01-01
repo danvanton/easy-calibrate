@@ -58,7 +58,9 @@ type Setup struct {
 	Meter       string             `json:"meter"`       // filled in by the app
 	MeterKind   string             `json:"meterKind"`   // "spotread" or "sim"
 	MeterPath   string             `json:"meterPath"`   // spotread path, if not the default
+	Screen      string             `json:"screen"`      // kind of screen, such as "qled", or "" if not known
 	DisplayType string             `json:"displayType"` // spotread -y value
+	TypeName    string             `json:"typeName"`    // what the meter called it: the values can change
 	Correction  string             `json:"correction"`  // .ccss or .ccmx file
 	MeterMode   string             `json:"meterMode"`   // session or oneshot
 }

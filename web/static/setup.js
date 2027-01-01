@@ -17,6 +17,7 @@ const PAGES = [
   ['values', () => !hdrChosen() && !guidedSetup()],
   ['goal', () => !hdrChosen()],
   ['meter', () => true],
+  ['screen', () => realMeter()],
   ['patterns', onTV],
   ['ready', () => !hdrChosen()],
   ['hdr-ready', () => hdrChosen()],
@@ -44,6 +45,8 @@ function goToPage(id) {
   showError(null);
   setupPage = id;
   if (lastPage(id)) reviewing = true;
+  if (id === 'screen') openScreenType();
+  else if (lastPage(id) && realMeter() && !meterTypes) loadMeterTypes();
   render();
   window.scrollTo(0, 0);
 }
@@ -52,7 +55,7 @@ function nextPage() {
   const pages = setupPages();
   // A changed answer can bring up questions that weren't asked, so only the
   // ones that depend on nothing else go straight back to the list.
-  const alone = ['model', 'goal', 'meter', 'patterns', 'values'].includes(setupPage);
+  const alone = ['model', 'goal', 'screen', 'patterns', 'values'].includes(setupPage);
   goToPage(reviewing && alone ? pages[pages.length - 1] : pages[pages.indexOf(setupPage) + 1]);
 }
 
@@ -70,6 +73,7 @@ function renderAnswers() {
     !onTV() && ['settings', 'Settings', f.pictureMode.value.trim() || 'Entered by hand', 'settings'],
     ['goal', 'How far', `${picked('level')}, ${f.color.checked ? 'grays and colors' : 'grays only'}`, 'goal'],
     ['meter', 'Meter', f.meterKind.value === 'sim' ? 'Demo' : 'Connected meter', 'meter'],
+    realMeter() && ['screen', 'Screen', usedAs(screenRequest()), 'screen'],
   ].filter(Boolean);
   $('answers').replaceChildren(...rows.map(([, name, value, page]) => {
     const b = button('Change', 'link', () => goToPage(page));
@@ -86,4 +90,5 @@ function bindSetup() {
   });
   $('fill-blank').addEventListener('click', () => goToPage('settings'));
   drawTiles();
+  bindScreenType();
 }

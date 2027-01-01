@@ -52,6 +52,16 @@ type Source struct {
 	For string `json:"for"`
 }
 
+// Screen is what lights the screen, which a meter has to know.
+type Screen struct {
+	Type string `json:"type"` // one of the kinds in package meter
+	Why  string `json:"why"`  // who says so
+	// Files says which correction files there are for this model, and FilesURL
+	// where. They can't come with the app: they have no license.
+	Files    string `json:"files"`
+	FilesURL string `json:"filesUrl"`
+}
+
 // Profile is one TV family's menus.
 type Profile struct {
 	Name       string           `json:"name"`
@@ -60,6 +70,7 @@ type Profile struct {
 	Monitor    bool             `json:"monitor,omitempty"` // a computer monitor, not a TV
 	RGBMax     float64          `json:"rgbMax,omitempty"`  // highest value of a monitor's Red, Green and Blue
 	FinePoints int              `json:"finePoints,omitempty"`
+	Screen     *Screen          `json:"screen,omitempty"`
 	Places     map[string]Place `json:"places"`
 	SetupNote  string           `json:"setupNote,omitempty"`
 	Setup      []Setting        `json:"setup,omitempty"`
