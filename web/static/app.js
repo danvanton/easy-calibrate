@@ -82,8 +82,26 @@ function render() {
   renderStages(...stages);
   renderJob();
   renderStage();
+  focusHeading();
   // Another window may be showing the patterns and reading them.
   if (s && s.setup.monitor && !page && state.step.kind !== 'done') schedulePoll(1500);
+}
+
+// focusHeading moves the focus to the heading when another screen comes up. The
+// button that was pressed is gone by then, so the keyboard would start over at
+// the top of the page, and a screen reader would say nothing.
+let headingFor = null;
+function focusHeading() {
+  const h = [...document.querySelectorAll('main h2')].find((e) => e.offsetParent);
+  if (!h) return;
+  const key = [location.hash, state.session ? stepFor : setupPage, h.textContent].join('|');
+  if (headingFor === key) return;
+  const first = headingFor === null;
+  headingFor = key;
+  const on = document.activeElement;
+  if (first || (on.matches('input, select, textarea') && on.offsetParent)) return; // never while typing
+  h.tabIndex = -1;
+  h.focus({ preventScroll: true });
 }
 
 // device is the word for what is being calibrated. Parts of the page that are
@@ -234,7 +252,7 @@ function renderWhere(st) {
     box.append(el('details', {}, el('summary', { text: "Can't find it?" }),
       el('ul', { class: 'hint' },
         el('li', { text: 'Names change with region and software version. Look for the closest match in the same menu, or anything called calibration, expert or advanced.' }),
-        el('li', { text: 'If it is greyed out, this picture mode may lock it. Another picture mode may allow it, but each mode has its own settings, so start a new session for that mode.' }),
+        el('li', { text: 'If it is grayed out, this picture mode may lock it. Another picture mode may allow it, but each mode has its own settings, so start a new session for that mode.' }),
         el('li', { text: `If it isn't there at all, ${skip}. The app carries on with the rest.` }))));
   }
 }
@@ -254,7 +272,7 @@ async function updateTV() {
   if (tv && tv.rgbMax) $('setup-form').rgbMax.value = tv.rgbMax;
   $('tv-setup').hidden = !(tv && tv.setup);
   $('tv-steps').hidden = !(tv && tv.finePoints === 20);
-  $('tv-steps').textContent = 'Your TV should have a 20-point white balance. If you may want to fine-tune the grays, choose 5 % gray steps, so there is a file for every point.';
+  $('tv-steps').textContent = 'Your TV should have a 20-point white balance. If you may want to fine-tune the grays, choose 5% gray steps, so there is a file for every point.';
   if (!tv || !tv.setup) return;
   $('tv-setup-note').textContent = [tv.open, tv.setupNote].filter(Boolean).join(' ');
   $('tv-setup-list').replaceChildren(...tv.setup.map((s) => {
@@ -636,16 +654,16 @@ function renderEval(ev, pass) {
     renderColorEval(ev);
     return;
   }
-  const span = 10; // ±10 % shown
+  const span = 10; // ±10% shown
   for (const [name, v, color] of [['Red', ev.balance.R, 'var(--r)'], ['Green', ev.balance.G, 'var(--g)'], ['Blue', ev.balance.B, 'var(--b)']]) {
     const pos = Math.max(0, Math.min(100, 50 + (v - 100) / span * 50));
     const track = el('div', { class: 'track' },
       el('div', { class: 'zone', style: 'left:45%;width:10%' }),
       el('div', { class: 'mid' }),
       el('div', { class: 'dot', style: `left:${pos}%;background:${color}` }));
-    bars.append(el('div', { class: 'bar' }, el('span', { text: name }), track, el('span', { text: fmt(v) + ' %' })));
+    bars.append(el('div', { class: 'bar' }, el('span', { text: name }), track, el('span', { text: fmt(v) + '%' })));
   }
-  const lum = ev.targetY > 0 ? `, target ${fmt(ev.targetY, 2)} (${ev.lumErrPct >= 0 ? '+' : ''}${fmt(ev.lumErrPct)} %)` : '';
+  const lum = ev.targetY > 0 ? `, target ${fmt(ev.targetY, 2)} (${ev.lumErrPct >= 0 ? '+' : ''}${fmt(ev.lumErrPct)}%)` : '';
   $('eval-detail').textContent = `${fmt(ev.y, 2)} nits${lum} · ${Math.round(ev.cct)} K · x ${fmt(ev.x, 4)} y ${fmt(ev.yc, 4)}`;
 }
 
@@ -653,7 +671,7 @@ function renderEval(ev, pass) {
 // TV's color tuner can change it.
 function renderColorEval(ev) {
   const signed = (v, unit) => `${v >= 0 ? '+' : ''}${fmt(v)}${unit}`;
-  for (const [name, v, span, unit] of [['Hue', ev.hueDeg || 0, 15, '°'], ['Saturation', ev.satPct || 0, 20, ' %'], ['Brightness', ev.lumErrPct || 0, 20, ' %']]) {
+  for (const [name, v, span, unit] of [['Hue', ev.hueDeg || 0, 15, '°'], ['Saturation', ev.satPct || 0, 20, '%'], ['Brightness', ev.lumErrPct || 0, 20, '%']]) {
     const pos = Math.max(0, Math.min(100, 50 + v / span * 50));
     $('bars').append(el('div', { class: 'bar wide' }, el('span', { text: name }),
       el('div', { class: 'track' }, el('div', { class: 'mid' }), el('div', { class: 'dot', style: `left:${pos}%;background:var(--text)` })),
@@ -874,9 +892,9 @@ function renderReport(rep) {
       el('td', { text: a ? Math.round(a.cct) + ' K' : '–' }),
       el('td', { text: a ? fmt(a.y, 2) : '–' }),
       el('td', { text: a && a.targetY ? fmt(a.targetY, 2) : '–' }),
-      el('td', { text: a && a.targetY ? (a.lumErrPct >= 0 ? '+' : '') + fmt(a.lumErrPct) + ' %' : '–' })));
+      el('td', { text: a && a.targetY ? (a.lumErrPct >= 0 ? '+' : '') + fmt(a.lumErrPct) + '%' : '–' })));
   }
-  card.append(numbersBox(table));
+  card.append(numbersBox('Gray numbers', table));
   const flagged = rep.rows.filter((r) => r.note);
   if (flagged.length) card.append(el('ul', { class: 'hint' }, ...flagged.map((r) => el('li', {}, el('b', { text: r.name }), ': ' + r.note))));
   for (const n of rep.advice || []) card.append(el('p', { text: n }));
@@ -915,7 +933,7 @@ function renderReport(rep) {
   if (rep.colorRows) box.append(colorCard(rep));
 }
 
-const numbersBox = (...inside) => el('details', {}, el('summary', { text: 'Show the numbers' }), el('div', { class: 'scroll' }, ...inside));
+const numbersBox = (label, ...inside) => el('details', {}, el('summary', { text: 'Show the numbers' }), el('div', { class: 'scroll', tabindex: 0, role: 'region', 'aria-label': label }, ...inside));
 
 function summary(rep, before, after, noun) {
   const sum = el('div', { class: 'summary' });
@@ -934,7 +952,7 @@ function colorCard(rep) {
     summary(rep, rep.colorBefore, rep.colorAfter, 'colors'));
   const rows = rep.colorRows.filter((r) => r.scored);
   if (rows.some((r) => r.before || r.after)) card.append(colorChart(rows));
-  const off = (e) => e ? `${fmt(e.hueDeg || 0)}° / ${fmt(e.satPct || 0)} % / ${fmt(e.lumErrPct || 0)} %` : '–';
+  const off = (e) => e ? `${fmt(e.hueDeg || 0)}° / ${fmt(e.satPct || 0)}% / ${fmt(e.lumErrPct || 0)}%` : '–';
   const table = el('table', {}, el('tr', {},
     ...['Color', 'Error before', 'Error after', 'Off before', 'Off after'].map((h) => el('th', { text: h }))));
   for (const r of rows) {
@@ -945,7 +963,7 @@ function colorCard(rep) {
       el('td', { text: off(r.before) }),
       el('td', { text: off(r.after) })));
   }
-  card.append(numbersBox(table, el('p', { class: 'hint', text: 'Off: hue / saturation / brightness against the target.' })));
+  card.append(numbersBox('Color numbers', table, el('p', { class: 'hint', text: 'Off: hue / saturation / brightness against the target.' })));
   return card;
 }
 

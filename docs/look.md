@@ -13,6 +13,7 @@ Tested with the demo only, in Chromium at phone and laptop size.
 - **Backgrounds are true grays,** without a tint, because the eye adapts to whatever is around the picture. Red, green and blue only stand for the three channels. Green and amber text means good or off target, and the words say so too.
 - **Nothing changes around a pattern that is being measured.** The pattern screens (`screen.js`, `hdr.js`) keep their black surroundings.
 - **The menu drawings are sketches.** They use the names in the TV's profile, and dash the ones that come from similar models. Don't draw them as if they were a screenshot.
+- **It works without a mouse and with a screen reader.** When another screen comes up, the focus goes to its heading (`focusHeading` in `app.js`). Things to press are at least 44 pixels high, a set of choices is named by its question, and everything fits a window 320 pixels wide. Contrast is checked with axe-core.
 - **No files from other servers.** The font, Atkinson Hyperlegible, is in `web/static/fonts`, with its license. Its digits are hard to mix up, and it has a slashed zero.
 
 ## Where things are

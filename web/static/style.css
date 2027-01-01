@@ -45,7 +45,8 @@ h2 { font-size: 30px; line-height: 1.15; margin: 0 0 12px; text-wrap: balance; }
 h3 { font-size: 20px; line-height: 1.25; margin: 0 0 8px; }
 p { margin: 0 0 12px; }
 a { color: var(--accent); }
-:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+h2:focus { outline: none; } /* moved there by the app, not something to press */
+:focus-visible:not(h2) { outline: 3px solid var(--accent); outline-offset: 2px; }
 .lead { color: var(--muted); }
 .hint { color: var(--muted); font-size: 15px; }
 .good { color: var(--good); }
@@ -86,9 +87,10 @@ button.secondary { background: transparent; color: var(--text); }
 button.link { background: none; border: 0; color: var(--text); text-decoration: underline; text-underline-offset: 4px; min-height: 44px; }
 button.wide { width: 100%; }
 button:disabled { opacity: .5; cursor: default; }
-button.small { min-height: 36px; padding: 4px 14px; font-size: 15px; float: right; }
+button.small { min-height: 44px; padding: 4px 14px; font-size: 15px; float: right; }
 footer button.small { float: none; display: block; margin-top: 12px; }
 .go { display: grid; gap: 8px; margin-top: 20px; }
+.go .hint { margin: 0; }
 .go .primary { font-size: 19px; min-height: 58px; }
 .adjust-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 .adjust-row select, .adjust-row input { width: auto; flex: 1 1 140px; margin: 0; }
@@ -120,9 +122,9 @@ footer button.small { float: none; display: block; margin-top: 12px; }
 .ready-list { margin: 0 0 20px; padding-left: 22px; }
 .ready-list li { margin: 8px 0; }
 #answers { margin: 0; }
-#answers div { display: grid; grid-template-columns: 84px 1fr auto; gap: 10px; align-items: center; border-top: 1px solid var(--line); min-height: 52px; }
+#answers div { display: grid; grid-template-columns: 84px 1fr; gap: 10px; align-items: center; border-top: 1px solid var(--line); min-height: 52px; }
 #answers dt { color: var(--muted); }
-#answers dd { margin: 0; }
+#answers dd { margin: 0; display: flex; justify-content: space-between; align-items: center; gap: 10px; }
 #answers button { padding: 0; }
 
 /* A step: the picture, then what to do. Side by side where there is room. */
@@ -148,7 +150,7 @@ footer button.small { float: none; display: block; margin-top: 12px; }
   body:not(.stage) .step-body { padding: 32px; }
 }
 /* On a phone the main button stays in reach. */
-@media (max-width: 859px) { body:not(.stage) #guided :is(#suggestion .go, #read-row) { position: sticky; bottom: 0; background: var(--panel); padding: 10px 0; margin-top: 8px; } }
+@media (max-width: 859px) and (min-height: 560px) { html { scroll-padding-bottom: 190px; } body:not(.stage) #guided :is(#suggestion .go, #read-row) { position: sticky; bottom: 0; background: var(--panel); padding: 10px 0; margin-top: 8px; } }
 .file { color: var(--muted); overflow-wrap: anywhere; }
 .file:empty, #step-message:empty, #suggest-why:empty { display: none; }
 .trouble-row { padding: 10px 0; }
@@ -207,7 +209,7 @@ progress { width: 100%; height: 10px; accent-color: var(--accent); }
 svg text { fill: var(--muted); font-size: 12px; }
 
 /* Graphs */
-#graphs h4 { margin: 8px 0 2px; font-size: 16px; }
+#graphs .plots h3, #tries-plots h3, #hdr .plots h3 { margin: 8px 0 2px; font-size: 16px; }
 .plots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr)); gap: 8px 20px; }
 .plot { position: relative; min-height: 190px; overflow: hidden; touch-action: pan-y; }
 .plot svg { display: block; }
@@ -218,7 +220,7 @@ svg text { fill: var(--muted); font-size: 12px; }
 
 /* Saved profiles */
 #profiles-link { margin-left: auto; white-space: nowrap; padding: 10px 0; }
-@media (max-width: 600px) { header:has(.badge:not(:empty)) h1 { display: none; } }
+@media (max-width: 600px) { header:has(.badge:not(:empty)) h1 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); } }
 .profile-link { display: grid; gap: 2px; padding: 16px 20px; margin-bottom: 10px; color: var(--text); text-decoration: none; }
 .profile-link:hover { box-shadow: inset 0 0 0 2px var(--accent); }
 #profiles .card h3:not(:first-child) { margin-top: 24px; }

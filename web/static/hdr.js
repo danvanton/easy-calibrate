@@ -121,7 +121,12 @@ function renderHDR(allowed) {
   $('hdr').dataset.for = key;
   const kids = { place: hdrPlace, measure: hdrReading, load: hdrLoading, check: hdrReading, review: hdrReview, done: hdrDone, reverted: hdrReverted }[run.phase](run);
   const error = run.error ? [el('p', { class: 'error', role: 'alert', text: run.error })] : [];
+  // What had the focus is drawn again, such as the Stop button after each reading.
+  const was = $('hdr').contains(document.activeElement) && document.activeElement.matches('button, h2') && document.activeElement.textContent;
   $('hdr').replaceChildren(...error, ...kids);
+  const again = was && [...$('hdr').querySelectorAll('button, h2')].find((b) => b.textContent === was);
+  if (again && again.tagName === 'H2') again.tabIndex = -1;
+  if (again) again.focus({ preventScroll: true });
   return true;
 }
 
@@ -174,7 +179,7 @@ function hdrDetails(run) {
     const balances = grays.map((r) => ({ R: r.balance[0], G: r.balance[1], B: r.balance[2] }));
     const every = sets.flatMap(([, s]) => s.filter((r) => r.balance && !r.unsure).flatMap((r) => r.balance));
     const plot = el('div', { class: 'plot' });
-    plots.append(el('div', {}, el('h4', { text: name }), plot));
+    plots.append(el('div', {}, el('h3', { text: name }), plot));
     drawLines(plot, {
       label: `Red, green and blue in each gray, ${name.toLowerCase()}`, ref: 100, y: balanceAxis(every, 5),
       xs: grays.map((r, i) => (i % 2 ? null : [`${r.level}%`])), series: balanceSeries(balances),
@@ -186,8 +191,8 @@ function hdrDetails(run) {
     ...last.map((_, i) => el('tr', {}, el('td', { text: last[i].name }), el('td', { text: nits(last[i].want) }),
       ...sets.flatMap(([, s]) => [el('td', { text: nits(s[i].got) }), el('td', { text: s[i].unsure ? '–' : fmt(s[i].de) })]))));
   return el('div', { class: 'card' }, el('h3', { text: 'Red, green and blue in the grays' }),
-    el('p', { class: 'hint', text: 'All three at 100 % is a gray without a tint.' }), plots,
-    el('details', {}, el('summary', { text: 'Show the numbers' }), el('div', { class: 'scroll' }, table),
+    el('p', { class: 'hint', text: 'All three at 100% is a gray without a tint.' }), plots,
+    el('details', {}, el('summary', { text: 'Show the numbers' }), el('div', { class: 'scroll', tabindex: 0, role: 'region', 'aria-label': 'Numbers' }, table),
       el('p', { class: 'hint', text: 'Brightness in nits, error in delta E 2000. Grays under 2 nits have no error number, because meters like the Spyder5 can’t see color that dark.' })));
 }
 
@@ -214,7 +219,7 @@ function hdrReview(run) {
 }
 
 function hdrDone(run) {
-  const trims = el('div', { class: 'grid3' }, ...['Red', 'Green', 'Blue'].map((c, i) => el('label', {}, c + ' %',
+  const trims = el('div', { class: 'grid3' }, ...['Red', 'Green', 'Blue'].map((c, i) => el('label', {}, c + ', %',
     el('input', { type: 'number', min: '-15', max: '15', step: '1', value: String(run.options.trim[i]), 'data-trim': '' }))));
   const old = run.display.profile;
   return [pictured(hdrRamps(run), run.afterScore.grayAvg < 3 ? 'Your grays are on target' : 'The correction is on', hdrTiles(run), ...notesOf(run),

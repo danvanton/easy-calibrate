@@ -133,7 +133,7 @@ const TARGET = { name: 'Target', color: 'var(--muted)', dash: '5 4' };
 function figure(title, items, opt, later) {
   const box = el('div', { class: 'plot' });
   later.push(() => drawLines(box, opt));
-  return el('div', {}, el('h4', { text: title }), legend(items), box);
+  return el('div', {}, el('h3', { text: title }), legend(items), box);
 }
 
 function numbers(head, rows) {
@@ -214,7 +214,7 @@ function renderSteps(g, later) {
   const pts = g.points;
   const final = g.phase === 'sweep';
   const read = pts.filter((p) => p.y !== undefined).length;
-  $('steps-title').textContent = `${final ? 'Every gray step, final sweep' : 'Every gray step, before adjusting'}${read < pts.length ? ` (${read} of ${pts.length} read)` : ''}`;
+  $('steps-title').textContent = `${final ? 'Every gray step, after adjusting' : 'Every gray step, before adjusting'}${read < pts.length ? ` (${read} of ${pts.length} read)` : ''}`;
   const xs = pts.map((p) => (p.level % 20 === 0 ? [`${p.level}%`] : null));
   const series = balanceSeries(pts.map((p) => p.balance));
   const tip = (i) => {

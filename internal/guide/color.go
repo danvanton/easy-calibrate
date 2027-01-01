@@ -178,7 +178,7 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 			nextColor(s, color)
 			return Step{}, true
 		}
-		return Step{Kind: "read", Phase: phase, Cycle: 1, Patch: &p, Title: "Colors: measure the reference",
+		return Step{Kind: "read", Phase: phase, Cycle: 1, Patch: &p, Title: "Measure white for the colors",
 			Message: "The grayscale is done; now the colors. Press Read when the file is playing. Colors are scored against this white."}, false
 	}
 

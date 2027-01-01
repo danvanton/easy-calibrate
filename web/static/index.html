@@ -95,9 +95,9 @@ Light sensor: Off</textarea></label>
       </div>
       <div class="page" data-page="values" hidden>
         <h2>Brightness, Contrast and white balance</h2>
-        <p class="lead">Enter what the <span class="device">TV</span> shows now, also where it says 0.</p>
+        <p class="lead">Enter what the <span class="device">TV</span> shows now, even where it says 0.</p>
         <div id="start-values">
-          <p class="hint" id="kept-values" hidden>Filled in from the session you just ended. Check them against the <span class="device">TV</span>, above all if you changed the picture mode or input.</p>
+          <p class="hint" id="kept-values" hidden>Filled in from the session you just ended. Check them against the <span class="device">TV</span>, especially if you changed the picture mode or input.</p>
           <div class="grid3" id="controls-grid"></div>
         </div>
         <p class="hint monitor-only">Red, Green and Blue are in the color temperature menu, under a choice often called User or Custom. Pick that one, or they can't be changed.</p>
@@ -128,12 +128,12 @@ Light sensor: Off</textarea></label>
             <select name="sdrGamma"><option value="bt1886">BT.1886</option><option value="2.2">Gamma 2.2</option><option value="2.4">Gamma 2.4</option></select>
           </label>
           <label class="monitor-only">Gray steps
-            <select name="monitorStep"><option value="10">10 % (11 steps)</option><option value="5">5 % (21 steps)</option></select>
+            <select name="monitorStep"><option value="10">10% (11 steps)</option><option value="5">5% (21 steps)</option></select>
           </label>
           <div class="grid3">
             <label>Target error (delta E 2000) <input name="passDE" type="number" step="0.1" value="3.0" min="0.5" max="10"></label>
-            <label>Brightest gain patch % <input name="gainLevel" type="number" value="80" min="50" max="100"></label>
-            <label class="tv-only">Offset patch % <input name="offsetLevel" type="number" value="20" min="10" max="40"></label>
+            <label>Gray used for Gain, % <input name="gainLevel" type="number" value="80" min="50" max="100"></label>
+            <label class="tv-only">Gray used for Offset, % <input name="offsetLevel" type="number" value="20" min="10" max="40"></label>
           </div>
         </details>
       </div>
@@ -156,7 +156,7 @@ Light sensor: Off</textarea></label>
             <p><b>Spyder4 and Spyder5 display types (optional).</b> The meter works without this. It adds the maker's settings for more kinds of screen, copied from the Datacolor software you already have. We aren't allowed to include them.</p>
             <label>Datacolor installer file <input name="vendorFile" placeholder="leave empty if the Datacolor software is installed here"></label>
             <button type="button" id="vendor-data" class="secondary">Add the display types</button>
-            <p class="hint" id="setup-result"></p>
+            <p class="hint" id="setup-result" role="status"></p>
           </details>
           <details>
             <summary>Meter options</summary>
@@ -174,17 +174,17 @@ Light sensor: Off</textarea></label>
       </div>
       <div class="page" data-page="patterns" hidden>
         <h2>Put the patterns on a USB stick</h2>
-        <p class="lead">Make the files, copy the folder to the stick, then plug it into the TV. Made them before? Carry on.</p>
+        <p class="lead">Make the files, copy the folder to the stick, then plug it into the TV. If the stick already has them, continue.</p>
         <div class="adjust-row"><button type="button" id="make-patterns" class="secondary">Make pattern files</button>
         <button type="button" id="cancel-patterns" class="secondary" hidden>Cancel</button></div>
         <div id="job" class="hint" role="status"></div>
-        <p>Format the stick as FAT32 or NTFS, not exFAT. Many TVs can't read that.</p>
+        <p>Format the stick as FAT32 or NTFS. Many TVs can't read exFAT.</p>
         <details>
           <summary>Folder, gray steps and other options</summary>
           <label>Folder <input name="patternDir"></label>
           <div class="grid3">
             <label>Gray steps
-              <select name="step"><option value="10">10 % (11 files)</option><option value="5">5 % (21 files)</option></select>
+              <select name="step"><option value="10">10% (11 files)</option><option value="5">5% (21 files)</option></select>
             </label>
             <label>Window size % <input name="window" type="number" value="10" min="1" max="100"></label>
             <label>Minutes per file <input name="minutes" type="number" value="10" min="1" max="60"></label>
@@ -251,8 +251,8 @@ Light sensor: Off</textarea></label>
           <div class="grid3" id="adj-fields"></div>
           <label class="inline" id="adj-fix-row"><input type="checkbox" id="adj-fix"> <span>I didn't change the <span class="device">TV</span>. The app just has the wrong numbers</span></label>
         </div>
-        <p class="hint" id="close-menu">Then close the menu, or slide it away from the meter.</p>
         <div class="go">
+          <p class="hint" id="close-menu">Then close the menu, or slide it away from the meter.</p>
           <button id="adj-save" class="primary"></button>
           <button type="button" id="adj-other" class="link">It says something else</button>
         </div>
@@ -329,20 +329,20 @@ Light sensor: Off</textarea></label>
       <div id="tries">
         <h3 id="tries-title"></h3>
         <div id="tries-plots"></div>
-        <details><summary>Show the numbers</summary><div id="tries-numbers" class="scroll"></div></details>
+        <details><summary>Show the numbers</summary><div id="tries-numbers" class="scroll" tabindex="0" role="region" aria-label="Numbers of the last readings"></div></details>
       </div>
       <details id="steps-graph">
         <summary id="steps-title"></summary>
         <div id="steps-plots" class="plots"></div>
         <p id="steps-note" class="hint"></p>
-        <details><summary>Show the numbers</summary><div id="steps-numbers" class="scroll"></div></details>
+        <details><summary>Show the numbers</summary><div id="steps-numbers" class="scroll" tabindex="0" role="region" aria-label="Numbers for every gray step"></div></details>
       </details>
     </div>
 
     <div class="session off-stage">
       <details>
         <summary>Log</summary>
-        <ul id="log" class="log"></ul>
+        <ul id="log" class="log" tabindex="0" aria-label="Log"></ul>
         <p class="hint" id="session-path"></p>
       </details>
       <details>

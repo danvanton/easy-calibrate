@@ -74,7 +74,7 @@ function renderAnswers() {
   $('answers').replaceChildren(...rows.map(([, name, value, page]) => {
     const b = button('Change', 'link', () => goToPage(page));
     b.setAttribute('aria-label', `Change ${name.toLowerCase()}`);
-    return el('div', {}, el('dt', { text: name }), el('dd', { text: value }), b);
+    return el('div', {}, el('dt', { text: name }), el('dd', {}, el('span', { text: value }), b));
   }));
 }
 

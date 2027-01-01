@@ -137,6 +137,13 @@ function drawTiles() {
     TILES[box.dataset.tile](svg);
     box.replaceChildren(svg);
   }
+  // The question is the name of its group of choices.
+  for (const box of document.querySelectorAll('.tiles')) {
+    const h = box.closest('.page').querySelector('h2');
+    h.id = 'ask-' + box.closest('.page').dataset.page;
+    box.setAttribute('role', 'radiogroup');
+    box.setAttribute('aria-labelledby', h.id);
+  }
 }
 
 // ---------- How far along it is ----------

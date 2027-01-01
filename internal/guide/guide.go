@@ -106,7 +106,7 @@ func StopMessage(reason string) string {
 	case StopFar:
 		return fmt.Sprintf("Stopped %.0f from where it started. Needing more than that usually means another setting is the cause, such as Gamma, and it can hide detail in dark scenes.", maxBrightTotal)
 	case StopLimit:
-		return "Stopped after many adjustments on this patch."
+		return "Stopped after many adjustments."
 	}
 	return reason
 }
@@ -350,7 +350,7 @@ func sweepStep(s *session.Session) (Step, bool) {
 		p := p
 		title := "Measure before adjusting"
 		if s.Phase == PhaseSweep {
-			title = "Final sweep"
+			title = "Measure everything again"
 		}
 		return Step{
 			Kind: "read", Phase: s.Phase, Cycle: s.Cycle, Patch: &p, Title: title,
@@ -384,7 +384,7 @@ func whiteStep(s *session.Session) (Step, bool) {
 	}
 	p := s.Patch(100)
 	return Step{
-		Kind: "read", Phase: PhaseWhite, Cycle: s.Cycle, Patch: &p, Title: "Measure peak white",
+		Kind: "read", Phase: PhaseWhite, Cycle: s.Cycle, Patch: &p, Title: "Measure white",
 		Message: readFile + " Errors are scored against your TV's own white, so the app needs it first.",
 	}, false
 }
@@ -442,7 +442,7 @@ func drift(rs []session.Reading) float64 {
 func noiseStep(s *session.Session) (Step, bool) {
 	rs := s.PhaseReadings(PhaseNoise, 1)
 	p := gainPatch(s)
-	step := Step{Kind: "read", Phase: PhaseNoise, Cycle: 1, Patch: &p, Title: "Check meter noise"}
+	step := Step{Kind: "read", Phase: PhaseNoise, Cycle: 1, Patch: &p, Title: "Check how steady the readings are"}
 	if n := len(rs); n < NoiseReads {
 		step.Message = fmt.Sprintf("Keep the meter still: it will read %d times to learn how steady it is (reading %d of %d).",
 			NoiseReads, n+1, NoiseReads)
@@ -581,7 +581,7 @@ func bestStep(s *session.Session) (Step, bool) {
 		return Step{}, true
 	}
 	best := bestCycle(s)
-	why := fmt.Sprintf("Round %d had the lowest overall error, so the final sweep should measure its values.", best.Cycle)
+	why := fmt.Sprintf("Round %d had the lowest overall error, so its values are the ones to measure at the end.", best.Cycle)
 	var changes []Suggestion
 	for _, k := range session.WhiteBalanceControls {
 		if from, to := s.Controls[k], best.Controls[k]; from != to {
@@ -592,7 +592,7 @@ func bestStep(s *session.Session) (Step, bool) {
 		return Step{
 			Kind: "adjust", Phase: PhaseBest, Cycle: s.Cycle,
 			Title:   "Set the best values",
-			Message: "Gain and Offset kept trading error, so go back to the best round's values in the TV's white balance menu.",
+			Message: "Gain and Offset kept undoing each other, so go back to the best round's values in the TV's white balance menu.",
 			Changes: changes, Controls: session.WhiteBalanceControls,
 		}, false
 	}
