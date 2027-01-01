@@ -36,7 +36,12 @@ type Sim struct {
 	// Lasting is how much darker (0.18 for 18 %) middle grays come out after
 	// something brighter than after something darker, as on an AORUS FV43U.
 	Lasting float64
-	bright  bool // the last clearly dark or bright patch was bright
+	// Jump is the signal from which a channel is at its full light, after
+	// giving only 60 % of what HDR10 asks below it. 0 for none. With Boost,
+	// it is the light behind all channels that jumps.
+	Jump   float64
+	Boost  bool
+	bright bool // the last clearly dark or bright patch was bright
 
 	// Transposed applies the matrix the wrong way round, and Stubborn ignores
 	// new profiles, for tests.
@@ -178,6 +183,18 @@ func (s *Sim) XYZ() colorsci.XYZ {
 		l[c] = 100 * math.Pow(colorsci.PQToNits(v[c])/100, s.Gamma[c])
 		// Runs out of brightness softly, as monitors do.
 		l[c] = s.Max[c] * math.Pow(1-math.Exp(-math.Pow(l[c]/s.Max[c], 4)), 0.25)
+	}
+	if s.Jump > 0 {
+		top := math.Max(v[0], math.Max(v[1], v[2]))
+		for c := range l {
+			l[c] = 0.6 * colorsci.PQToNits(v[c])
+			if s.Boost && top >= s.Jump {
+				l[c] *= 1.3
+			} else if !s.Boost && v[c] >= s.Jump {
+				l[c] = s.Max[c]
+			}
+			l[c] = math.Min(l[c], s.Max[c])
+		}
 	}
 	if s.shown.Kind == Full {
 		for c := range l {

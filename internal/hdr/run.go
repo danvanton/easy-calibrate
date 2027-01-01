@@ -47,6 +47,7 @@ type State struct {
 	After    []Reading `json:"after,omitempty"`
 	Notes    []string  `json:"notes,omitempty"`
 	Error    string    `json:"error,omitempty"`
+	Busy     bool      `json:"busy,omitempty"` // something is running, so this will change
 
 	// Worked out from the readings.
 	BeforeScore  *Score   `json:"beforeScore,omitempty"`
@@ -161,7 +162,9 @@ func (r *Runner) Installed() []Installed {
 func (r *Runner) State() State {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return r.st.scored()
+	st := r.st.scored()
+	st.Busy = r.busy
+	return st
 }
 
 func (st State) scored() State {
@@ -178,8 +181,10 @@ func (st State) scored() State {
 
 var errBusy = errors.New("wait until the current step is finished, or stop it")
 
-// start runs f on its own, unless something is running already.
-func (r *Runner) start(from []Phase, f func(context.Context) error) error {
+// start runs f on its own, unless something is running already. The phase is
+// set before it returns, so that nobody sees the old one and thinks that
+// nothing happened.
+func (r *Runner) start(from []Phase, to Phase, f func(context.Context) error) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.busy {
@@ -191,6 +196,7 @@ func (r *Runner) start(from []Phase, f func(context.Context) error) error {
 	ctx, cancel := context.WithCancel(context.Background())
 	r.busy, r.cancel, r.done = true, cancel, make(chan struct{})
 	r.st.Error = ""
+	r.st.Phase = to
 	done := r.done
 	go func() {
 		defer close(done)
@@ -200,7 +206,9 @@ func (r *Runner) start(from []Phase, f func(context.Context) error) error {
 		defer r.mu.Unlock()
 		r.busy, r.cancel = false, nil
 		r.st.Patch = ""
-		if err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, ErrStopped) {
+		if errors.Is(err, ErrStopped) {
+			r.st.Error = "Stopped, because the patterns were clicked or Esc was pressed. Your color profile is the same as before."
+		} else if err != nil && !errors.Is(err, context.Canceled) {
 			r.st.Error = err.Error()
 		}
 		r.save()
@@ -286,8 +294,8 @@ func (r *Runner) update(f func(*State)) {
 
 // Measure reads the monitor without any correction.
 func (r *Runner) Measure() error {
-	return r.start([]Phase{Placing}, func(ctx context.Context) (err error) {
-		r.update(func(st *State) { st.Phase, st.Before, st.Notes = Measuring, nil, nil })
+	return r.start([]Phase{Placing}, Measuring, func(ctx context.Context) (err error) {
+		r.update(func(st *State) { st.Before, st.Notes = nil, nil })
 		defer func() {
 			r.closeScreen()
 			if err != nil { // back to placing the meter
@@ -303,7 +311,7 @@ func (r *Runner) Measure() error {
 		if err := r.beginNeutral(ctx, key); err != nil {
 			return err
 		}
-		readings, err := r.read(ctx, Plan(), func(st *State, rs []Reading) { st.Before = rs })
+		readings, err := r.read(ctx, Plan(), more, func(st *State, rs []Reading) { st.Before = rs })
 		r.mu.Lock()
 		e := r.endNeutral(key)
 		r.mu.Unlock()
@@ -534,8 +542,9 @@ func sleep(ctx context.Context, d time.Duration) error {
 	}
 }
 
-// read shows the patches one by one and reads each.
-func (r *Runner) read(ctx context.Context, plan []Patch, keep func(*State, []Reading)) ([]Reading, error) {
+// read shows the patches one by one and reads each. At the end of the plan,
+// more (if any) says what else to read.
+func (r *Runner) read(ctx context.Context, plan []Patch, more func([]Reading) []Patch, keep func(*State, []Reading)) ([]Reading, error) {
 	r.mu.Lock()
 	r.st.Progress, r.st.Total = 0, len(plan)
 	if r.screen == nil {
@@ -550,7 +559,8 @@ func (r *Runner) read(ctx context.Context, plan []Patch, keep func(*State, []Rea
 		return nil, errors.New("the meter isn't connected any more. Start again")
 	}
 	var out []Reading
-	for i, p := range plan {
+	for i := 0; i < len(plan); i++ {
+		p := plan[i]
 		r.update(func(st *State) { st.Progress, st.Patch = i, p.Name })
 		if err := w.Show(p, float64(i)/float64(len(plan))); err != nil {
 			return nil, err
@@ -580,6 +590,10 @@ func (r *Runner) read(ctx context.Context, plan []Patch, keep func(*State, []Rea
 		}
 		out = append(out, Reading{Patch: p, XYZ: got.XYZ, Raw: got.Raw, Time: time.Now()})
 		r.update(func(st *State) { keep(st, slices.Clone(out)) })
+		if more != nil && i == len(plan)-1 {
+			plan = append(plan, more(out)...)
+			r.update(func(st *State) { st.Total = len(plan) })
+		}
 	}
 	return out, nil
 }
@@ -587,31 +601,41 @@ func (r *Runner) read(ctx context.Context, plan []Patch, keep func(*State, []Rea
 // Apply makes the correction, has Windows use it, and measures again. If that
 // comes out worse, the earlier profile is put back.
 func (r *Runner) Apply(opt Options) error {
-	return r.start([]Phase{Review, Done, Reverted}, func(ctx context.Context) (err error) {
+	return r.start([]Phase{Review, Done, Reverted}, Loading, func(ctx context.Context) (err error) {
 		opt.Trim = [3]float64{} // by eye comes after measuring: see TrimWhite
 		st := r.State()
 		c, err := Solve(st.Before, opt)
 		if err != nil {
+			r.update(func(st *State) { st.Phase = Review })
 			return err
 		}
-		r.update(func(st *State) { st.Phase, st.Options, st.After, st.Notes = Loading, opt, nil, Doubts(st.Before) })
+		r.update(func(st *State) {
+			st.Options, st.After, st.Notes = opt, nil, Doubts(st.Before)
+			if c.Limited {
+				st.Notes = append(st.Notes, fmt.Sprintf("The brightest neutral white the app could find is %.0f nits, so the correction stops there.", c.Peak))
+			}
+		})
 		defer r.closeScreen()
 		if err := r.use(ctx, c); err != nil {
 			r.update(func(st *State) { st.Phase = Review })
 			return err
 		}
 		r.update(func(st *State) { st.Phase = Checking })
-		after, err := r.read(ctx, CheckPlan(), func(st *State, rs []Reading) { st.After = rs })
+		after, err := r.read(ctx, CheckPlan(), nil, func(st *State, rs []Reading) { st.After = rs })
 		if err != nil {
 			// Unchecked corrections aren't left on.
 			r.update(func(st *State) { st.Phase, st.After, st.Profile = Review, nil, "" })
-			return errors.Join(err, r.Undo(st.Display.Key))
+			if e := r.Undo(st.Display.Key); e != nil {
+				return fmt.Errorf("checking the correction ended early (%v), and taking it off failed: %v", err, e) // not wrapped, so that it is always shown
+			}
+			return err
 		}
 		was, _ := Evaluate(st.Before)
 		is, _ := Evaluate(after)
 		if is.Total() >= was.Total() {
 			if err := r.Undo(st.Display.Key); err != nil {
-				return err
+				r.update(func(st *State) { st.Phase = Done })
+				return fmt.Errorf("the correction made it worse, but taking it off failed: %w", err)
 			}
 			r.update(func(st *State) { st.Phase, st.Profile = Reverted, "" })
 			return nil
@@ -644,7 +668,8 @@ func (r *Runner) use(ctx context.Context, c *Correction) error {
 // TrimWhite changes the white of the correction in use by eye. It isn't
 // measured again: the meter would only say that white moved.
 func (r *Runner) TrimWhite(trim [3]float64) error {
-	return r.start([]Phase{Done}, func(ctx context.Context) error {
+	return r.start([]Phase{Done}, Loading, func(ctx context.Context) error {
+		defer r.update(func(st *State) { st.Phase = Done })
 		st := r.State()
 		opt := st.Options
 		opt.Trim = trim

@@ -42,7 +42,7 @@ func measured(t *testing.T, r *Runner, s *Sim) {
 	t.Helper()
 	must(t, r.Begin(simKey, SimMeter{Sim: s}))
 	must(t, r.Measure())
-	if st := wait(t, r); st.Phase != Review || st.Error != "" || len(st.Before) != len(Plan()) {
+	if st := wait(t, r); st.Phase != Review || st.Error != "" || len(st.Before) < len(Plan()) {
 		t.Fatalf("after measuring: %s %q, %d readings", st.Phase, st.Error, len(st.Before))
 	}
 }
@@ -199,8 +199,59 @@ func TestRefusedReadingsAreKept(t *testing.T) {
 	must(t, err)
 	var st State
 	must(t, json.Unmarshal(b, &st))
-	if len(st.Before) != len(Plan()) || st.Error == "" {
+	if len(st.Before) < len(Plan()) || st.Error == "" {
 		t.Errorf("%d readings, error %q", len(st.Before), st.Error)
+	}
+	onlyOriginal(t, s)
+}
+
+// The page asks for the state right after starting a step, and only asks again
+// if something is going on.
+func TestStepsShowAtOnce(t *testing.T) {
+	s := NewSim()
+	r := runner(t, s, "")
+	must(t, r.Begin(simKey, SimMeter{Sim: s}))
+	for _, step := range []struct {
+		do   func() error
+		want Phase
+	}{
+		{r.Measure, Review},
+		{func() error { return r.Apply(Options{Curve: true, Colors: true}) }, Done},
+		{func() error { return r.TrimWhite([3]float64{0, 0, -2}) }, Done},
+	} {
+		before := r.State().Phase
+		release := make(chan struct{})
+		s.OnShow = func(Patch) { <-release }
+		must(t, step.do())
+		if st := r.State(); st.Phase == before || !st.Busy {
+			t.Errorf("after %s: %s, busy %v", before, st.Phase, st.Busy)
+		}
+		close(release)
+		if st := wait(t, r); st.Phase != step.want || st.Busy || st.Error != "" {
+			t.Errorf("then %s, busy %v, error %q", st.Phase, st.Busy, st.Error)
+		}
+	}
+}
+
+type clicked struct{ Screen }
+
+func (clicked) Check() error { return ErrStopped }
+
+type clickedSystem struct{ *Sim }
+
+func (c clickedSystem) Open(key string) (Screen, error) {
+	s, err := c.Sim.Open(key)
+	return clicked{s}, err
+}
+
+func TestClickDuringTheCheckSaysSo(t *testing.T) {
+	s := NewSim()
+	r := runner(t, s, "")
+	measured(t, r, s)
+	r.sys = clickedSystem{s}
+	must(t, r.Apply(Options{Curve: true, Colors: true}))
+	if st := wait(t, r); st.Phase != Review || !strings.Contains(st.Error, "clicked") || st.Profile != "" {
+		t.Errorf("%s, error %q, profile %q", st.Phase, st.Error, st.Profile)
 	}
 	onlyOriginal(t, s)
 }

@@ -2,14 +2,14 @@
 
 With HDR on, most monitors lock their color controls. So the app doesn't guide the monitor's menu here. It makes a **Windows HDR color profile**, which the graphics card applies to everything on the screen. On one PC (Windows 11, GeForce RTX 5070 Ti) such a profile was seen to reach the desktop and an HDR game, Avatar: Frontiers of Pandora, in borderless and fullscreen.
 
-**Status: not yet measured on a real monitor.** The math and the steps are tested against a simulated one, and the pattern window's pixels on Windows in software.
+**Status: measured and corrected on one real monitor** (see below). Otherwise the math and the steps are tested against a simulated one, and the pattern window's pixels on Windows in software.
 
 Windows 11 only. On other systems, and without a meter, the demo works. The code is in `internal/hdr`, the page in `web/static/hdr.js`.
 
 ## Steps
 
 1. **Put the meter on the square.** A small square is on top of everything, in the middle of the monitor.
-2. **Measure.** 38 patterns: grays from black to full white, colors, and some checks. If the active profile already corrects something, a neutral one takes its place meanwhile.
+2. **Measure.** About 45 to 50 patterns: grays from black to full white, colors, and some checks. If the active profile already corrects something, a neutral one takes its place meanwhile.
 3. **Correct and check.** The app makes the profile, has Windows use it, and measures again. If the result is worse overall, the earlier profile comes back by itself.
 4. **Keep it or take it off.** White can also be changed by eye.
 
@@ -25,7 +25,7 @@ The monitor is taken to be three channels, each with its own curve, that add up 
 
 - **Matrix:** the color of each channel, fitted to Rec.709 colors at about 100 nits. P3 colors are measured too, but only to check.
 - **Curves:** each channel's light for each gray. The profile's curves undo them, so that every gray is neutral and as bright as HDR10 asks.
-- **The top:** the brightest white is where the first channel runs out. Above that the curves are flat, or the brightest whites would be tinted. This costs a little peak brightness. The profile tells games the new peak.
+- **The top:** the plan's steps are too far apart where a monitor runs out of brightness, so the app reads five more grays there. Then it tries mixes of red, green and blue, up to eight, to find the brightest neutral white (`top.go`). The curves end there and stay flat, or the brightest whites would be tinted. If no mix is neutral enough, they end at the brightest gray whose readings can be trusted, which costs peak brightness, and the app says so. The profile tells games the new peak.
 - **The dark end:** under 2 nits the meter's color isn't trusted (a Spyder5 misses blue there), so those grays get the color correction of the 2-nit one.
 
 Readings that can't be right, such as a brighter gray measuring darker, stop the calibration with a reason. Drift, and bright colors that don't add up to white, give a note. Grays under 10 nits may be much too dark, because local dimming does that. Refused readings are kept in `hdr/<date>-refused.json` in the sessions folder.
@@ -49,6 +49,8 @@ What to put back is written to `hdr/undo.json` in the sessions folder before any
 First run on an AORUS FV43U in HDR 1000 with a Spyder5 (2026-12-31, before correcting): about 30 to 40 % darker than HDR10 asks from 40 % gray up, brightest white 788 nits, red 10 to 15 % low. Red, green and blue added up to white within 2 %.
 
 The same 50 % gray read 62 nits after a darker patch and 51 to 52 after a brighter one, with the same tint. So the grays are read from dark to bright, and a dark gray comes before the colors. The repeats are only compared, and the correction isn't worked out from them.
+
+The first correction on it (GeForce RTX 5070 Ti, matrix and curves both applied) took the gray error from 4.0 to 2.1, the color error from 8.6 to 1.9 and the brightness of the grays from 27 to 2 % off. 20 to 70 % gray came out neutral. 75 % and up kept their tint: the monitor goes from 625 to 788 nits between 75 and 80 % signal, most of it by 77 %, and the app had assumed an even rise. That is why the top is now searched. That search hasn't been tried on a real monitor yet.
 
 ## Not known yet
 

@@ -36,6 +36,9 @@ type Correction struct {
 	Curves [3][]float64
 	Peak   float64 // the brightest white afterwards, in nits
 	Full   float64 // the brightest full white screen afterwards
+	// Limited: no neutral white was found near the monitor's peak, so the
+	// brightest white is clearly darker than it could be.
+	Limited bool
 }
 
 const (
@@ -183,35 +186,9 @@ func Solve(rs []Reading, opt Options) (*Correction, error) {
 		}
 	}
 	gs := grays(rs)
-	ref := gs[slices.IndexFunc(gs, func(g grayPoint) bool { return g.want == colorNits })]
-	black, _ := meanOf(rs, Gray, 0)
-
-	curves := [3]response{{{refLevel / 100.0, 1}}, {{refLevel / 100.0, 1}}, {{refLevel / 100.0, 1}}}
-	var panel mat
-	for range 8 {
-		panel = to2020
-		if opt.Colors {
-			var err error
-			if panel, err = fitPanel(rs, gs, curves, black); err != nil {
-				return nil, err
-			}
-		}
-		// The reference gray must come out exactly.
-		s := panel.inverse().apply(fromXYZ(ref.got))
-		for c := range s {
-			if !(s[c] > 0) {
-				return nil, errors.New("the gray readings are too far from gray to correct")
-			}
-			s[c] /= ref.want
-		}
-		panel = panel.scaleCols(s)
-		var err error
-		if curves, err = channelCurves(gs, panel); err != nil {
-			return nil, err
-		}
-		if !opt.Colors {
-			break
-		}
+	panel, curves, err := model(rs, opt.Colors)
+	if err != nil {
+		return nil, err
 	}
 	var trim vec
 	top := math.Max(opt.Trim[0], math.Max(opt.Trim[1], opt.Trim[2]))
@@ -225,14 +202,46 @@ func Solve(rs []Reading, opt Options) (*Correction, error) {
 	gain := m.apply(fromXYZ(colorsci.D65(1)))[1]
 	out := &Correction{Matrix: m.mul(mat{{1 / gain, 0, 0}, {0, 1 / gain, 0}, {0, 0, 1 / gain}})}
 
-	// The brightest white that all three channels can reach together. Above
-	// it the curves stay flat, or the brightest whites would take a tint.
+	// The brightest white that all three channels can reach together with
+	// signals whose effect is known. Above it the curves go to the brightest
+	// neutral white that was found, if any, and then stay flat, or the
+	// brightest whites would take a tint.
 	need := panel.inverse().apply(to2020.apply(trim))
 	var tables [3][]float64
-	limit := math.Inf(1)
+	known := math.Inf(1)
+	last := gs[len(gs)-1].v
+	if below, _, ok := knee(rs); ok {
+		last = below.v
+	}
 	for c := range 3 {
 		tables[c] = curves[c].table()
-		limit = math.Min(limit, tables[c][len(tables[c])-1]/need[c])
+		known = math.Min(known, curves[c].light(last)/need[c])
+	}
+	limit := known
+	var ends [3]float64
+	for c := range 3 {
+		ends[c] = signal(tables[c], need[c]*known)
+	}
+	if s, nits, ok := brightestWhite(rs, panel); ok {
+		for c := range s {
+			s[c] = colorsci.NitsToPQ(colorsci.PQToNits(s[c]) * trim[c])
+			ok = ok && s[c] >= ends[c]
+		}
+		if ok && nits > known {
+			limit, ends = nits, s
+		}
+	}
+	// send is the signal for a channel that gives a white of this many nits.
+	send := func(c int, nits float64) float64 {
+		if nits <= known {
+			return signal(tables[c], need[c]*nits)
+		}
+		at := signal(tables[c], need[c]*known)
+		from, to := colorsci.NitsToPQ(known), colorsci.NitsToPQ(limit)
+		if to <= from {
+			return at
+		}
+		return at + (ends[c]-at)*math.Min((colorsci.NitsToPQ(nits)-from)/(to-from), 1)
 	}
 	// How bright a gray should be when limit nits of it can be reached.
 	bright := func(nits float64) float64 { return nits }
@@ -250,7 +259,7 @@ func Solve(rs []Reading, opt Options) (*Correction, error) {
 		out.Curves[c] = make([]float64, curveSize)
 		for i := range out.Curves[c] {
 			nits := colorsci.PQToNits(float64(i)/(curveSize-1)) * gain / need[c]
-			v := signal(tables[c], need[c]*math.Min(bright(nits), limit))
+			v := send(c, bright(nits))
 			if i > 0 {
 				v = math.Max(v, out.Curves[c][i-1])
 			}
@@ -262,11 +271,51 @@ func Solve(rs []Reading, opt Options) (*Correction, error) {
 		peak = math.Max(peak, g.got.Y)
 	}
 	out.Peak = math.Min(peak, limit*to2020.apply(trim)[1])
+	out.Limited = limit == known && known < 0.9*peak
 	out.Full = out.Peak
 	if f, n := meanOf(rs, Full, 100); n > 0 {
 		out.Full = math.Min(out.Peak, f.Y*out.Peak/peak)
 	}
 	return out, nil
+}
+
+// model works out the panel matrix and the channels' curves. Without colors,
+// the panel is taken to be exactly BT.2020.
+func model(rs []Reading, colors bool) (panel mat, curves [3]response, err error) {
+	gs := grays(rs)
+	ref := gs[slices.IndexFunc(gs, func(g grayPoint) bool { return g.want == colorNits })]
+	black, _ := meanOf(rs, Gray, 0)
+
+	curves = [3]response{{{refLevel / 100.0, 1}}, {{refLevel / 100.0, 1}}, {{refLevel / 100.0, 1}}}
+	for range 8 {
+		panel = to2020
+		if colors {
+			if panel, err = fitPanel(rs, gs, curves, black); err != nil {
+				return panel, curves, err
+			}
+		}
+		// The reference gray must come out exactly.
+		s := panel.inverse().apply(fromXYZ(ref.got))
+		for c := range s {
+			if !(s[c] > 0) {
+				return panel, curves, errors.New("the gray readings are too far from gray to correct")
+			}
+			s[c] /= ref.want
+		}
+		panel = panel.scaleCols(s)
+		if curves, err = channelCurves(gs, panel); err != nil {
+			return panel, curves, err
+		}
+		if !colors {
+			break
+		}
+	}
+	return panel, curves, nil
+}
+
+func panelOf(rs []Reading) (mat, error) {
+	panel, _, err := model(rs, true)
+	return panel, err
 }
 
 // fitPanel finds the color of each channel, by least squares over the color

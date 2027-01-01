@@ -83,7 +83,7 @@ function renderHDR(allowed) {
   document.body.classList.toggle('hdr-place', !!run && run.phase === 'place');
   $('hdr').hidden = !run;
   if (!run) { delete $('hdr').dataset.for; return false; }
-  if (['measure', 'load', 'check'].includes(run.phase)) schedulePoll(700);
+  if (run.busy) schedulePoll(700);
   // Drawn again only when something changed, to keep what was typed.
   const key = JSON.stringify(run);
   if ($('hdr').dataset.for === key) return true;
@@ -103,7 +103,7 @@ function hdrPlace() {
   return [hdrCard('Put the meter on the gray square',
     el('p', { text: 'Lay it flat against the screen, in the middle of the square. If the square covers this text, move this window.' }),
     row(button('Start measuring', 'primary', () => hdrStep('measure')), closeHDR('Leave')),
-    el('p', { class: 'hint', text: 'The monitor goes black except for the patterns, for about 5 to 10 minutes. The line at the bottom shows how far it is. Click the patterns to stop.' }),
+    el('p', { class: 'hint', text: 'The monitor goes black except for the patterns, for about 6 to 10 minutes. The line at the bottom shows how far it is. Click the patterns to stop.' }),
     el('p', { class: 'hint', text: 'This only measures. If your color profile already corrects colors, it is switched off meanwhile, and the screen may go dark for a few seconds.' }))];
 }
 

@@ -73,7 +73,7 @@ var ErrUnsupported = errors.New("calibrating a monitor in HDR needs Windows 11, 
 
 // Patch is one HDR10 pattern.
 type Patch struct {
-	Kind   string  `json:"kind"`            // gray, color, sum or full
+	Kind   string  `json:"kind"`            // gray, color, sum, full or top
 	Name   string  `json:"name"`            // "50% gray"
 	Level  float64 `json:"level"`           // percent of the HDR10 signal
 	Color  string  `json:"color,omitempty"` // "" for grays
@@ -89,6 +89,7 @@ const (
 	Color = "color"
 	Sum   = "sum"  // red, green and blue at a high level, which should add up to white
 	Full  = "full" // white over the whole screen
+	Top   = "top"  // a try at the brightest neutral white (top.go)
 )
 
 const maxCode = 1023

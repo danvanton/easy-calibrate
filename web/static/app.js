@@ -48,6 +48,7 @@ async function refresh() {
     render();
   } catch (e) {
     showError(e);
+    if (state && state.hdr && state.hdr.run && state.hdr.run.busy) schedulePoll(3000); // it goes on without the page
   }
 }
 

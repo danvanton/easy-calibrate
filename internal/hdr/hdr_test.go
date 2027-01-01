@@ -13,9 +13,13 @@ func measure(s *Sim, plan []Patch) []Reading {
 	var out []Reading
 	w, _ := s.Open(simKey)
 	_ = w.Place()
-	for _, p := range plan {
-		_ = w.Show(p, 0)
-		out = append(out, Reading{Patch: p, XYZ: s.XYZ()})
+	full := len(plan) == len(Plan())
+	for i := 0; i < len(plan); i++ {
+		_ = w.Show(plan[i], 0)
+		out = append(out, Reading{Patch: plan[i], XYZ: s.XYZ()})
+		if full && i == len(plan)-1 {
+			plan = append(plan, more(out)...)
+		}
 	}
 	return out
 }
@@ -215,5 +219,32 @@ func TestBrightnessDependsOnBefore(t *testing.T) {
 	}
 	if y := c.Matrix.apply(fromXYZ(colorsci.D65(1)))[1]; math.Abs(y-1) > 1e-9 {
 		t.Errorf("the matrix changes white's brightness: %f", y)
+	}
+}
+
+// Monitors that jump to full brightness between two steps of the plan, as an
+// AORUS FV43U does at about 76 %.
+func TestTopIsNeutral(t *testing.T) {
+	for name, c := range map[string]struct {
+		jump  float64
+		boost bool
+		peak  float64 // at least
+	}{
+		"soft": {0, false, 850}, "light behind": {0.765, true, 780}, "each channel": {0.765, false, 450},
+	} {
+		s := NewSim()
+		s.Jump, s.Boost = c.jump, c.boost
+		rs := measure(s, Plan())
+		if n := len(rs) - len(Plan()); n > kneeSteps+topTries {
+			t.Errorf("%s: %d extra readings", name, n)
+		}
+		for _, r := range rs[len(Plan()):] {
+			t.Logf("%s: %v %.0f nits", r.Patch.Name, r.Patch.RGB, r.XYZ.Y)
+		}
+		// A gray right at the jump can't be had exactly, so the worst may be off.
+		_, after, fix := apply(t, s, Options{Curve: true, Colors: true})
+		if after.GrayMax > 3.5 || after.GrayAvg > 1 || after.Peak < c.peak || math.Abs(after.Peak/fix.Peak-1) > 0.06 {
+			t.Errorf("%s: limited %v, promised %.0f nits, after %+v", name, fix.Limited, fix.Peak, after)
+		}
 	}
 }
