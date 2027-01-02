@@ -79,6 +79,8 @@ const (
 	StopNotGamma  = "notgamma"
 	StopFar       = "far"
 	StopPrep      = "prep"
+	StopDead      = "dead"
+	StopPeak      = "peak"
 )
 
 // StopMessage is the plain-words explanation of a stop reason.
@@ -100,6 +102,10 @@ func StopMessage(reason string) string {
 		return "Skipped."
 	case StopDark:
 		return "Left as it is: this gray is too dark for the meter to judge its color."
+	case StopDead:
+		return "Left as it is: this step's controls did nothing."
+	case StopPeak:
+		return "Left as it is: the TV is at its brightest here, where these controls do nothing."
 	case StopPrep:
 		return "Chosen in the guided setup."
 	case StopNotGamma:
@@ -519,7 +525,7 @@ func loopStep(s *session.Session) (Step, bool) {
 	learn(s, phase, cycle)
 	ev := rs[len(rs)-1].Eval
 	changes, reason := advise(s, controls, rs, len(adjs), Goal(s))
-	if reason != "" {
+	if reason != "" && len(changes) == 0 { // putting a control back is checked first
 		s.Stops[stopKey(s)] = reason
 		return Step{}, true
 	}

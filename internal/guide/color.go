@@ -270,7 +270,7 @@ func tuneStop(s *session.Session, rs []session.Reading, changes int, gain, goal 
 	// them. One wrong move is normal (it teaches the app which way a control
 	// turns), so allow more of them while it is still out of target.
 	window, need := 3, minColorGain
-	if pass && s.Setup.Level != session.Thorough {
+	if _, fine := phaseLevel(s.Phase); pass && (fine || s.Setup.Level != session.Thorough) {
 		window, need = 2, MinGain
 	}
 	if n > window && best(rs[:n-window]).Eval.DE-best(rs[n-window:]).Eval.DE < need {
