@@ -253,6 +253,7 @@ type Session struct {
 	Learned     map[int]bool        `json:"learned"`             // adjustment IDs already used for sensitivity
 	Limits      map[string]Limit    `json:"limits,omitempty"`    // where controls stop having an effect
 	Ends        map[string]Limit    `json:"ends,omitempty"`      // where the menu stops, by EndName
+	ToEnd       *EndMove            `json:"toEnd,omitempty"`     // still to be set on the TV
 	GainLevel   float64             `json:"gainLevel,omitempty"` // patch chosen for Gain, 0 until it is
 	Phase       string              `json:"phase"`
 	Cycle       int                 `json:"cycle"`
@@ -468,6 +469,7 @@ func (s *Session) AddAdjustment(control string, after float64, suggested bool) (
 		a.ReadingBefore = last.ID
 	}
 	s.Controls[control] = after
+	s.ToEnd = nil
 	s.reached(control, after)
 	s.Adjustments = append(s.Adjustments, a)
 	return a, nil
@@ -565,6 +567,7 @@ func (s *Session) Correct(control string, value float64) error {
 		return nil
 	}
 	s.Controls[control] = value
+	s.ToEnd = nil
 	s.reached(control, value)
 	since := 0 // rounds from here on were summed up with the wrong value
 	last := -1

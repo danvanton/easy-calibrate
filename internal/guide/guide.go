@@ -147,6 +147,7 @@ type Step struct {
 	Where      *Where          `json:"where,omitempty"`    // menu directions, for TVs with a profile
 	Prep       *Prep           `json:"prep,omitempty"`     // guided setup only
 	Video      *Video          `json:"video,omitempty"`    // one file with all the patterns this step needs
+	AtEnd      bool            `json:"atEnd,omitempty"`    // the change is to where the control stops
 	MayVideo   bool            `json:"mayVideo,omitempty"` // this could be read from one video, but isn't
 }
 
@@ -258,7 +259,11 @@ func beginMeasuring(s *session.Session) {
 // may change the session (phase, stops), so save it afterwards.
 func Next(s *session.Session) Step {
 	for i := 0; i < 20; i++ { // phases can finish without new input; loop until a step needs the user
-		st, advanced := next(s)
+		st, atEnd := endStep(s)
+		advanced := false
+		if !atEnd {
+			st, advanced = next(s)
+		}
 		if !advanced {
 			if len(st.Changes) > 0 {
 				st.Suggestion = &st.Changes[0]

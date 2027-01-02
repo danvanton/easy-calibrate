@@ -12,6 +12,21 @@ import (
 // fact about the TV's menu, so a redo doesn't take it back, and the next
 // session for the same TV starts with it.
 
+// EndMove is a control that is still to be set to its end, because the user
+// said that it stops there. Saying that isn't setting it.
+type EndMove struct {
+	Control  string   `json:"control"`
+	To       float64  `json:"to"`
+	Wanted   float64  `json:"wanted"` // what the app had asked for
+	Phase    string   `json:"phase"`
+	Cycle    int      `json:"cycle"`
+	Reading  int      `json:"reading"` // the newest at the time
+	Level    float64  `json:"level"`   // the pattern that is up
+	Color    string   `json:"color,omitempty"`
+	Controls []string `json:"controls"`
+	Find     string   `json:"find,omitempty"`
+}
+
 // EndName is where the ends of a control are kept. The same control of other
 // colors, or at other gray levels, goes as far.
 func EndName(control string) string {
