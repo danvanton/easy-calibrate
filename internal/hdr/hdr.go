@@ -21,8 +21,10 @@ type Display struct {
 	Key  string `json:"key"`  // stays the same between restarts
 	Name string `json:"name"` // "AORUS FV43U"
 	HDR  bool   `json:"hdr"`  // HDR is on
-	Auto bool   `json:"auto"` // Windows manages the colors of SDR apps on it
-	Bits int    `json:"bits"` // per color, as sent to the monitor
+	// BuiltIn: a laptop's own screen, which has no menu of its own.
+	BuiltIn bool `json:"builtIn,omitempty"`
+	Auto    bool `json:"auto"` // Windows manages the colors of SDR apps on it
+	Bits    int  `json:"bits"` // per color, as sent to the monitor
 
 	// What Windows tells games the monitor can do. It comes from the active
 	// profile, or from the monitor itself without a valid one.
@@ -33,6 +35,10 @@ type Display struct {
 	Primaries [4][2]float64 `json:"primaries"`
 
 	Profile string `json:"profile"` // file name of the default profile for HDR (or SDR), "" for none
+
+	// dim is what Windows multiplies the light with before the profile's
+	// corrections: see dim.go. 0 if it can't be told.
+	dim float64
 }
 
 // System is what the calibration needs from the operating system. Windows is
@@ -95,6 +101,7 @@ const (
 	Sum   = "sum"  // red, green and blue at a high level, which should add up to white
 	Full  = "full" // white over the whole screen
 	Top   = "top"  // a try at the brightest neutral white (top.go)
+	Near  = "near" // a try at a neutral white a little darker than that
 )
 
 const maxCode = 1023

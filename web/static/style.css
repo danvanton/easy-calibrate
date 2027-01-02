@@ -91,6 +91,7 @@ button.small { min-height: 44px; padding: 4px 14px; font-size: 15px; float: righ
 footer button.small { float: none; display: block; margin-top: 12px; }
 .go { display: grid; gap: 8px; margin-top: 20px; }
 .go .hint { margin: 0; }
+#end-row { margin-bottom: 24px; }
 .go .primary { font-size: 19px; min-height: 58px; }
 .adjust-row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-top: 8px; }
 .adjust-row select, .adjust-row input { width: auto; flex: 1 1 140px; margin: 0; }
@@ -164,6 +165,8 @@ footer button.small { float: none; display: block; margin-top: 12px; }
 @media (max-width: 859px) and (min-height: 560px) { html { scroll-padding-bottom: 190px; } body:not(.stage) #guided :is(#suggestion .go, #read-row) { position: sticky; bottom: 0; background: var(--panel); padding: 10px 0; margin-top: 8px; } }
 .file { color: var(--muted); overflow-wrap: anywhere; }
 .file:empty, #step-message:empty, #suggest-why:empty { display: none; }
+#redo-row { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); }
+#redo-row p { margin: 0 0 8px; }
 .trouble-row { padding: 10px 0; }
 .trouble-row + .trouble-row:not([hidden]) { border-top: 1px solid var(--line); }
 .trouble-row p { margin: 0 0 8px; }
@@ -292,8 +295,11 @@ body.reading main { display: none; }
 #hdr-setup ul { padding-left: 20px; }
 #hdr-setup li { margin: 6px 0; }
 #hdr details { margin-top: 14px; }
-/* The square to put the meter on is in the middle of the monitor. */
-body.hdr-place main { margin: 0; width: min(calc(50vw - 16vh), 460px); min-width: 280px; }
+/* The square to put the meter on is in the middle of the monitor. If it would
+   cover the page, beside.js gives the page a column next to it. */
+body.hdr-place main { max-width: 680px; }
+body.beside :is(header, main) { margin-left: var(--beside-left); width: var(--beside-width); }
+body.beside header { flex-wrap: wrap; }
 body.hdr-place footer { display: none; }
 /* Setting up a monitor in HDR (hdr-guide.js) */
 fieldset.plain { border: 0; margin: 0; padding: 0; }
@@ -303,3 +309,5 @@ fieldset.plain { border: 0; margin: 0; padding: 0; }
 #hdr .go + .hint { margin-top: 12px; }
 #hdr h3.or { margin-top: 20px; }
 #hdr button.link { display: block; padding-left: 0; text-align: left; }
+
+#unfinished .wide { margin-bottom: 0.75rem; }

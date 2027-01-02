@@ -43,3 +43,29 @@ This replaces the rules in [milestone 1](milestone-1.md) for Gain, Offset and fi
 - The Gamma step has the first SDR session's readings as a test, but hasn't been used on a real TV.
 - Offsets are tuned on 20 %, and what that does to the color at 10 % in HDR is below what the meter can judge.
 - The Backlight is only asked about in the [guided setup](guided-setup.md). The report gives the measured white and the usual range for SDR.
+
+## The second real session: 20-point fine-tuning
+
+The same Hisense 55U8H in HDR10, file by file with a Spyder5 (2027-01-01). Grays from 10 to 80% went from an average error of 1.6 to 0.9 and colors from 3.3 to 2.0, but 90 and 100% went from 5.4 to 7.2. Red is at its maximum there, so the white balance that suits the grays below can't hold.
+
+Fine-tuning took 25 readings and 23 changes, and was called repetitive, rightly: at 100, 90, 80 and 30% it tried green, red and blue in turn, undid each, and nothing changed by more than the readings drift. Now:
+
+- **Two controls that did nothing, one of them on the way down, end the step.** Raising a color that is at its maximum does nothing either, so that alone isn't proof.
+- **If that happened at peak white,** other grays the TV shows at its peak are read once and left alone.
+- **A few clicks that change a color by less than 1% did nothing.** That is about twice the drift between readings. Smaller changes teach the app nothing about a control: one click that drifted by 0.35% had made it ask for 20 clicks.
+- **A step that is over goes back to its best values without another reading,** and never to a value past where a control did nothing.
+
+With that session's readings and controls that do nothing, it now takes 14 to 18 readings for the same ten grays.
+
+## The third real session: SDR
+
+The same TV in SDR (2027-01-01): grays from 10 to 90% went from an average error of 1.4 to 0.45, colors from 5.9 to 1.5. Fine-tuning ten grays took 14 readings. Two things cost extra readings, and were fixed:
+
+- **A color control that stops doing anything is left where it still did.** Magenta's Brightness did nothing above 4, and the app went on to 5, 7 and 10. It now goes back to 4, which other brightness levels may need too.
+- **A reading of the pattern before is noticed after a step went back to its best values.** The first cyan reading was still blue, but was compared only with the last blue reading, which had other values.
+- **Colors move each other, so the app offers a touch-up.** Red was set to 1.6, and was at 3.3 in the final measurement, after the other colors were adjusted. A color that ends at 2 or more, and at least 1 worse than when it was set, can be adjusted again from where it is: at most four changes, until it is about as good as before. Then only the six colors are measured again. It is asked once, and "Keep everything as it is" ends the calibration.
+- **One button confirms a change and reads,** when the same pattern stays on. It counts down 3 seconds first, for the TV's menu to go away. "Only note the change" leaves the reading for later.
+
+Still open:
+
+- **Red is at its maximum at 100%** (87% of its share, as in HDR10). Lowering all three Gains together would leave room, for about 13% less light.

@@ -33,22 +33,26 @@ const (
 
 // State is a calibration, for the page and the file it is saved in.
 type State struct {
-	Phase    Phase     `json:"phase"`
-	ID       string    `json:"id"`
-	SDR      bool      `json:"sdr,omitempty"` // with HDR off
-	Display  Display   `json:"display"`
-	Meter    string    `json:"meter"`
-	Progress int       `json:"progress"` // patches read
-	Total    int       `json:"total"`
-	Patch    string    `json:"patch,omitempty"` // being read
-	Options  Options   `json:"options"`
-	Profile  string    `json:"profile,omitempty"` // the one made
-	NewPeak  float64   `json:"newPeak,omitempty"` // brightest white it allows
-	Before   []Reading `json:"before,omitempty"`
-	After    []Reading `json:"after,omitempty"`
-	Notes    []string  `json:"notes,omitempty"`
-	Error    string    `json:"error,omitempty"`
-	Busy     bool      `json:"busy,omitempty"` // something is running, so this will change
+	Phase    Phase   `json:"phase"`
+	ID       string  `json:"id"`
+	SDR      bool    `json:"sdr,omitempty"` // with HDR off
+	Display  Display `json:"display"`
+	Meter    string  `json:"meter"`
+	Progress int     `json:"progress"` // patches read
+	Total    int     `json:"total"`
+	Patch    string  `json:"patch,omitempty"` // being read
+	Dim      float64 `json:"dim,omitempty"`   // what Windows left of the light while measuring (dim.go)
+	// Told is the peak and full-screen white that Windows was told while
+	// measuring, in nits. Only set where it changes the picture (dim.go).
+	Told    [2]float64 `json:"told,omitzero"`
+	Options Options    `json:"options"`
+	Profile string     `json:"profile,omitempty"` // the one made
+	NewPeak float64    `json:"newPeak,omitempty"` // brightest white it allows
+	Before  []Reading  `json:"before,omitempty"`
+	After   []Reading  `json:"after,omitempty"`
+	Notes   []string   `json:"notes,omitempty"`
+	Error   string     `json:"error,omitempty"`
+	Busy    bool       `json:"busy,omitempty"` // something is running, so this will change
 	// Guide is there if the monitor's own settings come first (guided.go).
 	Guide *Guide `json:"guide,omitempty"`
 
@@ -309,6 +313,15 @@ func (r *Runner) display(key string) (Display, error) {
 	}
 	for _, d := range all {
 		if d.Key == key {
+			d.dim = 1
+			if d.dims() {
+				d.dim = 0
+				if b, err := r.sys.ReadProfile(d.Profile); err == nil {
+					if p, err := ParseProfile(b); err == nil {
+						d.dim = d.dimWith(p)
+					}
+				}
+			}
 			return d, nil
 		}
 	}
@@ -351,7 +364,27 @@ func (r *Runner) Measure() error {
 		if err := r.beginNeutral(ctx, key); err != nil {
 			return err
 		}
-		readings, err := r.read(ctx, sci.plan(), sci.more, func(st *State, rs []Reading) { st.Before = rs })
+		d, err := r.display(key)
+		if err == nil && d.dim == 0 {
+			err = errors.New("Windows doesn't say how bright the screen is set. Nothing was measured. Turn HDR off and on with Windows key + Alt + B, then try again")
+		}
+		if err == nil {
+			r.update(func(st *State) { st.Dim, st.Told = d.dim, [2]float64{} })
+			if d.dims() {
+				err = r.tellPeak(ctx, d)
+			}
+		}
+		var readings []Reading
+		if err == nil {
+			readings, err = r.read(ctx, sci.plan(), sci.more, func(st *State, rs []Reading) { st.Before = rs })
+		}
+		if err == nil {
+			if now, e := r.display(key); e != nil {
+				err = e
+			} else if math.Abs(now.dim/d.dim-1) > 0.02 {
+				err = errors.New("the brightness changed while measuring, so the readings don't fit together. Keep the charger plugged in, don't change the brightness, and measure again")
+			}
+		}
 		if e := r.endNeutral(key); e != nil && err != nil {
 			return fmt.Errorf("measuring ended early (%v). %v", err, e) // not wrapped, so that it is always shown
 		} else if e != nil {
@@ -389,11 +422,18 @@ func (r *Runner) beginNeutral(ctx context.Context, key string) error {
 	if err != nil {
 		return err
 	}
-	if d.Profile == "" {
+	return r.neutral(ctx, d, [2]float64{})
+}
+
+// neutral is beginNeutral with the peak and full-screen white to tell Windows,
+// in nits, or zeros for the ones in use.
+func (r *Runner) neutral(ctx context.Context, d Display, tell [2]float64) error {
+	key := d.Key
+	if d.Profile == "" && !d.dims() {
 		return nil
 	}
 	if b, err := r.sys.ReadProfile(d.Profile); err == nil {
-		if p, err := ParseProfile(b); err == nil && p.Neutral() {
+		if p, err := ParseProfile(b); err == nil && p.Neutral() && d.dim > 0 && tell[0] == 0 {
 			return nil
 		}
 	}
@@ -413,8 +453,14 @@ func (r *Runner) beginNeutral(ctx context.Context, key string) error {
 			p.Primaries = srgbPrimaries
 		}
 	}
+	if tell[0] > 0 {
+		p.Peak, p.Full = tell[0], math.Min(tell[1], tell[0])
+	}
+	if d.dim > 0 {
+		p.Min, p.Peak, p.Full = p.Min*d.dim, p.Peak*d.dim, p.Full*d.dim
+	}
 	r.closeScreen() // HDR may have to go off and on
-	_, err = r.install(ctx, d, p, true)
+	_, err := r.install(ctx, d, p, 0)
 	return err
 }
 
@@ -520,16 +566,18 @@ func (r *Runner) profileName(display string, peak float64) string {
 // install has Windows use a profile, and makes sure that it does: Windows
 // reports success even for a profile it ignores. What it then says about the
 // monitor's brightness is the only sign, so that is always a little different
-// from before.
-func (r *Runner) install(ctx context.Context, d Display, p *Profile, neutral bool) (string, error) {
+// from before. peak is the brightest white for its name, or 0 for a profile
+// that is only used while measuring.
+func (r *Runner) install(ctx context.Context, d Display, p *Profile, peak float64) (string, error) {
+	neutral := peak == 0
 	p.Peak, p.Full = math.Round(p.Peak), math.Floor(p.Full)
 	p.Full = math.Min(p.Full, p.Peak)
-	if math.Abs(p.Peak-d.Peak) < 2 && math.Abs(p.Full-d.Full) < 2 {
-		p.Full -= 3
+	dim := d.dim
+	if dim == 0 {
+		dim = 1
 	}
-	peak := p.Peak
-	if neutral {
-		peak = 0
+	if math.Abs(p.Peak-d.Peak*dim) < 2 && math.Abs(p.Full-d.Full*dim) < 2 {
+		p.Full -= 3
 	}
 	// Some places in Windows show the description, others the file's name.
 	p.Description = r.profileName(d.Name, peak)
@@ -562,13 +610,14 @@ func (r *Runner) install(ctx context.Context, d Display, p *Profile, neutral boo
 
 	err = r.sys.Install(d.Key, name, data)
 	if err == nil {
-		err = r.waitLoaded(ctx, d.Key, p)
+		err = r.waitLoaded(ctx, d, p)
 	}
 	if err == nil {
 		return name, nil // the app's earlier profiles stay until removeOlder
 	}
 	// Put back what was there.
 	now, e := r.display(d.Key)
+	now.dim = d.dim // the new profile isn't in use
 	if e == nil {
 		e = r.switchTo(d.Key, d.Profile)
 	}
@@ -611,10 +660,10 @@ func (r *Runner) removeOlder(key, keep string) {
 	}
 }
 
-func (r *Runner) waitLoaded(ctx context.Context, key string, p *Profile) error {
+func (r *Runner) waitLoaded(ctx context.Context, before Display, p *Profile) error {
 	loaded := func() bool {
-		d, err := r.display(key)
-		return err == nil && math.Abs(d.Peak-p.Peak) < 1 && math.Abs(d.Full-p.Full) < 1
+		d, err := r.display(before.Key)
+		return err == nil && before.uses(p, d)
 	}
 	wait := func() (bool, error) {
 		for end := time.Now().Add(r.LoadWait); ; {
@@ -632,7 +681,7 @@ func (r *Runner) waitLoaded(ctx context.Context, key string, p *Profile) error {
 	if ok, err := wait(); ok || err != nil {
 		return err
 	}
-	if err := r.sys.Reload(key); errors.Is(err, errNoReload) {
+	if err := r.sys.Reload(before.Key); errors.Is(err, errNoReload) {
 		return errors.New("Windows didn't start using the new color profile. Switching HDR on for a moment would make it, but this monitor has no HDR. Nothing was changed. You can still calibrate the monitor with its own controls")
 	} else if err != nil {
 		return err
@@ -640,7 +689,11 @@ func (r *Runner) waitLoaded(ctx context.Context, key string, p *Profile) error {
 	if ok, err := wait(); ok || err != nil {
 		return err
 	}
-	return errors.New("Windows didn't take the color profile, so everything was put back as it was. Turn HDR off and on with Windows key + Alt + B, or restart the computer, then try again")
+	says := "nothing"
+	if d, err := r.display(before.Key); err == nil {
+		says = fmt.Sprintf("%.0f and %.0f nits", d.Peak, d.Full)
+	}
+	return fmt.Errorf("Windows didn't take the color profile, so everything was put back as it was. Turn HDR off and on with Windows key + Alt + B, or restart the computer, then try again. (The profile says %.0f and %.0f nits. Windows says %s, and said %.0f and %.0f before.)", p.Peak, p.Full, says, before.Peak, before.Full)
 }
 
 func sleep(ctx context.Context, d time.Duration) error {
@@ -807,19 +860,43 @@ func (r *Runner) use(ctx context.Context, c *Correction) error {
 	if err != nil {
 		return err
 	}
-	p := &Profile{Min: st.Display.Min, Peak: c.Peak, Full: c.Full, Primaries: st.Display.Primaries, Matrix: c.Matrix, Curves: c.Curves}
+	if d.dim == 0 {
+		d.dim = st.Dim
+	}
+	name, err := r.useAt(ctx, d, c.dimmed(st.Dim, d.dim))
+	if err != nil {
+		return err
+	}
+	if d.dims() { // what it says with this profile counts
+		now, err := r.display(d.Key)
+		if err != nil {
+			return err
+		}
+		if now.dim > 0 && math.Abs(now.dim/d.dim-1) > 0.02 {
+			if name, err = r.useAt(ctx, now, c.dimmed(st.Dim, now.dim)); err != nil {
+				return err
+			}
+		}
+	}
+	r.update(func(st *State) { st.Profile, st.NewPeak = name, math.Round(c.Peak) })
+	return nil
+}
+
+// useAt installs a correction that is made for the display's dimming.
+func (r *Runner) useAt(ctx context.Context, d Display, c *Correction) (string, error) {
+	st := r.State()
+	p := &Profile{Min: st.Display.Min * d.dim, Peak: c.Peak, Full: c.Full, Primaries: st.Display.Primaries, Matrix: c.Matrix, Curves: c.Curves}
 	if r.sdr {
 		p.SDR, p.Gamma, p.Min, p.Primaries = true, c.Gamma, c.Min, c.Primaries
 	}
 	if p.Min >= p.Full/10 { // nonsense from the monitor
 		p.Min = 0
 	}
-	name, err := r.install(ctx, d, p, false)
-	if err != nil {
-		return err
+	peak := math.Round(c.Peak / d.dim)
+	if d.dims() && st.Told[0] > 0 { // the screen must do the same as when it was measured
+		p.Peak, p.Full = st.Told[0]*d.dim, st.Told[1]*d.dim
 	}
-	r.update(func(st *State) { st.Profile, st.NewPeak = name, p.Peak })
-	return nil
+	return r.install(ctx, d, p, peak)
 }
 
 // TrimWhite changes the white of the correction in use by eye. It isn't
@@ -909,7 +986,7 @@ func (r *Runner) settle(before Display, name string) error {
 	}
 	settled := func(d Display) bool {
 		if want != nil {
-			return math.Abs(d.Peak-want.Peak) < 1 && math.Abs(d.Full-want.Full) < 1
+			return before.uses(want, d)
 		}
 		return d.Peak != before.Peak || d.Full != before.Full || d.Min != before.Min
 	}

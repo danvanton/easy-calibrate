@@ -42,6 +42,8 @@ type Status struct {
 	Done    int     `json:"done"`    // patterns that have come up so far
 	Total   int     `json:"total"`
 	Left    float64 `json:"left"` // seconds until the end
+	// Playing is the file the TV seems to play instead, while not Found.
+	Playing string `json:"playing,omitempty"`
 }
 
 // Result is what came out of a video.
@@ -85,6 +87,53 @@ func (e TooSlow) Error() string {
 	return fmt.Sprintf("the meter takes about %.0f seconds per reading, and the patterns in this video change after %.0f", e.Seconds, e.Hold)
 }
 
+// WrongSpeed says that the TV plays the video faster or slower than it should.
+type WrongSpeed struct{ Rate float64 }
+
+func (e WrongSpeed) Error() string {
+	if e.Rate < 1 {
+		return "the TV plays this video much too slowly"
+	}
+	return "the TV plays this video much too fast, so its patterns are over too soon to read"
+}
+
+// rates are the speeds a video may be played at by mistake: one frame for
+// each that the screen shows, whatever the file says. The first Hisense played
+// a video with 24 frames per second at 60.
+var rates = []float64{2.5, 2, 0.5, 0.4}
+
+// wrongSpeed finds the speed at which the readings fit, if they fit much
+// better than at the right one; otherwise 0.
+func wrongSpeed(v patterns.Video, samples []sample, most float64) float64 {
+	if len(samples) < minSlots+2 {
+		return 0
+	}
+	found := 0.0
+	for _, r := range rates {
+		// In the video's own time, which also makes allowances shorter when it
+		// runs fast. It may have been playing for a while there, too.
+		own := slices.Clone(samples)
+		ahead := math.Max(0, 1.5*early*r-early)
+		for i := range own {
+			own[i].start, own[i].end = own[i].start*r+ahead, own[i].end*r+ahead
+		}
+		if f := locateAt(v, own, fit{}, r); f.ok && f.slots > minSlots && f.score > most {
+			most, found = f.score, r
+		}
+	}
+	return found
+}
+
+// atLeast is the score that anything else than the video playing as it should
+// has to beat.
+func atLeast(v patterns.Video, samples []sample) float64 {
+	most := 0.0
+	for at := -early; at <= samples[len(samples)-1].end; at += rough {
+		most = math.Max(most, 2*score(v, samples, at).score)
+	}
+	return most
+}
+
 // tooSlow checks that two readings of a pattern would fit in its time. With
 // less than that, most readings are across a change, and the app can't tell
 // well enough when the video started. Dark patterns stay up longer, so only
@@ -108,10 +157,9 @@ func tooSlow(v patterns.Video, samples []sample) error {
 	if len(took) < minSlots {
 		return nil
 	}
-	slices.Sort(took)
-	// The quicker ones: a reading that began in the dark is slow as well.
-	if typical := took[len(took)/4]; typical > hold/2 {
-		return TooSlow{typical, hold}
+	// The quickest: a reading that began in the dark is slow with any meter.
+	if quickest := slices.Min(took); quickest > hold/2 {
+		return TooSlow{quickest, hold}
 	}
 	return nil
 }
@@ -124,12 +172,17 @@ type sample struct {
 }
 
 // Follow reads the patterns of a video. It returns when the video has ended.
-func Follow(ctx context.Context, src Source, v patterns.Video, report func(Status)) (Result, error) {
+// others are files that may be played by mistake.
+func Follow(ctx context.Context, src Source, v patterns.Video, report func(Status), others ...patterns.Video) (Result, error) {
 	var samples []sample
 	var f fit
 	slowest := map[bool]float64{} // by whether the pattern is dark
 	failed, lost := 0, 0
 	searched, lostAt := math.Inf(-1), 0.0
+	started := 0.0 // when the user was last told what to play
+	suspect := ""  // the other file that the newest search found
+	speed := 0.0   // and the wrong speed it found
+	var other *mixUp
 	last := v.Slots[len(v.Slots)-1].End
 	total := v.Patterns()
 	report(Status{Total: total})
@@ -165,7 +218,7 @@ func Follow(ctx context.Context, src Source, v patterns.Video, report func(Statu
 				}
 				continue
 			}
-		} else if lostAt == 0 && now > patience+v.Slots[min(2*minSlots, len(v.Slots)-1)].Start {
+		} else if lostAt == 0 && now > started+patience+v.Slots[min(2*minSlots, len(v.Slots)-1)].Start {
 			return Result{}, errNotFound
 		}
 		start := src.Now()
@@ -184,7 +237,17 @@ func Follow(ctx context.Context, src Source, v patterns.Video, report func(Statu
 			continue
 		}
 		failed = 0
-		samples = append(samples, sample{start, end, xyz, raw})
+		if other != nil {
+			// Readings of the wrong video would only confuse.
+			started = end
+			if !other.stopped(sample{start, end, xyz, raw}) {
+				continue
+			}
+			samples, other, suspect = other.newest, nil, ""
+			report(Status{Total: total})
+		} else {
+			samples = append(samples, sample{start, end, xyz, raw})
+		}
 		if err := tooSlow(v, samples); err != nil {
 			return Result{}, err
 		}
@@ -197,11 +260,30 @@ func Follow(ctx context.Context, src Source, v patterns.Video, report func(Statu
 			}
 		} else if end-searched >= often {
 			searched = end
-			if f = locate(v, samples, f); f.ok {
+			most := 0.0
+			if f = locate(v, samples, f); !f.ok {
+				most = atLeast(v, samples)
+			}
+			if f.ok {
 				if g := locate(v, samples, f); g.ok {
 					f = g
 				}
-			} else if lostAt > 0 && end-lostAt > giveUp {
+				suspect = ""
+			} else if o := mixedUp(v, others, samples, most); o == nil || o.v.File != suspect {
+				suspect = "" // one search can be wrong, so it takes two
+				if o != nil {
+					suspect = o.v.File
+				}
+			} else {
+				other, lostAt = o, 0
+				report(Status{Total: total, Playing: o.v.File})
+			}
+			if was := speed; !f.ok && other == nil {
+				if speed = wrongSpeed(v, samples, most); speed > 0 && speed == was {
+					return Result{}, WrongSpeed{speed}
+				}
+			}
+			if !f.ok && lostAt > 0 && end-lostAt > giveUp {
 				return Result{}, errLost
 			}
 		}
@@ -219,12 +301,57 @@ func Follow(ctx context.Context, src Source, v patterns.Video, report func(Statu
 	return res, nil
 }
 
+// mixUp is another video that the TV is playing.
+type mixUp struct {
+	v      patterns.Video
+	f      fit
+	white  float64
+	newest []sample // the last few readings
+}
+
+// mixedUp finds the one among others that the TV seems to be playing. The
+// right one shares many patterns with them, so another has to fit much better,
+// and with more patterns than usual.
+func mixedUp(v patterns.Video, others []patterns.Video, samples []sample, most float64) *mixUp {
+	if len(samples) < minSlots+2 {
+		return nil
+	}
+	var found *mixUp
+	for _, o := range others {
+		if o.File == v.File {
+			continue
+		}
+		if f := locate(o, samples, fit{}); f.ok && f.slots >= minSlots+2 && f.score > most {
+			most = f.score
+			found = &mixUp{v: o, f: f, white: whiteAt(o, samples, f.mid())}
+		}
+	}
+	return found
+}
+
+// stopped takes a new reading, and says whether the other video has ended or
+// the user has stopped it.
+func (m *mixUp) stopped(s sample) bool {
+	m.newest = append(m.newest[max(0, len(m.newest)-lostAfter):], s)
+	if s.end > m.f.hi+m.v.Slots[len(m.v.Slots)-1].End {
+		return true
+	}
+	wrong := 0
+	for _, s := range m.newest {
+		if sl, ok := m.f.slotOf(m.v, s); ok && !looksLike(m.v.Format, sl.Patch, s.xyz, m.white) {
+			wrong++
+		}
+	}
+	return wrong >= 2
+}
+
 func dark(p patterns.Patch) bool { return p.Color == "" && p.Level <= 20 }
 
 // fit is the range of starting times that the readings fit.
 type fit struct {
 	lo, hi float64
 	slots  int // different patterns that fitted
+	score  float64
 	ok     bool
 }
 
@@ -263,12 +390,17 @@ type try struct {
 // locate finds when the video started. Once that is known, it only looks
 // around the starting times that fitted before.
 func locate(v patterns.Video, samples []sample, was fit) fit {
+	return locateAt(v, samples, was, 1)
+}
+
+// locateAt is the same for samples in the time of a video at another speed.
+func locateAt(v patterns.Video, samples []sample, was fit, rate float64) fit {
 	if len(samples) < minSlots {
 		return fit{}
 	}
 	var tries []try
 	best := 0
-	from, to, by := -early, samples[len(samples)-1].end, rough
+	from, to, by := -early, samples[len(samples)-1].end, rough*max(1, rate)
 	if was.ok {
 		from, to, by = was.lo-nearby, was.hi+nearby, step
 	}
@@ -284,7 +416,7 @@ func locate(v patterns.Video, samples []sample, was fit) fit {
 	}
 	// Every time that fits about as well may be the right one. They can have
 	// others between them that don't fit, so take the whole span.
-	f := fit{lo: b.at, hi: b.at, slots: b.slots, ok: true}
+	f := fit{lo: b.at, hi: b.at, slots: b.slots, score: b.score, ok: true}
 	for _, t := range tries {
 		if t.wrong <= b.wrong && t.score >= rival*b.score {
 			f.lo, f.hi = math.Min(f.lo, t.at), math.Max(f.hi, t.at)

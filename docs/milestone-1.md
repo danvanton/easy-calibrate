@@ -55,7 +55,7 @@ Thorough keeps going toward 1.0 until overshoot or noise ends it, with a safety 
 
 ## Pattern files
 
-- 3840x2160, 24 fps, HEVC Main 10 in MP4 (`hvc1`), a 10 % window on video black by default (full field and other sizes available).
+- 3840x2160, 24 fps (60 for the videos with many patterns), HEVC Main 10 in MP4 (`hvc1`), a 10 % window on video black by default (full field and other sizes available).
 - Code values follow the usual 10-bit limited range naming: C64 (0 %) to C940 (100 %).
 - HDR10: BT.2020, PQ, P3-D65 mastering primaries, MaxDML 1000, MaxCLL 1000, MaxFALL 400 (the Mehanik defaults for TVs that can't switch off tone mapping).
 - Each file is encoded once for 2 seconds and then repeated without re-encoding to 10 minutes, so making a set takes under a minute and each file is about 10 MB.

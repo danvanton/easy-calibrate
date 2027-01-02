@@ -43,7 +43,7 @@ func TestFollow(t *testing.T) {
 	}
 	for name, video := range videos {
 		for _, f := range []patterns.Format{patterns.SDR, patterns.HDR10} {
-			for _, speed := range []float64{0.2, 1, 1.5} {
+			for _, speed := range []float64{0.2, 1, 1.5, spyder} {
 				t.Run(fmt.Sprint(name, " ", f, " ", speed), func(t *testing.T) {
 					t.Parallel()
 					missed, patternsSeen, failed := 0, 0, 0
@@ -51,8 +51,8 @@ func TestFollow(t *testing.T) {
 						rng := rand.New(rand.NewSource(seed))
 						tv := setUp(f, rng)
 						v := video(f)
-						takes := SpyderLike(rng)
-						src := &Sim{TV: tv, Video: v, Starts: 60*rng.Float64() - 8, Rate: 1.001, Takes: func(n float64) float64 { return speed * takes(n) }}
+						takes := slowMeter(speed, rng)
+						src := &Sim{TV: tv, Video: v, Starts: 60*rng.Float64() - 8, Rate: 1.001, Takes: takes}
 						res, err := Follow(context.Background(), src, v, quiet)
 						if err != nil {
 							// A rather slow meter may fail now and then, but it must say so.
@@ -71,7 +71,11 @@ func TestFollow(t *testing.T) {
 						}
 					}
 					t.Logf("%s %s speed %v: missed %d of %d", name, f, speed, missed, patternsSeen)
-					if speed <= 1 && missed > patternsSeen/20 {
+					most := patternsSeen / 20
+					if speed == spyder {
+						most = patternsSeen / 12 // its 21 seconds in the dark only just fit
+					}
+					if speed <= 1 && missed > most {
 						t.Errorf("%s %s speed %v: missed %d of %d", name, f, speed, missed, patternsSeen)
 					}
 				})
@@ -79,6 +83,17 @@ func TestFollow(t *testing.T) {
 		}
 	}
 }
+
+// slowMeter is a meter that takes longer in the dark, seconds on light patterns
+// times speed. spyder stands for the measured one instead.
+func slowMeter(speed float64, rng *rand.Rand) func(float64) float64 {
+	if speed == spyder {
+		return SpyderLike(rng)
+	}
+	return func(nits float64) float64 { return speed * (3.5 + 6/(1+nits)) * (0.9 + 0.2*rng.Float64()) }
+}
+
+const spyder = -1
 
 // A very slow meter is told so early, and can use the slower video.
 func TestFollowSlowMeter(t *testing.T) {
@@ -93,8 +108,7 @@ func TestFollowSlowMeter(t *testing.T) {
 			for _, hold := range []float64{patterns.DefaultHold, patterns.SlowHold} {
 				rng := rand.New(rand.NewSource(seed))
 				v := patterns.CheckVideo(f, 10, true, hold)
-				takes := SpyderLike(rng)
-				src := &Sim{TV: setUp(f, rng), Video: v, Starts: 30 * rng.Float64(), Takes: func(n float64) float64 { return 2.6 * takes(n) }}
+				src := &Sim{TV: setUp(f, rng), Video: v, Starts: 30 * rng.Float64(), Takes: slowMeter(2.6, rng)}
 				res, err := Follow(context.Background(), src, v, quiet)
 				var slow TooSlow
 				if hold == patterns.DefaultHold {
@@ -129,7 +143,7 @@ func TestFollowWrongVideo(t *testing.T) {
 	} {
 		for seed := int64(0); seed < 6; seed++ {
 			rng := rand.New(rand.NewSource(seed))
-			src := &Sim{TV: setUp(patterns.HDR10, rng), Video: v, Starts: 30 * rng.Float64(), Takes: SpyderLike(rng)}
+			src := &Sim{TV: setUp(patterns.HDR10, rng), Video: v, Starts: 30 * rng.Float64(), Takes: slowMeter(1, rng)}
 			set(src)
 			res, err := Follow(context.Background(), src, v, quiet)
 			if err == nil {
@@ -137,6 +151,65 @@ func TestFollowWrongVideo(t *testing.T) {
 			}
 			if seed == 0 {
 				t.Logf("%s: %v after %.0f s", name, err, src.now)
+			}
+		}
+	}
+}
+
+// Switched is a TV that plays the wrong video first, and then the right one.
+type switched struct {
+	*Sim
+	right patterns.Video
+	at    float64 // when the right one starts, set once the app names the wrong one
+}
+
+func (s *switched) Read(ctx context.Context) (colorsci.XYZ, string, error) {
+	if s.at > 0 && s.now >= s.at {
+		s.Video, s.Starts = s.right, s.at
+	}
+	return s.Sim.Read(ctx)
+}
+
+// The app says which video is playing by mistake, and goes on with the right
+// one. It never says so while the right one plays.
+func TestFollowNamesOtherVideo(t *testing.T) {
+	for _, f := range []patterns.Format{patterns.SDR, patterns.HDR10} {
+		check, finder := patterns.CheckVideo(f, 10, true, 0), patterns.FinderVideo(f, 0)
+		for _, c := range []struct{ want, played patterns.Video }{{check, finder}, {finder, check}, {check, check}, {finder, finder}} {
+			for _, speed := range []float64{1, spyder} {
+				t.Run(fmt.Sprint(f, " ", c.want.File[:2], " ", c.played.File[:2], " ", speed), func(t *testing.T) {
+					t.Parallel()
+					failed := 0
+					for seed := int64(0); seed < 12; seed++ {
+						rng := rand.New(rand.NewSource(seed))
+						src := &switched{Sim: &Sim{TV: setUp(f, rng), Video: c.played, Starts: 30 * rng.Float64(), Takes: slowMeter(speed, rng)}, right: c.want}
+						named, when := "", 0.0
+						res, err := Follow(context.Background(), src, c.want, func(st Status) {
+							if st.Playing != "" && named == "" {
+								named, when = st.Playing, src.now
+								src.at = src.now + 20
+							}
+						}, patterns.Videos(f)...)
+						if same := c.played.File == c.want.File; same && named != "" || !same && named != c.played.File {
+							t.Errorf("seed %d: named %q after %.0f s (%v)", seed, named, when, err)
+						}
+						if err != nil {
+							// A slow meter may fail now and then, as long as it says so.
+							if failed++; failed > 1 || speed != spyder {
+								t.Errorf("seed %d: %v, named after %.0f s, gave up after %.0f", seed, err, when, src.now)
+							}
+							continue
+						}
+						for _, g := range res.Got {
+							if want := truth(src.TV, g.Patch); math.Abs(g.XYZ.Y-want.Y) > 0.015*want.Y+0.001 {
+								t.Errorf("seed %d: %s read %.3f, is %.3f", seed, g.Patch.Name, g.XYZ.Y, want.Y)
+							}
+						}
+						if seed == 0 {
+							t.Logf("named %q after %.0f s", named, when)
+						}
+					}
+				})
 			}
 		}
 	}

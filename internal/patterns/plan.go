@@ -81,7 +81,8 @@ func Grayscale(f Format, stepPct float64) []Patch {
 	return out
 }
 
-// NewPatch builds a single patch with its file name and title.
+// NewPatch builds a single patch with its file name and title. TVs cut long
+// names off, so what tells the files apart comes first.
 func NewPatch(f Format, index int, level float64) Patch {
 	code := Code10(level)
 	name := fmt.Sprintf("%s%% gray", trimFloat(level))
@@ -90,8 +91,8 @@ func NewPatch(f Format, index int, level float64) Patch {
 		Level:  level,
 		Code10: code,
 		Name:   name,
-		File:   fmt.Sprintf("%02d - %s %s (C%d).mp4", index, f.Label(), name, code),
-		Title:  fmt.Sprintf("Easy Calibrate %s %02d - %s (C%d)", f.Label(), index, name, code),
+		File:   fmt.Sprintf("%02d %s %s (C%d).mp4", index, name, f.Label(), code),
+		Title:  fmt.Sprintf("%02d %s %s (C%d), Easy Calibrate", index, name, f.Label(), code),
 		Format: f,
 		Signal: float64(code-64) / 876,
 		Cb10:   512,

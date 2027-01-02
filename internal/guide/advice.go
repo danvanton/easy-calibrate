@@ -22,6 +22,8 @@ const (
 	minResponse  = 0.05 // percent per click; less is no effect
 	minShare     = 0.2  // share of a control's usual effect below which it did nothing
 	minShareNew  = 0.1  // the same while the usual effect is only assumed
+	minLearn     = 0.5  // percent; a smaller change may be noise, so it doesn't say what a click does
+	maxFirst     = 10   // most clicks for the first change of a multi-point control
 	clearChange  = 1.0  // percent; a change this big can't be meter noise
 	minBalance   = 1.0  // percent; a channel this empty can't be compared
 	minColorNits = 0.4  // below it the Spyder5 was seen to miss blue
@@ -49,14 +51,15 @@ func usual(control string) float64 {
 	return DefaultGainSens
 }
 
-// advise returns the changes to make next, or the reason to stop.
+// advise returns the changes to make next, or the reason to stop. With a
+// reason, changes are the controls to put back before that.
 func advise(s *session.Session, controls []string, rs []session.Reading, changes int, goal float64) ([]Suggestion, string) {
 	e := rs[len(rs)-1].Eval
 	back := pastLimits(s, controls)
 	sug, gain := suggest(s, controls, e)
 	reason := tuneStop(s, rs, changes, gain, goal)
 	if reason != "" {
-		return back, onlyIf(len(back) == 0, reason)
+		return back, reason
 	}
 	for _, b := range back {
 		if b.Control == sug.Control {
@@ -64,13 +67,6 @@ func advise(s *session.Session, controls []string, rs []session.Reading, changes
 		}
 	}
 	return append(back, sug), ""
-}
-
-func onlyIf(ok bool, v string) string {
-	if ok {
-		return v
-	}
-	return ""
 }
 
 // pastLimits suggests putting back the controls that were moved to where they
@@ -116,6 +112,9 @@ func suggest(s *session.Session, controls []string, e session.Eval) (Suggestion,
 		most := probeClicks
 		if tried {
 			most = maxClicks
+			if len(seen) == 0 && strings.HasSuffix(c, "%") {
+				most = maxFirst // what was learned at another gray may not hold here
+			}
 		}
 		for n := 1; n <= most; n++ {
 			for _, d := range []float64{float64(n), float64(-n)} {
@@ -318,7 +317,9 @@ func learnMove(s *session.Session, control string, from, to, change float64) {
 		share = minShare
 	}
 	least := math.Max(minResponse, share*old)
-	if perClick < least {
+	// The grays of fine-tuning drift by up to half a percent between readings,
+	// so a few clicks that do no more than that did nothing.
+	if perClick < least || strings.HasSuffix(control, "%") && clicks >= 3 && change < clearChange {
 		// Coming back from beyond a limit is expected to do nothing. And one
 		// weak click says little: it may be meter noise.
 		if (!up && limit.Up != nil && from > *limit.Up) || (up && limit.Down != nil && from < *limit.Down) || clicks*old < 1 {
@@ -349,7 +350,7 @@ func learnMove(s *session.Session, control string, from, to, change float64) {
 		}
 		set(limit)
 	}
-	if perClick >= 20 {
+	if perClick >= 20 || change < minLearn {
 		return
 	}
 	if tried {

@@ -29,8 +29,12 @@ func Redoable(s *session.Session) []int {
 	if last.Phase != PhaseBefore && last.Phase != PhaseSweep {
 		return ids
 	}
+	from := u.SweepFrom
+	if u.TouchUp != nil {
+		from = max(from, u.TouchUp.From)
+	}
 	for i := len(s.Readings) - 2; i >= 0; i-- {
-		if r := s.Readings[i]; r.Phase == last.Phase && r.ID > u.SweepFrom {
+		if r := s.Readings[i]; r.Phase == last.Phase && r.ID > from {
 			ids = append(ids, r.ID)
 		}
 	}
@@ -118,20 +122,34 @@ func PatternWarning(s *session.Session, p patterns.Patch, c colorsci.XYZ) string
 		}
 	}
 	want, wantPrev := roughXYZ(s, p), roughXYZ(s, prev)
-	different, same := false, true
-	for _, v := range [][4]float64{
-		{want.X, wantPrev.X, c.X, last.XYZ.X}, {want.Y, wantPrev.Y, c.Y, last.XYZ.Y}, {want.Z, wantPrev.Z, c.Z, last.XYZ.Z},
-	} {
+	different := false
+	for _, v := range [][2]float64{{want.X, wantPrev.X}, {want.Y, wantPrev.Y}, {want.Z, wantPrev.Z}} {
 		lo, hi := math.Min(v[0], v[1]), math.Max(v[0], v[1])
 		different = different || (hi >= minCompareY && hi > lo*minContrast)
-		same = same && math.Abs(v[2]-v[3]) <= sameReading*math.Max(v[2], v[3])+sameFloor
 	}
-	if !different || !same {
+	if !different {
+		return ""
+	}
+	// A step ends by going back to its best values, without another reading. So
+	// compare with all of the readings of the pattern before, not only the last.
+	same := false
+	for i := len(s.Readings) - 1; i >= 0 && !same; i-- {
+		r := s.Readings[i]
+		if r.Level != last.Level || r.Color != last.Color {
+			break
+		}
+		if same = alike(c.X, r.XYZ.X) && alike(c.Y, r.XYZ.Y) && alike(c.Z, r.XYZ.Z); same {
+			last = r
+		}
+	}
+	if !same {
 		return ""
 	}
 	return fmt.Sprintf("The %s reading came out almost the same as the %s reading before it (%.2f and %.2f nits). Was the TV still playing “%s”? If so, redo it. If not, just carry on.",
 		p.Name, prev.Name, c.Y, last.XYZ.Y, prev.File)
 }
+
+func alike(a, b float64) bool { return math.Abs(a-b) <= sameReading*math.Max(a, b)+sameFloor }
 
 // roughXYZ is about what a TV shows for a patch, enough to tell patches apart.
 func roughXYZ(s *session.Session, p patterns.Patch) colorsci.XYZ {

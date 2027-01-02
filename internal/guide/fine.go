@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -21,6 +22,8 @@ import (
 const PhaseFineAsk = "fine?"
 
 const finePrefix = "fine:"
+
+const samePeak = 0.97 // share of peak white from which a gray counts as being at it
 
 // FinePhase is the phase name for one gray level.
 func FinePhase(level float64) string { return finePrefix + fmtNum(level) }
@@ -81,6 +84,7 @@ func ChooseFine(s *session.Session, points int) error {
 	s.FineRound++
 	s.Cycle = s.FineRound
 	s.End = nil
+	s.TouchUp = nil          // it may be worth another one then
 	s.SweepFrom = s.LastID() // the final sweep is measured again afterwards
 	offerFinder(s)
 	return nil
@@ -121,6 +125,68 @@ func nextFine(s *session.Session) {
 	toColors(s)
 }
 
+// noUse says why more changes of a step would be a waste of time: its controls
+// do nothing, or the TV is already at its peak and they did nothing there. On
+// the first Hisense, 100%, 90% and 30% took 14 readings without any effect.
+func noUse(s *session.Session, controls []string, adjs []session.Adjustment, ev session.Eval) string {
+	if peak := measuredY(s, 100); ev.Y >= samePeak*peak {
+		for l := range s.Stops {
+			phase, round, _ := strings.Cut(l, "/")
+			if level, ok := phaseLevel(phase); ok && level > 0 && l != stopKey(s) && round == fmt.Sprint(s.Cycle) &&
+				(s.Stops[l] == StopDead || s.Stops[l] == StopPeak) && lastY(s, phase) >= samePeak*peak {
+				return StopPeak
+			}
+		}
+	}
+	// One control may have run out: a color at its maximum can't be raised.
+	// But lowering one always works if the controls of this step do.
+	tried, down := 0, false
+	for _, c := range controls {
+		i := slices.IndexFunc(adjs, func(a session.Adjustment) bool { return a.Control == c })
+		if i < 0 {
+			continue
+		}
+		from, l := adjs[i].Before, s.Limits[c]
+		noDown := l.Down != nil && *l.Down >= from
+		if noDown || l.Up != nil && *l.Up <= from {
+			tried++
+		}
+		down = down || noDown
+	}
+	if tried >= 2 && down {
+		return StopDead
+	}
+	return ""
+}
+
+// lastY is the luminance of the newest reading of a phase.
+func lastY(s *session.Session, phase string) float64 {
+	for i := len(s.Readings) - 1; i >= 0; i-- {
+		if s.Readings[i].Phase == phase {
+			return s.Readings[i].XYZ.Y
+		}
+	}
+	return 0
+}
+
+// settle is what to set a finished step to: the values that measured best, but
+// never a control past where it does nothing. Such a reading was only better
+// by chance.
+func settle(s *session.Session, name string, controls []string, rs []session.Reading) []Suggestion {
+	if s.Stops[stopKey(s)] == StopSkipped {
+		return nil
+	}
+	back := pastLimits(s, controls)
+	for _, c := range restore(s, name, controls, rs) {
+		l := s.Limits[c.Control]
+		past := l.Up != nil && c.To > *l.Up || l.Down != nil && c.To < *l.Down
+		if !past && !slices.ContainsFunc(back, func(b Suggestion) bool { return b.Control == c.Control }) {
+			back = append(back, c)
+		}
+	}
+	return back
+}
+
 func fineStep(s *session.Session, level float64) (Step, bool) {
 	phase, round := s.Phase, s.Cycle
 	p := s.Patch(level)
@@ -137,10 +203,10 @@ func fineStep(s *session.Session, level float64) (Step, bool) {
 	}
 
 	if s.Stops[stopKey(s)] != "" {
-		if step.Changes = restore(s, name, step.Controls, rs); len(step.Changes) > 0 {
+		if step.Changes = settle(s, name, step.Controls, rs); len(step.Changes) > 0 {
 			step.Kind = "adjust"
 			step.Title = "Set the best values for " + name
-			step.Message = "The last changes didn't help, so go back to the values that measured best."
+			step.Message = "The last changes didn't help, so go back. The app doesn't need to read this gray again."
 			return step, false
 		}
 		nextFine(s)
@@ -160,6 +226,10 @@ func fineStep(s *session.Session, level float64) (Step, bool) {
 	ev := rs[len(rs)-1].Eval
 	if ev.Y < minColorNits {
 		s.Stops[stopKey(s)] = StopDark
+		return Step{}, true
+	}
+	if reason := noUse(s, step.Controls, adjs, ev); reason != "" {
+		s.Stops[stopKey(s)] = reason
 		return Step{}, true
 	}
 	// Choosing to fine-tune means going past "good enough", so the goal is

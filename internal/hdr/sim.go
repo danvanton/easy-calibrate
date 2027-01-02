@@ -55,6 +55,12 @@ type Sim struct {
 	Transposed, Stubborn bool
 	// NeedsReload: a new profile only counts once HDR was switched off and on.
 	NeedsReload bool
+	// Dim makes it a laptop's own screen: Windows takes this share of the light
+	// (0.64) and says that the screen can do that much more. 0 for a monitor.
+	Dim float64
+	// Spreads: how soon it runs out of brightness depends on the peak in the
+	// profile, as on a Zenbook.
+	Spreads bool
 	// set is what the pretend monitor's own menu is set to: see Adjust.
 	set map[string]string
 	// OnShow is called for each patch shown.
@@ -200,6 +206,10 @@ func (s *Sim) Displays() ([]Display, error) {
 	if p := s.loaded; p != nil {
 		d.Min, d.Peak, d.Full, d.Primaries = p.Min, p.Peak, p.Full, p.Primaries
 	}
+	if s.Dim > 0 {
+		d.BuiltIn = true
+		d.Min, d.Peak, d.Full = d.Min/s.Dim, d.Peak/s.Dim, d.Full/s.Dim
+	}
 	return []Display{d}, nil
 }
 
@@ -275,6 +285,11 @@ func (s *Sim) XYZ() colorsci.XYZ {
 			signal = func(l float64) float64 { return math.Pow(l, 1/2.2) }
 		}
 	}
+	if s.Dim > 0 {
+		for c := range v {
+			v[c] = signal(light(v[c]) * s.Dim)
+		}
+	}
 	if p := s.loaded; p != nil {
 		m := mat(p.Matrix)
 		if s.Transposed {
@@ -310,6 +325,15 @@ func (s *Sim) XYZ() colorsci.XYZ {
 		// Runs out of brightness softly, as monitors do.
 		l[c] *= own[c]
 		top := s.Max[c] * most[c]
+		if s.Spreads {
+			over := 2.0
+			if s.loaded != nil {
+				over = math.Max(s.loaded.Peak/s.Dim/930, 1)
+			}
+			x := math.Min(l[c]/top, over)
+			l[c] = top * math.Min(x*(1+x/(over*over))/(1+x), 1)
+			continue
+		}
 		l[c] = top * math.Pow(1-math.Exp(-math.Pow(l[c]/top, 4)), 0.25)
 	}
 	if s.Jump > 0 {

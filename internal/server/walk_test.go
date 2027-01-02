@@ -89,7 +89,7 @@ func walk(t *testing.T, seed int64) {
 			continue
 		case x < 0.13 && dir != "":
 			srv.Close()
-			h = New(cfg, fstest.MapFS{}).Handler()
+			h = reopened(t, cfg)
 			if st.Step.Kind == "done" {
 				return
 			}

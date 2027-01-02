@@ -11,11 +11,11 @@ Windows 11 only. On other systems, and without a meter, the demo works. The code
 1. **Put the meter on the square.** A small square is on top of everything, in the middle of the monitor.
 2. **Measure.** About 45 to 50 patterns: grays from black to full white, colors, and some checks. If the active profile already corrects something, a neutral one takes its place meanwhile.
 3. **Correct and check.** The app makes the profile, has Windows use it, and measures again. If the result is worse overall, the earlier profile comes back by itself.
-4. **Keep it or take it off.** White can also be changed by eye.
+4. **Keep it or take it off.** White can also be changed by eye. Either way, a last page says what is on now and what to enter in games.
 
 ## The monitor's own settings first
 
-Optional, in HDR only. Setup asks "Are the monitor's HDR settings ready?". The less the profile has to correct, the less brightness it costs. **Tested on the simulated monitor only.**
+Optional, in HDR only. Setup asks "How should it be corrected?", as with HDR off, and the answer is "With the monitor's own controls first, then a Windows color profile". For a laptop with no other screen connected, it isn't asked in either mode. The less the profile has to correct, the less brightness it costs. **Tested on the simulated monitor only.**
 
 1. **HDR modes.** You pick a mode in the monitor's menu and type its name. 14 patterns later the app has its gray, color and brightness errors. The closest of two or three is recommended. Between two that are about as close (one point), the brighter one wins, and one that is over 25 % brighter than the closest is mentioned. Light that changes with what was shown before counts against a mode, because no correction can remove it.
 2. **What can be changed.** You tick what isn't locked in that mode. If that's nothing, the app goes on to measuring.
@@ -44,6 +44,7 @@ The monitor is taken to be three channels, each with its own curve, that add up 
 - **Matrix:** the color of each channel, fitted to Rec.709 colors at about 100 nits. P3 colors are measured too, but only to check.
 - **Curves:** each channel's light for each gray. The profile's curves undo them, so that every gray is neutral and as bright as HDR10 asks.
 - **The top:** the plan's steps are too far apart where a monitor runs out of brightness, so the app reads five more grays there. Then it tries mixes of red, green and blue, up to eight, to find the brightest neutral white (`top.go`). The curves end there and stay flat, or the brightest whites would be tinted. If no mix is neutral enough, they end at the brightest gray whose readings can be trusted, which costs peak brightness, and the app says so. The profile tells games the new peak.
+- **Just below the top:** the FV43U's light there depends on all three signals together, so curves measured with grays are off. In both saved HDR runs the corrected 70 % gray came out 11 to 13 % too dark, with red 3 to 5 % over. So the app also tries mixes for two whites a little darker than the brightest one, at most four times each (up to 45 seconds more). Tested on a model of the monitor made from those two runs (`near_test.go`): 70 % is then within 3 % of its brightness, and the worst gray near the top is 8 to 10 % off, from 13 to 18 %. What is left is a jump in the monitor's own brightness. The first run on the real monitor (test build 8) got the top wrong: the monitor's light jumps from 529 to 676 nits between two nearly equal mixes, the app's guess for the white in that gap had too much green and blue, and as curves can't go down again, everything from 70 % up came out with 6 % too little red. Now a guess stays between a try that was too dark and one that was too bright, and no darker white may ask for more of a channel than the brightest one. Whites inside the jump can't be shown at their brightness, only without a tint. The next run on the monitor (test build 9) confirmed it: all channels within 1 % of each other from 70 % up, gray error 0.8. The 70 % gray is 11 % too bright (687 nits instead of 620), because it falls in that jump.
 - **The dark end:** under 2 nits the meter's color isn't trusted (a Spyder5 misses blue there), so those grays get the color correction of the 2-nit one.
 
 Readings that can't be right, such as a brighter gray measuring darker, stop the calibration with a reason. Drift, and bright colors that don't add up to white, give a note. Grays under 10 nits may be much too dark, because local dimming does that. Refused readings are kept in `hdr/<date>-refused.json` in the sessions folder.
@@ -64,6 +65,32 @@ Setup has the same thing for SDR, for people who want to leave the monitor's own
 Seen on one PC (GeForce RTX 5070 Ti): a profile with altered curves tinted the desktop, Avatar: Frontiers of Pandora and Bastion with HDR off. On the same PC, the correction took an AORUS FV43U (Color Space on Auto, Red 100, Green 88, Blue 91 from the step-by-step way) from a gray error of 2.0 to 0.3, a color error of 5.9 to 0.5, and grays 21 to 0 % off in brightness. The worst color ended at 1.5. The brightest white went from 296 to 293 nits. So the matrix works in SDR too.
 
 Not known: how it loads on a monitor without HDR, and whether the matrix reaches the mouse pointer, which [others report](https://github.com/dantmnf/MHC2) it may not. On an 8-bit connection, smooth gradients may show faint steps.
+
+## A laptop's own screen
+
+It is called "Built-in screen". It has no menu, so the guided settings are skipped, and the advice is about the charger, automatic brightness and the maker's color app instead. A black level of 0, as on an OLED, is fine in the math. The square to put the meter on is dimmed after 5 minutes.
+
+Tried on an ASUS Zenbook Q539ZD with test build 10 and a Spyder5. SDR: gray error 6.1 to 0.8, color error 5.4 to 0.4, white 246 to 219 nits. HDR stopped after measuring: its grays are about 40 % darker than HDR10 asks for, and a check on the color readings mistook that for a meter that had slipped off. Now that check ignores brightness, as the SDR one always did. With the saved readings the correction works out (`zenbook-hdr.txt`), but it hasn't been measured yet.
+
+With test build 11 and the "Laptop OLED" setting, SDR went from a gray error of 4.9 to 0.5 and a color error of 5.5 to 0.4. HDR stopped at "Windows didn't take the color profile".
+
+**Windows dims HDR on a laptop's own screen** (`dim.go`). With a profile for 1280 nits in use, it told programs 2001 nits at 90 % brightness and 1536 at 100 %. So it seems to take 0.64 and 0.83 of the light, and to say that the screen can do that much more. The factor left at 100 % may come from "HDR content brightness", which wasn't tried. What the app does about it:
+
+- To see whether a profile is in use, it compares what Windows says with the profile after allowing for the dimming. What Windows says must also have changed.
+- It works out the dimming from the profile in use while measuring, and stops if that changes on the way.
+- The curves in a profile get the picture after the dimming, as far as we can tell, so they are made for that. If this is wrong, the check after the correction comes out worse and the correction is taken off.
+
+Measured with test build 12 at 100 % brightness: gray error 5.4 to 3.4, color error 7.7 to 1.6, brightness of grays 22 to 5 % off, white 526 to 525 nits. The grays came out right up to about 60 % signal, but everything above stayed as green as before.
+
+**The peak in the profile changes the picture on this screen.** With the old profile's 1280 nits, it spread bright whites out and reached its full 525 nits at 78 % signal. With the correction's 401 (481 before the dimming) it got there before 70 %, so the curves, measured with the first, no longer fit. We don't know whether the panel, the graphics driver or Windows does this. Now the app first reads the brightest white and a full white screen, tells Windows those in a neutral profile, measures with that, and keeps the same values in the correction's profile. Games are then told the screen's own peak (about 525), a little above the brightest neutral white (about 480), which is the number the app shows.
+
+With that, in test build 13, the same screen went from a gray error of 5.2 to 0.5, a color error of 12.8 to 1.4, and grays 32 to 0 % off in brightness. White went from 527 to 480 nits, and is neutral.
+
+Open questions:
+
+- ASUS's MyASUS (Splendid) [uses color profiles](https://www.asus.com/us/support/faq/1045740/) for its own modes. It may put them back over the app's, or the other way round.
+- Laptop OLEDs, such as the [Samsung panel in the Zenbook Q539ZD](https://www.notebookcheck.net/Asus-Zenbook-Flip-15-Q539ZD-OLED-display-is-40-percent-dimmer-than-what-the-manufacturer-is-advertising.631712.0.html), have red, green and blue pixels, unlike LG's TVs. The run above used the meter setting for the TVs, so its white may be a little off. Setup now has "Laptop OLED" for them, see [screen-type.md](screen-type.md).
+- The correction is for one brightness, and laptops change theirs often.
 
 ## The profile
 

@@ -215,3 +215,21 @@ func TestNoFalsePatternWarnings(t *testing.T) {
 		}
 	}
 }
+
+// Blue ended by going back to its best values without a reading, and the first
+// cyan reading was still blue. The app compared it only with the last blue one.
+func TestPatternWarningAfterGoingBack(t *testing.T) {
+	s := session.New(session.Setup{Format: patterns.SDR, Color: true}, "")
+	s.AddReading(session.Reading{Phase: PhaseWhite, Level: 100, XYZ: colorsci.XYZ{X: 360.6, Y: 395.6, Z: 433.1}})
+	blue, _ := s.ColorPatch("Blue")
+	cyan, _ := s.ColorPatch("Cyan")
+	for _, x := range []colorsci.XYZ{{X: 41.27, Y: 16.01, Z: 206.3}, {X: 23.37, Y: 7.866, Z: 119.3}, {X: 45.99, Y: 19.09, Z: 228}} {
+		s.AddReading(session.Reading{Phase: ColorPhase("Blue"), Cycle: 1, Level: blue.Level, Color: "Blue", XYZ: x})
+	}
+	if PatternWarning(s, cyan, colorsci.XYZ{X: 41.16, Y: 15.97, Z: 205.8}) == "" {
+		t.Error("no warning for blue read as cyan")
+	}
+	if w := PatternWarning(s, cyan, colorsci.XYZ{X: 109.6, Y: 182.3, Z: 207.3}); w != "" {
+		t.Error(w)
+	}
+}

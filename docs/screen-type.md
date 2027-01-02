@@ -18,9 +18,11 @@ The app runs `spotread -?`, which lists what the meter that is plugged in can be
 | Older LCD | – | LCD, CCFL Backlight | LCD CCFL |
 | Wide color LED | – | – | LCD PFS Phosphor, if it is among the maker's files |
 | Plasma or tube | Generic Refresh Display | the same | Refresh display |
-| Quantum dot, OLED, QD-OLED | – | – | only if a file for it is added |
+| Quantum dot, OLED, QD-OLED | – | only if a file for it is added | only if a file for it is added |
 
 The Spyder5's settings are from ArgyllCMS 3.5.0's source (`spyd2.c`), and the Display Pro's from its documentation. The first column was checked with a real Spyder5 on Windows on January 1, 2027. The others haven't been checked on a real meter.
+
+OLEDs come in kinds whose light differs, so they are asked for apart. "OLED TV or monitor" takes a file for white OLEDs (WOLED), as in LG's TVs. "Laptop OLED" takes one for OLEDs with red, green and blue pixels. Until test build 10 there was only "OLED", and an ASUS Zenbook was measured with the file for an LG TV. How much that changed its white isn't known.
 
 ## Correction files
 

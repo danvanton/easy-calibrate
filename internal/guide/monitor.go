@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/danvanton/easy-calibrate/internal/session"
+	"github.com/danvanton/easy-calibrate/internal/tvs"
 )
 
 // Computer monitors. The app shows the patterns on the monitor itself and
@@ -19,10 +20,51 @@ import (
 //     often starting at the top, and no Offset or multi-point white balance;
 //   - the color tuner has no Brightness.
 
-// limitOf is where a control stops having an effect: what was learned, and for
-// a monitor's Red, Green and Blue also the ends of their range.
+// endOf is how far the TV's menu lets a control go, as far as that is known.
+func endOf(s *session.Session, control string) session.Limit {
+	name := session.EndName(control)
+	l := s.Ends[name]
+	if tv := tvs.Find(s.Setup.TV); tv != nil {
+		if l.Up == nil {
+			l.Up = tv.Ends[name].Up
+		}
+		if l.Down == nil {
+			l.Down = tv.Ends[name].Down
+		}
+	}
+	// A value past the end says that this TV goes further.
+	now := s.Controls[control]
+	if l.Up != nil && now > *l.Up {
+		l.Up = nil
+	}
+	if l.Down != nil && now < *l.Down {
+		l.Down = nil
+	}
+	return l
+}
+
+// within returns to, or the end of the control's range if that comes first.
+func within(s *session.Session, control string, to float64) float64 {
+	l := endOf(s, control)
+	if l.Up != nil {
+		to = math.Min(to, *l.Up)
+	}
+	if l.Down != nil {
+		to = math.Max(to, *l.Down)
+	}
+	return to
+}
+
+// limitOf is where a control stops having an effect: what was learned, where
+// the menu ends, and for a monitor's Red, Green and Blue also the usual ends.
 func limitOf(s *session.Session, control string) session.Limit {
-	l := s.Limits[control]
+	l, end := s.Limits[control], endOf(s, control)
+	if end.Up != nil && (l.Up == nil || *end.Up < *l.Up) {
+		l.Up = end.Up
+	}
+	if end.Down != nil && (l.Down == nil || *end.Down > *l.Down) {
+		l.Down = end.Down
+	}
 	if s.Setup.Monitor && slices.Contains(s.Setup.GainControls(), control) {
 		up, down := s.Setup.RGBMax, 0.0
 		if l.Up != nil {

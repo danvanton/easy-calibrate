@@ -233,30 +233,51 @@ func Solve(rs []Reading, opt Options) (*Correction, error) {
 		known = math.Min(known, curves[c].light(last)/need[c])
 	}
 	limit := known
-	var ends [3]float64
-	for c := range 3 {
-		ends[c] = signal(tables[c], need[c]*known)
+	byCurve := func(nits float64) (s vec) {
+		for c := range s {
+			s[c] = signal(tables[c], need[c]*nits)
+		}
+		return s
 	}
-	if s, nits, ok := brightestWhite(rs, panel); ok {
+	trimmed := func(s vec) vec {
 		for c := range s {
 			s[c] = colorsci.NitsToPQ(colorsci.PQToNits(s[c]) * trim[c])
-			ok = ok && s[c] >= ends[c]
 		}
-		if ok && nits > known {
-			limit, ends = nits, s
+		return s
+	}
+	// The mixes that are known to give a white, darkest first.
+	var mixes []mix
+	if s, nits, ok := brightestWhite(rs, panel); ok && nits > known {
+		s = trimmed(s)
+		at := byCurve(known)
+		if s[0] >= at[0] && s[1] >= at[1] && s[2] >= at[2] {
+			limit = nits
+			for _, m := range nearWhites(rs, panel) {
+				if m.nits < nits {
+					mixes = append(mixes, mix{m.nits, trimmed(m.signal)})
+				}
+			}
+			mixes = append(mixes, mix{nits, s})
+			// The curves can't go down again, so a darker white that asks for
+			// more of a channel would tint everything above it.
+			for i := len(mixes) - 2; i >= 0; i-- {
+				for c := range s {
+					mixes[i].signal[c] = math.Min(mixes[i].signal[c], mixes[i+1].signal[c])
+				}
+			}
 		}
+	}
+	// Up to here the curves are good enough.
+	plain := known
+	if len(mixes) > 1 {
+		plain = math.Min(plain, colorsci.PQToNits(colorsci.NitsToPQ(mixes[0].nits)-nearStep))
 	}
 	// send is the signal for a channel that gives a white of this many nits.
 	send := func(c int, nits float64) float64 {
-		if nits <= known {
+		if nits <= plain {
 			return signal(tables[c], need[c]*nits)
 		}
-		at := signal(tables[c], need[c]*known)
-		from, to := colorsci.NitsToPQ(known), colorsci.NitsToPQ(limit)
-		if to <= from {
-			return at
-		}
-		return at + (ends[c]-at)*math.Min((colorsci.NitsToPQ(nits)-from)/(to-from), 1)
+		return between(append([]mix{{plain, byCurve(plain)}}, mixes...), c, nits)
 	}
 	// How bright a gray should be when limit nits of it can be reached.
 	bright := func(nits float64) float64 { return nits }
@@ -372,8 +393,11 @@ func fitPanel(rs []Reading, gs []grayPoint, curves [3]response, black colorsci.X
 		return mat{}, errors.New("the color readings can't be told apart. Did the meter slip off the square?")
 	}
 	m := atb.mul(ata.inverse())
-	// A panel turned inside out means the wrong patches were read.
-	if k := m.det() / to2020.det(); !(k > 0.2 && k < 5) {
+	// A panel turned inside out, or with hardly any color, means the wrong
+	// patches were read. How bright it is doesn't matter here: Check looks at
+	// that, and a screen with dark grays can still have the right colors.
+	white := m[1][0] + m[1][1] + m[1][2]
+	if k := m.det() / to2020.det() / (white * white * white); !(white > 0 && k > 0.2 && k < 5) {
 		return mat{}, errors.New("the color readings are too far off to correct. Did the meter slip off the square?")
 	}
 	return m, nil

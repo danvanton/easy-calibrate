@@ -262,9 +262,25 @@ func (p *pattern) Place() error {
 			return err
 		}
 		side := p.win.area.right - p.win.area.left
-		return p.win.paint.show([]fill{{rect{0, 0, side, side}, gray(55).RGB}})
+		square := func(level float64) error {
+			return p.win.paint.show([]fill{{rect{0, 0, side, side}, gray(level).RGB}})
+		}
+		// Left standing, it is dimmed, to spare OLED screens.
+		up := p.win
+		time.AfterFunc(squareDims, func() {
+			_ = p.s.run(func() error {
+				if p.win != up {
+					return nil
+				}
+				return square(20)
+			})
+		})
+		return square(55)
 	})
 }
+
+// squareDims is how long the square to put the meter on stays bright.
+const squareDims = 5 * time.Minute
 
 func (p *pattern) Show(patch Patch, progress float64) error {
 	return p.s.run(func() error {
