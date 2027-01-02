@@ -39,6 +39,7 @@ type Slot struct {
 // Video is a file with a series of patterns.
 type Video struct {
 	File   string
+	Was    string // what earlier versions called it
 	Title  string
 	Format Format
 	Slots  []Slot
@@ -62,7 +63,7 @@ func CheckVideo(f Format, step float64, color bool, hold float64) Video {
 	if color {
 		plan = append(plan, Colors(f, len(grays)+1)...)
 	}
-	return newVideo(f, "all patterns", plan, hold)
+	return newVideo(f, 0, "all patterns", plan, hold)
 }
 
 // FinderLevels are the grays of the control finder, in percent.
@@ -81,7 +82,7 @@ func FinderVideo(f Format, hold float64) Video {
 	for i, l := range FinderLevels() {
 		grays = append(grays, NewPatch(f, i+2, l))
 	}
-	return newVideo(f, "control finder", append([]Patch{NewPatch(f, 1, 100)}, alternate(grays)...), hold)
+	return newVideo(f, 99, "control finder", append([]Patch{NewPatch(f, 1, 100)}, alternate(grays)...), hold)
 }
 
 // alternate puts dark and light grays in turn. Each change is then a big one,
@@ -98,10 +99,14 @@ func alternate(grays []Patch) []Patch {
 	return out
 }
 
-func newVideo(f Format, what string, plan []Patch, hold float64) Video {
+// newVideo makes a video. Its number comes first, so that the two can't be
+// mistaken for each other on a TV that cuts the names off.
+func newVideo(f Format, number int, what string, plan []Patch, hold float64) Video {
 	h := Hold(hold)
-	name := fmt.Sprintf("00 - %s %s (%d patterns, %d s each)", f.Label(), what, len(plan), h)
-	v := Video{File: name + ".mp4", Title: "Easy Calibrate " + name, Format: f, Length: videoLead}
+	size := fmt.Sprintf("(%d patterns, %d s each)", len(plan), h)
+	name := fmt.Sprintf("%02d %s %s %s", number, strings.ToUpper(what[:1])+what[1:], f.Label(), size)
+	v := Video{File: name + ".mp4", Title: name + ", Easy Calibrate", Format: f, Length: videoLead,
+		Was: fmt.Sprintf("00 - %s %s %s.mp4", f.Label(), what, size)}
 	for _, p := range append(plan[:len(plan):len(plan)], plan[:min(replays, len(plan))]...) {
 		d := h
 		if p.Color == "" && p.Level <= darkGray {
@@ -112,6 +117,18 @@ func newVideo(f Format, what string, plan []Patch, hold float64) Video {
 	}
 	v.Length += videoTail
 	return v
+}
+
+// Videos are all the videos that Setup can make for a format.
+func Videos(f Format) []Video {
+	var out []Video
+	for _, hold := range []float64{DefaultHold, SlowHold} {
+		for _, step := range []float64{10, 5} {
+			out = append(out, CheckVideo(f, step, true, hold), CheckVideo(f, step, false, hold))
+		}
+		out = append(out, FinderVideo(f, hold))
+	}
+	return out
 }
 
 // Patterns is how many different patterns the video has.

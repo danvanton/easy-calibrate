@@ -17,6 +17,7 @@ import (
 // Video is the file to play for such a step.
 type Video struct {
 	File     string `json:"file"`
+	Was      string `json:"was"` // its name on a USB stick from an earlier version
 	Patterns int    `json:"patterns"`
 	Minutes  int    `json:"minutes"`
 }
@@ -26,7 +27,7 @@ func sweepVideoOf(s *session.Session) patterns.Video {
 }
 
 func videoOf(v patterns.Video) *Video {
-	return &Video{File: v.File, Patterns: v.Patterns(), Minutes: v.Minutes()}
+	return &Video{File: v.File, Was: v.Was, Patterns: v.Patterns(), Minutes: v.Minutes()}
 }
 
 // sweepVideo turns the first step of a sweep into playing the whole video.

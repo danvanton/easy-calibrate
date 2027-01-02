@@ -17,9 +17,9 @@ func TestVideoPlans(t *testing.T) {
 		patterns int
 		name     string
 	}{
-		{CheckVideo(HDR10, 10, true, 0), 18, "00 - HDR10 all patterns (18 patterns, 16 s each).mp4"},
-		{CheckVideo(SDR, 5, false, 31), 21, "00 - SDR all patterns (21 patterns, 30 s each).mp4"},
-		{FinderVideo(SDR, 16), 19, "00 - SDR control finder (19 patterns, 16 s each).mp4"},
+		{CheckVideo(HDR10, 10, true, 0), 18, "00 All patterns HDR10 (18 patterns, 16 s each).mp4"},
+		{CheckVideo(SDR, 5, false, 31), 21, "00 All patterns SDR (21 patterns, 30 s each).mp4"},
+		{FinderVideo(SDR, 16), 19, "99 Control finder SDR (19 patterns, 16 s each).mp4"},
 	} {
 		if c.v.Patterns() != c.patterns || c.v.File != c.name {
 			t.Errorf("%d patterns in %q", c.v.Patterns(), c.v.File)
@@ -43,6 +43,23 @@ func TestVideoPlans(t *testing.T) {
 	}
 }
 
+// A TV may show only the start of a name.
+func TestNamesDifferEarly(t *testing.T) {
+	seen := map[string]string{}
+	add := func(name string) {
+		if was, ok := seen[name[:3]]; ok {
+			t.Errorf("%q and %q start the same", was, name)
+		}
+		seen[name[:3]] = name
+	}
+	plan := Grayscale(HDR10, 5)
+	for _, p := range append(plan, Colors(HDR10, len(plan)+1)...) {
+		add(p.File)
+	}
+	add(CheckVideo(HDR10, 5, true, 0).File)
+	add(FinderVideo(HDR10, 0).File)
+}
+
 // The joined files show each pattern when the app expects it.
 func TestGenerateVideos(t *testing.T) {
 	if _, err := FindFFmpeg(""); err != nil {
@@ -52,6 +69,19 @@ func TestGenerateVideos(t *testing.T) {
 	dir := t.TempDir()
 	o := Options{Format: HDR10, Step: 50, Color: true, Width: 320, Height: 180, Window: 0.1,
 		Duration: 2 * time.Second, OutDir: dir, Verify: true, Videos: true, Hold: 6}
+	// An earlier version's files go, but nothing else.
+	old, mine := "01 - HDR10 0% gray (C64).mp4", "01 - HDR10 holiday.mp4"
+	for name, s := range map[string]string{old: "", mine: "", "SHA256SUMS.txt": strings.Repeat("a", 64) + "  " + old + "\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(s), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	defer func() {
+		_, gone := os.Stat(filepath.Join(dir, old))
+		if _, err := os.Stat(filepath.Join(dir, mine)); err != nil || gone == nil {
+			t.Errorf("old file: %v, another one: %v", gone, err)
+		}
+	}()
 	last := Progress{}
 	if _, err := Generate(context.Background(), o, func(p Progress) { last = p }); err != nil {
 		t.Fatal(err)

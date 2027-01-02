@@ -10,6 +10,9 @@ const videoRunning = () => !!(state.video && state.video.running);
 function renderVideo(st) {
   const v = st.video, run = state.video;
   $('video-row').hidden = !v;
+  $('video-was').hidden = !v || (videoRunning() && run.found);
+  if (v) $('video-was').textContent = `On a USB stick made with an earlier version, it is called “${v.was}”. Two files there start with 00, and this is the ${v.file.startsWith('00') ? 'first' : 'second'}.`;
+  $('video-wrong').hidden = true;
   $('use-video').hidden = !st.mayVideo;
   if (!v) return;
   const on = videoRunning();
@@ -28,10 +31,14 @@ function renderVideo(st) {
   if (!on) { $('video-left').textContent = ''; return; }
   $('video-bar').max = run.total;
   $('video-bar').value = run.done;
+  const wrong = !run.found && run.playing;
+  $('video-wrong').hidden = !wrong;
+  if (wrong) $('video-wrong').textContent = `The TV seems to be playing “${run.playing}”. Stop it, and play “${v.file}” from the beginning. You don't need to press anything here.`;
   $('step-message').textContent = run.found
     ? `The app is reading ${run.pattern}. Leave the TV and the meter alone.`
     : 'Play the video now, from the beginning. It can take two minutes before the app knows where in the video it is.';
-  $('video-left').textContent = run.found ? `Pattern ${run.done} of ${run.total}. ${left(run.left)}` : 'Looking for the video…';
+  $('video-left').textContent = run.found ? `Pattern ${run.done} of ${run.total}. ${left(run.left)}` : 'Looking for the video…' + (run.readings
+    ? ` The meter has taken ${run.readings} ${run.readings === 1 ? 'reading' : 'readings'}. The newest is ${nits(run.nits)} nits, and it should change as the patterns do.` : '');
   schedulePoll(1000);
 }
 

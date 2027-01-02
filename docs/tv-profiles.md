@@ -60,3 +60,7 @@ Only what it says in HDR has been checked on a real FV43U.
 | 0 being the neutral value of those three | Guess |
 | Whether Color works together with Color Space set to sRGB | Unknown |
 | The same names in OSD Sidekick | Guess. Its manual only says most options are similar to the monitor's menu. |
+
+## Where settings stop
+
+`ends` says how far a control goes, by its kind: `"Color Brightness": {"down": -10}` is the color tuner's Brightness, for every color. The other kinds are `Color Hue`, `Color Saturation`, `Gain`, `Offset`, `Multi-point`, `Brightness` and `Contrast`. Only add ends that someone saw on such a TV. The user can also enter them while calibrating ("The TV stops before …"). A recorded value past an end wins over it.

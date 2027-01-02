@@ -26,7 +26,7 @@ func TestGrayscalePlan(t *testing.T) {
 		}
 		seen[p.Title], seen[p.File] = true, true
 	}
-	if plan[8].File != "09 - HDR10 80% gray (C765).mp4" {
+	if plan[8].File != "09 80% gray HDR10 (C765).mp4" {
 		t.Fatalf("unexpected name %q", plan[8].File)
 	}
 	if n := len(Grayscale(SDR, 5)); n != 21 {

@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -253,6 +254,7 @@ func Generate(ctx context.Context, o Options, progress func(Progress)) ([]Patch,
 			return nil, err
 		}
 	}
+	removeOldNames(o)
 	if err := os.WriteFile(filepath.Join(o.OutDir, "SHA256SUMS.txt"), sums.Bytes(), 0o644); err != nil {
 		return nil, err
 	}
@@ -260,6 +262,23 @@ func Generate(ctx context.Context, o Options, progress func(Progress)) ([]Patch,
 		return nil, err
 	}
 	return plan, nil
+}
+
+var oldName = regexp.MustCompile(`^[0-9a-f]{64}  (\d\d - (SDR|HDR10) [^/\\]+\.mp4)$`)
+
+// removeOldNames takes away the files that an earlier version made in the same
+// folder under other names, or there would be two of each. Only files in the
+// list that version left are touched.
+func removeOldNames(o Options) {
+	b, err := os.ReadFile(filepath.Join(o.OutDir, "SHA256SUMS.txt"))
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if m := oldName.FindStringSubmatch(strings.TrimSpace(line)); m != nil && m[2] == o.Format.Label() {
+			_ = os.Remove(filepath.Join(o.OutDir, m[1]))
+		}
+	}
 }
 
 func encodePatch(ctx context.Context, ff, tmp string, o Options, p Patch, out string) error {
@@ -402,7 +421,7 @@ func readme(o Options, plan []Patch, videos []Video) string {
 		fmt.Fprintf(&b, "%s\r\n", p.File)
 	}
 	if len(videos) > 0 {
-		b.WriteString("\r\nThe files that start with 00 show many patterns one after another. Play them from\r\nthe start and don't pause them.\r\n")
+		b.WriteString("\r\nFiles 00 and 99 show many patterns one after another. Play them from the start and\r\ndon't pause them.\r\n")
 	}
 	b.WriteString("\r\nSHA256SUMS.txt lists a checksum for each file, to check the copy.\r\n")
 	return b.String()

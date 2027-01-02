@@ -528,7 +528,7 @@ function renderStep() {
 
   renderPrep(st);
   renderRedo();
-  $('trouble').hidden = st.kind === 'done' || videoRunning() || ['redo-row', 'skip-row', 'leave-row'].every((id) => $(id).hidden);
+  $('trouble').hidden = st.kind === 'done' || videoRunning() || ['skip-row', 'leave-row'].every((id) => $(id).hidden);
   $('note').hidden = !state.note || noteSeen();
   $('note-text').textContent = state.note || '';
 
@@ -584,6 +584,8 @@ function renderChanges(st) {
   if (box.dataset.for !== key) {
     box.dataset.for = key;
     $('adj-fix').checked = false;
+    stopsShort = false;
+    if (changes[0]) $('adj-stop-at').value = changes[0].from;
     ownValues = enter || (pick && !changes[0].choice);
     box.replaceChildren(...st.controls.map((c) => {
       const to = changes.find((x) => x.control === c);
@@ -599,18 +601,33 @@ function renderChanges(st) {
 // ownValues: the fields are open, because the TV shows something else than the
 // app suggested, or because there is nothing to suggest.
 let ownValues = false;
+let stopsShort = false; // the user says that the menu ends before the value the app asked for
 function renderFix() {
   const { kind, changes = [] } = state.step;
   const one = changes.length === 1 ? changes[0] : null;
   $('adj-own').hidden = !ownValues;
   $('adj-other').hidden = ownValues;
+  $('adj-end').hidden = stopsShort || !canStop();
+  if (canStop()) $('adj-end').textContent = `The ${device()} stops before ${signed(one.to)}`;
+  $('adj-stop').hidden = !stopsShort;
+  $('adj-single').hidden = kind !== 'adjust' || changes.length > 1 || $('adj-fix').checked;
   $('adj-save').textContent = kind === 'enter' ? `This is what the ${device()} shows`
-    : $('adj-fix').checked ? "Fix the app's numbers"
+    : stopsShort ? "That's as far as it goes" : $('adj-fix').checked ? "Fix the app's numbers"
       : ownValues || !one ? `The ${device()} now shows these values`
         : `The ${device()} now says ${one.choice || signed(one.to)}`;
 }
+// Only for a single change: the steps with several go back to values the
+// device had before, or are the finder's test.
+const canStop = () => state.step.kind === 'adjust' && (state.step.changes || []).length === 1 && !state.step.phase.startsWith('map:');
+$('adj-end').addEventListener('click', () => {
+  [ownValues, stopsShort] = [false, true];
+  $('adj-fix').checked = false;
+  renderFix();
+  $('adj-stop-at').focus();
+  $('adj-stop-at').select();
+});
 $('adj-other').addEventListener('click', () => {
-  ownValues = true;
+  [ownValues, stopsShort] = [true, false];
   renderFix();
   const first = document.querySelector('#adj-fields .change input');
   if (first) { first.focus(); first.select(); }
@@ -635,7 +652,7 @@ function headingOf(st, s) {
   }
   if (st.kind === 'pick') return changes[0].choice ? `Set ${changes[0].control} to ${changes[0].choice}` : `Change ${changes[0].control}`;
   if (st.video) return 'Play the video on the TV';
-  const file = st.patch && /^(\d+) - /.exec(st.patch.file);
+  const file = st.patch && /^(\d+) /.exec(st.patch.file);
   if (st.kind !== 'read' || s.setup.monitor || !file || st.phase.startsWith('prep:')) return st.title || '';
   const last = (s.readings || []).at(-1);
   const same = last && last.level === st.patch.level && (last.color || '') === (st.patch.color || '');
@@ -736,17 +753,19 @@ $('skip-all').addEventListener('click', () => skip(true));
 
 const readingName = (r) => r.color ? `${r.color} ${r.level}%` : `${r.level}% gray`;
 
-// renderRedo offers to redo the newest reading, more loudly if it looks wrong.
+// renderRedo offers to redo the newest reading, right below the step, and more
+// loudly if it looks wrong.
 // Other readings that can be redone have a button in the log.
 function renderRedo() {
   const id = (state.redo || [])[0];
   const r = id && state.session.readings.find((x) => x.id === id);
-  $('redo-row').hidden = !r || !!r.warning;
   $('warning').hidden = !r || !r.warning || warningSeen === warningKey(id);
+  $('redo-row').hidden = !r || !$('warning').hidden || videoRunning() || (state.step.kind === 'done' && !!state.session.setup.monitor);
   if (!r) return;
   $('warning-text').textContent = r.warning || '';
+  $('redo-last').textContent = `Last reading: ${readingName(r)}, ${nits(r.eval.y)} nits.`;
   for (const b of [$('redo'), $('warning-redo')]) {
-    b.textContent = `Redo the last reading (${readingName(r)})`;
+    b.textContent = `Redo ${readingName(r)}`;
     b.disabled = busy;
     b.dataset.id = id;
   }
@@ -826,6 +845,16 @@ let saving = false;
 $('adj-save').addEventListener('click', async () => {
   if (saving) return;
   showError(null);
+  if (stopsShort) {
+    if ($('adj-stop-at').value.trim() === '') { showError(new Error('Enter where it stops.')); return; }
+    saving = true;
+    try {
+      await api('POST', '/api/end', { control: state.step.changes[0].control, value: Number($('adj-stop-at').value) });
+      await refresh();
+    } catch (e) { showError(e); }
+    saving = false;
+    return;
+  }
   const now = state.session.controls;
   const correction = state.step.kind === 'enter' || $('adj-fix').checked;
   const changes = [];

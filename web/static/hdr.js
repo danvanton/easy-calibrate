@@ -9,13 +9,44 @@
 const hdrOn = () => $('setup-form').hdrMode.value === 'on';
 const hdrChosen = () => device() === 'monitor' && (hdrOn() || laptopOnly || $('setup-form').sdrWay.value === 'profile');
 const hdrGuided = () => hdrOn() && !laptopOnly && $('setup-form').hdrGuided.value === 'yes';
+
+// ---------- The screens, and whether they are in SDR or HDR ----------
+
 // laptopOnly: the only screen here is a laptop's own. It has no controls, so
 // Setup doesn't ask about them.
 let laptopOnly = false;
+let screensAsked = 0;
+// lookForMonitors reads the screens from Windows. If they are all in the same
+// mode, that is the answer, and Setup only says so.
 async function lookForMonitors() {
-  const ds = state.local && state.hdr && state.hdr.supported ? await api('GET', '/api/hdr/displays').catch(() => []) : [];
+  const ask = ++screensAsked;
+  const can = state && state.local && state.hdr && state.hdr.supported;
+  const ds = can ? await api('GET', '/api/hdr/displays').catch(() => null) : [];
+  if (ask !== screensAsked || !ds) return; // they can't be read while HDR is being switched
   laptopOnly = ds.length > 0 && ds.every((d) => d.builtIn);
+  const seen = ds.length > 0 && ds.every((d) => d.hdr === ds[0].hdr);
+  $('mode-shared').hidden = laptopOnly;
+  $('mode-seen').hidden = !seen;
+  $('mode-ask').hidden = seen;
+  $('mode-screens').hidden = !ds.length;
+  $('mode-screens').textContent = ds.map((d) => `${d.name} is in ${d.hdr ? 'HDR' : 'SDR'}.`).join(' ');
+  if (!seen) { $('mode-seen').dataset.for = ''; return; }
+  const hdr = ds[0].hdr, many = ds.length > 1;
+  $('setup-form').hdrMode.value = hdr ? 'on' : 'off';
+  const key = `${hdr} ${many}`;
+  if ($('mode-seen').dataset.for === key) return; // it is read out when it changes
+  $('mode-seen').dataset.for = key;
+  const [now, other] = hdr ? ['HDR', 'SDR'] : ['SDR', 'HDR'];
+  $('mode-seen').replaceChildren(
+    el('h2', { text: many ? `Your screens are in ${now}` : `Your screen is in ${now}` }),
+    el('p', { class: 'lead', text: `So this calibration is for ${now}. ${hdr ? 'The app makes a Windows color profile, which also works in HDR games.' : 'HDR has its own. If you want to do both, start with this one.'}` }),
+    el('p', {}, `To calibrate ${other} instead, press `, el('b', { text: 'Windows key + Alt + B' }), '. This page follows by itself.'));
 }
+// While that page is up, it follows the switch in Windows.
+setInterval(() => {
+  if (setupPage === 'hdr' && !onTV() && !document.hidden && $('mode-ask').parentElement.offsetParent) lookForMonitors();
+}, 1500);
+
 const runSDR = () => !!(state.hdr && state.hdr.run && state.hdr.run.sdr);
 const hdrDemo = () => $('setup-form').meterKind.value === 'sim';
 
