@@ -33,6 +33,8 @@ const (
 	minColorGain = 0.15 // predicted or seen delta E drop that makes a change worth it
 	probeClicks  = 5    // most clicks to move a control before its effect is known
 	maxClicks    = 20
+	noShift      = 0.5  // CIELAB distance that readings of one color can drift
+	clearShift   = 1.5  // a change that should have moved a color by this much would show
 	wideSat      = 20.0 // percent: a monitor color this much too strong comes from a wide color space
 )
 
@@ -194,7 +196,7 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 
 	if s.Stops[stopKey(s)] != "" {
 		// Finished: if an earlier reading was better, go back to its values.
-		if step.Changes = restore(s, color, step.Controls, rs); len(step.Changes) > 0 {
+		if step.Changes = settle(s, color, step.Controls, rs); len(step.Changes) > 0 {
 			step.Kind = "adjust"
 			step.Title = "Set the best " + strings.ToLower(color)
 			step.Message = "The last changes didn't help, so go back to the values that measured best."
@@ -339,13 +341,15 @@ func suggestColor(s *session.Session, p patterns.Patch, r session.Reading) (Sugg
 	bestDE, control, delta := now, "", 0.0
 	for _, c := range s.Setup.ColorControls(p.Color) {
 		resp, known := response(s, c)
+		end := limitOf(s, c)
 		limit := probeClicks
 		if known {
 			limit = maxClicks
 		}
 		for n := 1; n <= limit; n++ {
 			for _, d := range []float64{float64(n), float64(-n)} {
-				if to := s.Controls[c] + d; within(s, c, to) != to {
+				to := s.Controls[c] + d
+				if (d > 0 && end.Up != nil && to > *end.Up) || (d < 0 && end.Down != nil && to < *end.Down) {
 					continue
 				}
 				if de := colorsci.DeltaE2000(want.Lab(), moved(got, resp, d).Lab()); de < bestDE-1e-9 {
@@ -411,12 +415,40 @@ func learnColor(s *session.Session, phase string, p patterns.Patch) {
 		a, _, _ := colorLab(s, p, g.after.XYZ)
 		obs := session.Response{L: (a.L - b.L) / clicks, C: (a.C - b.C) / clicks, H: colorsci.HueDiff(a.H, b.H) / clicks}
 		if old, known := response(s, control); known {
+			if colorShift(b, a) < noShift && math.Abs(clicks)*colorShift(b, moved(b, old, 1)) >= clearShift {
+				// It worked before, so it has run out. What a click did up to there still holds.
+				limitColor(s, control, g.from[control], clicks > 0)
+				continue
+			}
 			n := math.Abs(clicks)
 			w := n / (n + 1)
 			obs = session.Response{L: old.L + w*(obs.L-old.L), C: old.C + w*(obs.C-old.C), H: old.H + w*(obs.H-old.H)}
 		}
 		s.Response[control] = obs
 	}
+}
+
+// colorShift is how far apart two colors are in CIELAB.
+func colorShift(a, b colorsci.LCh) float64 {
+	x, y := a.Lab(), b.Lab()
+	return math.Sqrt((x.L-y.L)*(x.L-y.L) + (x.A-y.A)*(x.A-y.A) + (x.B-y.B)*(x.B-y.B))
+}
+
+// limitColor records that moving a control past at did nothing.
+func limitColor(s *session.Session, control string, at float64, up bool) {
+	l := s.Limits[control]
+	switch {
+	case up && (l.Down == nil || at >= *l.Down): // else it only came back from beyond the other limit
+		l.Up = &at
+	case !up && (l.Up == nil || at <= *l.Up):
+		l.Down = &at
+	default:
+		return
+	}
+	if s.Limits == nil {
+		s.Limits = map[string]session.Limit{}
+	}
+	s.Limits[control] = l
 }
 
 // neighbors are the colors next to each color in CIELAB hue: a smaller hue

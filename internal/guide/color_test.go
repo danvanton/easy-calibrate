@@ -161,3 +161,55 @@ func TestPerfectColorScoresZero(t *testing.T) {
 		}
 	}
 }
+
+// Magenta's Brightness stopped doing anything at 4 on a Hisense 55U8H, and the
+// app went on to 5, 7 and 10. These are its readings (SDR, 2027-01-01).
+func TestColorControlRunsOut(t *testing.T) {
+	s := session.New(session.Setup{Format: patterns.SDR, Color: true, Level: session.Thorough}, "")
+	read := func(color string, x colorsci.XYZ) {
+		s.Phase = ColorPhase(color)
+		p, _ := s.ColorPatch(color)
+		s.AddReading(session.Reading{Phase: s.Phase, Cycle: 1, Level: p.Level, Color: color, XYZ: x, Eval: Evaluate(s, p, x)})
+	}
+	s.AddReading(session.Reading{Phase: PhaseWhite, Level: 100, XYZ: colorsci.XYZ{X: 360.6, Y: 395.6, Z: 433.1}})
+	read("White", colorsci.XYZ{X: 190.6, Y: 200.8, Z: 217.2})
+	read("Magenta", colorsci.XYZ{X: 98.87, Y: 40.67, Z: 179.1})
+	for _, m := range []struct {
+		control string
+		to      float64
+		x       colorsci.XYZ
+	}{
+		{"Magenta Brightness", 1, colorsci.XYZ{X: 122.6, Y: 51.08, Z: 223.4}},
+		{"Magenta Saturation", -5, colorsci.XYZ{X: 82.49, Y: 35.77, Z: 147.7}},
+		{"Magenta Brightness", 3, colorsci.XYZ{X: 107, Y: 47.68, Z: 189.9}},
+		{"Magenta Brightness", 4, colorsci.XYZ{X: 110.9, Y: 49.93, Z: 195.6}},
+		{"Magenta Brightness", 5, colorsci.XYZ{X: 111, Y: 49.95, Z: 195.7}},
+	} {
+		Next(s)
+		if _, err := s.AddAdjustment(m.control, m.to, true); err != nil {
+			t.Fatal(err)
+		}
+		read("Magenta", m.x)
+	}
+	for i := 0; s.Phase == ColorPhase("Magenta"); i++ {
+		st := Next(s)
+		if i > 20 {
+			t.Fatal("doesn't end")
+		}
+		if st.Kind == "read" && st.Patch.Color == "Magenta" { // nothing else helps either
+			read("Magenta", colorsci.XYZ{X: 110.9, Y: 49.93, Z: 195.6})
+			continue
+		}
+		for _, c := range st.Changes {
+			if c.Control == "Magenta Brightness" && c.To > 4 {
+				t.Errorf("still asks for %s", c.Text)
+			}
+			if _, err := s.AddAdjustment(c.Control, c.To, true); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if v := s.Controls["Magenta Brightness"]; v != 4 {
+		t.Errorf("Magenta Brightness ends at %v, want 4, where it stopped doing anything", v)
+	}
+}
