@@ -63,8 +63,9 @@ The same TV in SDR (2027-01-01): grays from 10 to 90% went from an average error
 
 - **A color control that stops doing anything is left where it still did.** Magenta's Brightness did nothing above 4, and the app went on to 5, 7 and 10. It now goes back to 4, which other brightness levels may need too.
 - **A reading of the pattern before is noticed after a step went back to its best values.** The first cyan reading was still blue, but was compared only with the last blue reading, which had other values.
+- **Colors move each other, so the app offers a touch-up.** Red was set to 1.6, and was at 3.3 in the final measurement, after the other colors were adjusted. A color that ends at 2 or more, and at least 1 worse than when it was set, can be adjusted again from where it is: at most four changes, until it is about as good as before. Then only the six colors are measured again. It is asked once, and "Keep everything as it is" ends the calibration.
+- **One button confirms a change and reads,** when the same pattern stays on. It counts down 3 seconds first, for the TV's menu to go away. "Only note the change" leaves the reading for later.
 
 Still open:
 
-- **Colors move each other.** Red was tuned to 1.6, and measured 3.3 in the final measurement, after the other colors were adjusted.
 - **Red is at its maximum at 100%** (87% of its share, as in HDR10). Lowering all three Gains together would leave room, for about 13% less light.

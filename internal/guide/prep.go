@@ -400,6 +400,16 @@ func lookTarget(g float64) string {
 	return strconv.FormatFloat(best, 'f', 1, 64)
 }
 
+// keepsLook reports whether the target is the look that was measured, as after
+// "Keep this look".
+func keepsLook(s *session.Session) bool {
+	g := s.Setup.SDRGamma
+	if g == standardSDR {
+		g = "2.4"
+	}
+	return g == lookTarget(measuredGamma(*newest(middleReadings(s)), *prepWhite(s)))
+}
+
 // promisedGamma is what a Gamma menu name stands for, or 0.
 func promisedGamma(name string) float64 {
 	name = strings.ToLower(strings.NewReplacer(" ", "", ".", "", "-", "").Replace(name))
@@ -552,8 +562,8 @@ func compareStep(s *session.Session, st Step) (Step, bool) {
 	if last == nil || !sameChoice(last.Choice, now) {
 		return prepRead(st, "Measure "+now, "Close the TV's menu. Keep “%s” playing, then press Read."), false
 	}
-	if gamma && len(tries) == 1 && tries[0].pass && len(prepReadings(s, gammaLevel, prepWhite(s).ID, prepGamma)) == 0 {
-		endPrep(s, prepAuto) // it already does what was asked for
+	if gamma && len(tries) == 1 && tries[0].pass && len(prepReadings(s, gammaLevel, prepWhite(s).ID, prepGamma)) == 0 && keepsLook(s) {
+		endPrep(s, prepAuto) // the target is what it does, so there is nothing to say
 		return Step{}, true
 	}
 
@@ -581,6 +591,13 @@ func compareStep(s *session.Session, st Step) (Step, bool) {
 	case b.pass:
 		st.Title = fmt.Sprintf("Keep %s", b.Name)
 		st.Message = fmt.Sprintf("%s is close enough, and the calibration does the rest.", b.Name)
+		if gamma && len(tries) == 1 {
+			// Whoever just picked another target expects to have to change something.
+			st.Title = fmt.Sprintf("Leave Gamma on %s", b.Name)
+			st.Message = fmt.Sprintf("You don't have to change the TV's Gamma. With %s the middle gray is %s for %s, which is close enough. If you'd like to get closer, you can try %s.",
+				b.Name, b.Error, GammaName(s.Setup.SDRGamma), how)
+			keep.Label = "Leave it on " + b.Name
+		}
 		keep.Primary = true
 	case tooHigh && tooLow:
 		st.Title = fmt.Sprintf("Keep %s", b.Name)

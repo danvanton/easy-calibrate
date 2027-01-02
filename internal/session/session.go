@@ -254,6 +254,7 @@ type Session struct {
 	Limits      map[string]Limit    `json:"limits,omitempty"`    // where controls stop having an effect
 	Ends        map[string]Limit    `json:"ends,omitempty"`      // where the menu stops, by EndName
 	ToEnd       *EndMove            `json:"toEnd,omitempty"`     // still to be set on the TV
+	TouchUp     *TouchUp            `json:"touchUp,omitempty"`   // colors that got worse after they were set
 	GainLevel   float64             `json:"gainLevel,omitempty"` // patch chosen for Gain, 0 until it is
 	Phase       string              `json:"phase"`
 	Cycle       int                 `json:"cycle"`
@@ -275,6 +276,25 @@ type Session struct {
 	Ended       bool                `json:"ended,omitempty"`     // put away by the user, so the app doesn't offer to go on with it
 
 	path string
+}
+
+// TouchUp is the offer to adjust some colors again. It is replaced, never
+// changed, because undo points share it.
+type TouchUp struct {
+	Colors []string           `json:"colors"`
+	Was    map[string]float64 `json:"was"`             // error when each was set
+	Cycle  int                `json:"cycle,omitempty"` // of the color phases, once it was accepted
+	From   int                `json:"from,omitempty"`  // final color readings up to this ID are from before it
+}
+
+// LastColorReading is the newest reading of a color in a phase, or nil.
+func (s *Session) LastColorReading(phase, color string) *Reading {
+	for i := len(s.Readings) - 1; i >= 0; i-- {
+		if r := s.Readings[i]; r.Phase == phase && r.Color == color {
+			return &r
+		}
+	}
+	return nil
 }
 
 // VideoRun says how reading a sweep from one video went.

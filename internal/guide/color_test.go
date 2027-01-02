@@ -117,6 +117,9 @@ func TestRestoresBestValues(t *testing.T) {
 		if st.Kind != "adjust" || st.Phase != ColorPhase("Red") {
 			t.Fatalf("step %d: %+v", i, st)
 		}
+		if ReadsNext(s, st) {
+			t.Error("red is done, so no reading of it follows")
+		}
 		s.AddAdjustment(st.Suggestion.Control, st.Suggestion.To, true)
 	}
 	if s.Controls["Red Hue"] != -3 || s.Controls["Red Saturation"] != 0 {

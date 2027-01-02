@@ -308,6 +308,7 @@ Light sensor: Off</textarea></label>
         </div>
         <div class="go">
           <p class="hint" id="close-menu">Then close the menu, or slide it away from the meter.</p>
+          <button type="button" id="adj-read" class="primary" hidden></button>
           <button id="adj-save" class="primary"></button>
           <button type="button" id="adj-other" class="link">It says something else</button>
           <button type="button" id="adj-end" class="link"></button>
@@ -344,6 +345,10 @@ Light sensor: Off</textarea></label>
       <div id="find-row" class="go" hidden>
         <button type="button" id="find-yes" class="primary">Find out first</button>
         <button type="button" id="find-no" class="secondary">Go straight to fine-tuning</button>
+      </div>
+      <div id="touch-row" class="go" hidden>
+        <button type="button" id="touch-yes" class="primary"></button>
+        <button type="button" id="touch-no" class="secondary">Keep everything as it is</button>
       </div>
       <div id="stage-row" class="off-stage" hidden>
         <p class="hint">The app reads the monitor by itself while the patterns are up, and stops when it needs you.</p>

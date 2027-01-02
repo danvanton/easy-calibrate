@@ -111,6 +111,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/prep", s.handlePrep)
 	mux.HandleFunc("POST /api/fine", s.handleFine)
 	mux.HandleFunc("POST /api/finder", s.handleFinder)
+	mux.HandleFunc("POST /api/touchup", s.handleTouchUp)
 	mux.HandleFunc("POST /api/video/{action}", s.handleVideo)
 	mux.HandleFunc("POST /api/meter/test", s.handleMeterTest)
 	mux.HandleFunc("POST /api/meter/types", s.handleMeterTypes)
@@ -312,6 +313,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		st := guide.Next(view)
+		st.ReadsNext = guide.ReadsNext(view, st)
 		resp.Session, resp.Step, resp.Redo, resp.Note = view, &st, guide.Redoable(view), guide.Words(view, guide.BrightNote(view))
 		view.Undo = nil // only needed here
 		resp.Graph = BuildGraph(view)
@@ -923,6 +925,29 @@ func (s *Server) handleFinder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := guide.ChooseFinder(s.sess, req.Run); err != nil {
+		fail(w, http.StatusConflict, err)
+		return
+	}
+	s.advanceLocked()
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// handleTouchUp answers whether to touch up the colors that got worse.
+func (s *Server) handleTouchUp(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Run bool `json:"run"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sess == nil {
+		fail(w, http.StatusConflict, errors.New("no session"))
+		return
+	}
+	if err := guide.ChooseTouchUp(s.sess, req.Run); err != nil {
 		fail(w, http.StatusConflict, err)
 		return
 	}

@@ -63,6 +63,10 @@ func toColors(s *session.Session) {
 }
 
 func nextColor(s *session.Session, color string) {
+	if touchingUp(s) {
+		nextTouchUp(s, color)
+		return
+	}
 	if color == patterns.ColorWhite {
 		s.Phase = ColorPhase(patterns.ColorNames[0])
 		return
@@ -177,7 +181,7 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 		s.Phase = PhaseSweep
 		return Step{}, true
 	}
-	rs := s.PhaseReadings(phase, 1)
+	rs := s.PhaseReadings(phase, s.Cycle)
 	if color == patterns.ColorWhite {
 		if len(rs) > 0 {
 			nextColor(s, color)
@@ -187,11 +191,20 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 			Message: "The grayscale is done; now the colors. Press Read when the file is playing. Colors are scored against this white."}, false
 	}
 
-	step := Step{Phase: phase, Cycle: 1, Patch: &p, Title: "Adjust " + color, Controls: s.Setup.ColorControls(color)}
+	step := Step{Phase: phase, Cycle: s.Cycle, Patch: &p, Title: "Adjust " + color, Controls: s.Setup.ColorControls(color)}
 	for i, c := range patterns.ColorNames {
 		if c == color {
 			step.Progress = fmt.Sprintf("color %d of %d", i+1, len(patterns.ColorNames))
 		}
+	}
+
+	goal := Goal(s)
+	if touchingUp(s) {
+		step.Title, step.Progress = "Touch up "+color, ""
+		if n := len(s.TouchUp.Colors); n > 1 {
+			step.Progress = fmt.Sprintf("color %d of %d", slices.Index(s.TouchUp.Colors, color)+1, n)
+		}
+		goal = math.Max(goal, s.TouchUp.Was[color]+touchSlack)
 	}
 
 	if s.Stops[stopKey(s)] != "" {
@@ -206,7 +219,7 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 		return Step{}, true
 	}
 
-	adjs := s.PhaseAdjustments(phase, 1)
+	adjs := s.PhaseAdjustments(phase, s.Cycle)
 	if len(rs) == 0 || (len(adjs) > 0 && adjs[len(adjs)-1].ReadingAfter == 0) {
 		step.Kind = "read"
 		step.Message = readFile
@@ -219,7 +232,11 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 	learnColor(s, phase, p)
 	last := rs[len(rs)-1]
 	sug, gain := suggestColor(s, p, last)
-	if reason := tuneStop(s, rs, len(adjs), gain, Goal(s)); reason != "" {
+	reason := tuneStop(s, rs, len(adjs), gain, goal)
+	if reason == "" && touchingUp(s) && len(adjs) >= touchMost {
+		reason = StopLimit
+	}
+	if reason != "" {
 		s.Stops[stopKey(s)] = reason
 		return Step{}, true
 	}
@@ -236,7 +253,7 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 	step.Kind, step.Changes = "adjust", []Suggestion{sug}
 	step.Find = "Open the TV's color tuner (in its calibration or expert picture settings), and pick " + color + "."
 	step.Message = StatusLine(ev, s.Setup.PassDE) + wideNote(s, rs[0].Eval)
-	if gs := groups(s, phase, 1); len(gs) > 0 && len(gs[len(gs)-1].from) > 1 {
+	if gs := groups(s, phase, s.Cycle); len(gs) > 0 && len(gs[len(gs)-1].from) > 1 {
 		step.Message += " Several settings changed before that reading, so the app can't tell what each one did. Change only this one now."
 	}
 	return step, false
@@ -402,7 +419,7 @@ func response(s *session.Session, control string) (session.Response, bool) {
 // first measurement replaces the assumption; later ones are blended in, and
 // count for more the more clicks they moved.
 func learnColor(s *session.Session, phase string, p patterns.Patch) {
-	for _, g := range newGroups(s, phase, 1) {
+	for _, g := range newGroups(s, phase, s.Cycle) {
 		if len(g.from) != 1 {
 			continue // several controls at once can't be told apart
 		}
