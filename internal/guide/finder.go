@@ -118,7 +118,11 @@ func finderStep(s *session.Session) (Step, bool) {
 			return Step{}, true
 		}
 		for _, c := range nudged() {
-			step.Changes = append(step.Changes, newSuggestion(c, s.Controls[c], s.Controls[c]-nudge, "This is only a test, to see which grays they change. You put them back afterwards."))
+			to := within(s, c, s.Controls[c]-nudge)
+			if to >= s.Controls[c] {
+				to = s.Controls[c] - nudge // nothing is left to lower: the message says what to do then
+			}
+			step.Changes = append(step.Changes, newSuggestion(c, s.Controls[c], to, "This is only a test, to see which grays they change. You put them back afterwards."))
 		}
 		step.Find = fmt.Sprintf("Open the TV's %d-point white balance menu. Each of these is under its own step.", s.FinePoints)
 		step.Message = "If one doesn't go this low, take it as low as it goes, and enter that."

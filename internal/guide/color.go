@@ -33,6 +33,8 @@ const (
 	minColorGain = 0.15 // predicted or seen delta E drop that makes a change worth it
 	probeClicks  = 5    // most clicks to move a control before its effect is known
 	maxClicks    = 20
+	noShift      = 0.5  // CIELAB distance that readings of one color can drift
+	clearShift   = 1.5  // a change that should have moved a color by this much would show
 	wideSat      = 20.0 // percent: a monitor color this much too strong comes from a wide color space
 )
 
@@ -61,6 +63,10 @@ func toColors(s *session.Session) {
 }
 
 func nextColor(s *session.Session, color string) {
+	if touchingUp(s) {
+		nextTouchUp(s, color)
+		return
+	}
 	if color == patterns.ColorWhite {
 		s.Phase = ColorPhase(patterns.ColorNames[0])
 		return
@@ -175,7 +181,7 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 		s.Phase = PhaseSweep
 		return Step{}, true
 	}
-	rs := s.PhaseReadings(phase, 1)
+	rs := s.PhaseReadings(phase, s.Cycle)
 	if color == patterns.ColorWhite {
 		if len(rs) > 0 {
 			nextColor(s, color)
@@ -185,16 +191,25 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 			Message: "The grayscale is done; now the colors. Press Read when the file is playing. Colors are scored against this white."}, false
 	}
 
-	step := Step{Phase: phase, Cycle: 1, Patch: &p, Title: "Adjust " + color, Controls: s.Setup.ColorControls(color)}
+	step := Step{Phase: phase, Cycle: s.Cycle, Patch: &p, Title: "Adjust " + color, Controls: s.Setup.ColorControls(color)}
 	for i, c := range patterns.ColorNames {
 		if c == color {
 			step.Progress = fmt.Sprintf("color %d of %d", i+1, len(patterns.ColorNames))
 		}
 	}
 
+	goal := Goal(s)
+	if touchingUp(s) {
+		step.Title, step.Progress = "Touch up "+color, ""
+		if n := len(s.TouchUp.Colors); n > 1 {
+			step.Progress = fmt.Sprintf("color %d of %d", slices.Index(s.TouchUp.Colors, color)+1, n)
+		}
+		goal = math.Max(goal, s.TouchUp.Was[color]+touchSlack)
+	}
+
 	if s.Stops[stopKey(s)] != "" {
 		// Finished: if an earlier reading was better, go back to its values.
-		if step.Changes = restore(s, color, step.Controls, rs); len(step.Changes) > 0 {
+		if step.Changes = settle(s, color, step.Controls, rs); len(step.Changes) > 0 {
 			step.Kind = "adjust"
 			step.Title = "Set the best " + strings.ToLower(color)
 			step.Message = "The last changes didn't help, so go back to the values that measured best."
@@ -204,7 +219,7 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 		return Step{}, true
 	}
 
-	adjs := s.PhaseAdjustments(phase, 1)
+	adjs := s.PhaseAdjustments(phase, s.Cycle)
 	if len(rs) == 0 || (len(adjs) > 0 && adjs[len(adjs)-1].ReadingAfter == 0) {
 		step.Kind = "read"
 		step.Message = readFile
@@ -217,7 +232,11 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 	learnColor(s, phase, p)
 	last := rs[len(rs)-1]
 	sug, gain := suggestColor(s, p, last)
-	if reason := tuneStop(s, rs, len(adjs), gain, Goal(s)); reason != "" {
+	reason := tuneStop(s, rs, len(adjs), gain, goal)
+	if reason == "" && touchingUp(s) && len(adjs) >= touchMost {
+		reason = StopLimit
+	}
+	if reason != "" {
 		s.Stops[stopKey(s)] = reason
 		return Step{}, true
 	}
@@ -234,6 +253,9 @@ func colorStep(s *session.Session, color string) (Step, bool) {
 	step.Kind, step.Changes = "adjust", []Suggestion{sug}
 	step.Find = "Open the TV's color tuner (in its calibration or expert picture settings), and pick " + color + "."
 	step.Message = StatusLine(ev, s.Setup.PassDE) + wideNote(s, rs[0].Eval)
+	if gs := groups(s, phase, s.Cycle); len(gs) > 0 && len(gs[len(gs)-1].from) > 1 {
+		step.Message += " Several settings changed before that reading, so the app can't tell what each one did. Change only this one now."
+	}
 	return step, false
 }
 
@@ -267,7 +289,7 @@ func tuneStop(s *session.Session, rs []session.Reading, changes int, gain, goal 
 	// them. One wrong move is normal (it teaches the app which way a control
 	// turns), so allow more of them while it is still out of target.
 	window, need := 3, minColorGain
-	if pass && s.Setup.Level != session.Thorough {
+	if _, fine := phaseLevel(s.Phase); pass && (fine || s.Setup.Level != session.Thorough) {
 		window, need = 2, MinGain
 	}
 	if n > window && best(rs[:n-window]).Eval.DE-best(rs[n-window:]).Eval.DE < need {
@@ -336,12 +358,17 @@ func suggestColor(s *session.Session, p patterns.Patch, r session.Reading) (Sugg
 	bestDE, control, delta := now, "", 0.0
 	for _, c := range s.Setup.ColorControls(p.Color) {
 		resp, known := response(s, c)
+		end := limitOf(s, c)
 		limit := probeClicks
 		if known {
 			limit = maxClicks
 		}
 		for n := 1; n <= limit; n++ {
 			for _, d := range []float64{float64(n), float64(-n)} {
+				to := s.Controls[c] + d
+				if (d > 0 && end.Up != nil && to > *end.Up) || (d < 0 && end.Down != nil && to < *end.Down) {
+					continue
+				}
 				if de := colorsci.DeltaE2000(want.Lab(), moved(got, resp, d).Lab()); de < bestDE-1e-9 {
 					bestDE, control, delta = de, c, d
 				}
@@ -351,12 +378,28 @@ func suggestColor(s *session.Session, p patterns.Patch, r session.Reading) (Sugg
 	if control == "" {
 		return Suggestion{}, 0
 	}
-	why := describeColor(p.Color, r.Eval)
+	why := describeColor(p.Color, r.Eval) + atEnd(s, p.Color, r.Eval)
 	if _, known := response(s, control); !known && strings.HasSuffix(control, " Hue") {
 		why += " TVs differ in which way Hue turns, so this first change also shows the app the direction."
 	}
 	from := s.Controls[control]
 	return newSuggestion(control, from, from+delta, why), now - bestDE
+}
+
+// atEnd says why the app doesn't ask for more or less Brightness.
+func atEnd(s *session.Session, color string, e session.Eval) string {
+	c := color + " Brightness"
+	if !slices.Contains(s.Setup.ColorControls(color), c) {
+		return ""
+	}
+	l, now := endOf(s, c), s.Controls[c]
+	switch {
+	case e.LumErrPct >= 2 && l.Down != nil && now <= *l.Down:
+		return " Its Brightness is as low as your TV goes, so the other settings have to help."
+	case e.LumErrPct <= -2 && l.Up != nil && now >= *l.Up:
+		return " Its Brightness is as high as your TV goes, so the other settings have to help."
+	}
+	return ""
 }
 
 func moved(c colorsci.LCh, r session.Response, clicks float64) colorsci.LCh {
@@ -376,7 +419,7 @@ func response(s *session.Session, control string) (session.Response, bool) {
 // first measurement replaces the assumption; later ones are blended in, and
 // count for more the more clicks they moved.
 func learnColor(s *session.Session, phase string, p patterns.Patch) {
-	for _, g := range newGroups(s, phase, 1) {
+	for _, g := range newGroups(s, phase, s.Cycle) {
 		if len(g.from) != 1 {
 			continue // several controls at once can't be told apart
 		}
@@ -389,12 +432,40 @@ func learnColor(s *session.Session, phase string, p patterns.Patch) {
 		a, _, _ := colorLab(s, p, g.after.XYZ)
 		obs := session.Response{L: (a.L - b.L) / clicks, C: (a.C - b.C) / clicks, H: colorsci.HueDiff(a.H, b.H) / clicks}
 		if old, known := response(s, control); known {
+			if colorShift(b, a) < noShift && math.Abs(clicks)*colorShift(b, moved(b, old, 1)) >= clearShift {
+				// It worked before, so it has run out. What a click did up to there still holds.
+				limitColor(s, control, g.from[control], clicks > 0)
+				continue
+			}
 			n := math.Abs(clicks)
 			w := n / (n + 1)
 			obs = session.Response{L: old.L + w*(obs.L-old.L), C: old.C + w*(obs.C-old.C), H: old.H + w*(obs.H-old.H)}
 		}
 		s.Response[control] = obs
 	}
+}
+
+// colorShift is how far apart two colors are in CIELAB.
+func colorShift(a, b colorsci.LCh) float64 {
+	x, y := a.Lab(), b.Lab()
+	return math.Sqrt((x.L-y.L)*(x.L-y.L) + (x.A-y.A)*(x.A-y.A) + (x.B-y.B)*(x.B-y.B))
+}
+
+// limitColor records that moving a control past at did nothing.
+func limitColor(s *session.Session, control string, at float64, up bool) {
+	l := s.Limits[control]
+	switch {
+	case up && (l.Down == nil || at >= *l.Down): // else it only came back from beyond the other limit
+		l.Up = &at
+	case !up && (l.Up == nil || at <= *l.Up):
+		l.Down = &at
+	default:
+		return
+	}
+	if s.Limits == nil {
+		s.Limits = map[string]session.Limit{}
+	}
+	s.Limits[control] = l
 }
 
 // neighbors are the colors next to each color in CIELAB hue: a smaller hue

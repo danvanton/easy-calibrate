@@ -2,6 +2,7 @@ package server
 
 import (
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -78,11 +79,17 @@ func TestStopVideo(t *testing.T) {
 			t.Errorf("%s while the video plays: %d %s", path, w.Code, w.Body)
 		}
 	}
+	for end := time.Now().Add(5 * time.Second); state(t, h).Video.Readings == 0 && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
 	if w := post(t, h, "/api/video/stop", nil); w.Code != 200 {
 		t.Fatal(w.Body)
 	}
 	srv.readMu.Lock() // the reading has let go of the meter
 	srv.readMu.Unlock()
+	if kept, _ := filepath.Glob(filepath.Join(srv.cfg.SessionDir, "video", "*.json")); len(kept) != 1 {
+		t.Errorf("readings kept after Stop: %q", kept)
+	}
 	st := state(t, h)
 	if st.Video != nil || len(st.Session.Readings) != 0 || st.Step.Video == nil {
 		t.Errorf("after Stop: %+v %+v", st.Video, st.Step)

@@ -45,13 +45,17 @@
         </div>
       </div>
       <div class="page" data-page="hdr" hidden>
-        <h2>Is HDR on in Windows?</h2>
-        <p class="lead">HDR on and HDR off are two separate calibrations.</p>
+        <div id="mode-seen" aria-live="polite" hidden></div>
+        <div id="mode-ask">
+        <h2>SDR or HDR?</h2>
+        <p class="lead">They are two separate calibrations. HDR means that “Use HDR” is on in Windows.</p>
+        <p id="mode-screens" class="lead" hidden></p>
         <div class="tiles">
-          <label class="tile"><span class="tile-pic" data-tile="sdr"></span><span class="tile-text"><b>Off</b><small>Start here if you want to do both.</small></span><input type="radio" name="hdrMode" value="off" checked></label>
-          <label class="tile"><span class="tile-pic" data-tile="hdr"></span><span class="tile-text"><b>On</b><small>The app makes a Windows color profile, which also works in HDR games.</small></span><input type="radio" name="hdrMode" value="on"></label>
+          <label class="tile"><span class="tile-pic" data-tile="sdr"></span><span class="tile-text"><b>SDR</b><small>HDR is off. Start here if you want to do both.</small></span><input type="radio" name="hdrMode" value="off" checked></label>
+          <label class="tile"><span class="tile-pic" data-tile="hdr"></span><span class="tile-text"><b>HDR</b><small>HDR is on. The app makes a Windows color profile, which also works in HDR games.</small></span><input type="radio" name="hdrMode" value="on"></label>
         </div>
-        <p class="hint">Some monitors share Brightness, Contrast or Red, Green and Blue between the two. If you change those later, measure the other one again.</p>
+        </div>
+        <p class="hint" id="mode-shared">Some monitors share Brightness, Contrast or Red, Green and Blue between the two. If you change those later, measure the other one again.</p>
       </div>
       <div class="page" data-page="hdr-guided" hidden>
         <h2>How should it be corrected?</h2>
@@ -63,7 +67,7 @@
       </div>
       <div class="page" data-page="way" hidden>
         <h2>How should it be corrected?</h2>
-        <p class="lead">With HDR off, the monitor's own controls can be enough.</p>
+        <p class="lead">In SDR, the monitor's own controls can be enough.</p>
         <div class="tiles">
           <label class="tile"><span class="tile-pic" data-tile="controls"></span><span class="tile-text"><b>With the monitor's own controls</b><small>Step by step. Keeps the most brightness and works with every computer. Best if the monitor has Red, Green and Blue controls.</small></span><input type="radio" name="sdrWay" value="controls" checked></label>
           <label class="tile"><span class="tile-pic" data-tile="profile"></span><span class="tile-text"><b>With a Windows color profile only</b><small>Leaves the monitor's controls as they are now. You can take it off again. It costs a little brightness. Choose this for a laptop's own screen.</small></span><input type="radio" name="sdrWay" value="profile"></label>
@@ -294,13 +298,20 @@ Light sensor: Off</textarea></label>
         <div class="where" data-where hidden></div>
         <p class="hint" id="suggest-why"></p>
         <div id="adj-own" hidden>
+          <p class="hint" id="adj-single">Change one setting per reading, so the app can see what each one does.</p>
           <div class="grid3" id="adj-fields"></div>
           <label class="inline" id="adj-fix-row"><input type="checkbox" id="adj-fix"> <span>I didn't change the <span class="device">TV</span>. The app just has the wrong numbers</span></label>
         </div>
+        <div id="adj-stop" hidden>
+          <label>It stops at <input type="number" step="1" id="adj-stop-at"></label>
+          <p class="hint">This only tells the app where the setting ends, so it won't ask for more again. Next, it says what to set.</p>
+        </div>
         <div class="go">
           <p class="hint" id="close-menu">Then close the menu, or slide it away from the meter.</p>
+          <button type="button" id="adj-read" class="primary" hidden></button>
           <button id="adj-save" class="primary"></button>
           <button type="button" id="adj-other" class="link">It says something else</button>
+          <button type="button" id="adj-end" class="link"></button>
         </div>
       </div>
 
@@ -315,6 +326,8 @@ Light sensor: Off</textarea></label>
       </div>
 
       <div id="video-row" hidden>
+        <p id="video-was" class="hint" hidden></p>
+        <p id="video-wrong" class="notice" role="alert" hidden></p>
         <p id="video-error" class="notice" role="alert" hidden></p>
         <progress id="video-bar" aria-label="Patterns read" hidden></progress>
         <p id="video-left" class="hint" role="status"></p>
@@ -332,6 +345,10 @@ Light sensor: Off</textarea></label>
       <div id="find-row" class="go" hidden>
         <button type="button" id="find-yes" class="primary">Find out first</button>
         <button type="button" id="find-no" class="secondary">Go straight to fine-tuning</button>
+      </div>
+      <div id="touch-row" class="go" hidden>
+        <button type="button" id="touch-yes" class="primary"></button>
+        <button type="button" id="touch-no" class="secondary">Keep everything as it is</button>
       </div>
       <div id="stage-row" class="off-stage" hidden>
         <p class="hint">The app reads the monitor by itself while the patterns are up, and stops when it needs you.</p>
@@ -357,6 +374,11 @@ Light sensor: Off</textarea></label>
         </div>
       </div>
 
+      <div id="redo-row" hidden>
+        <p><span id="redo-last"></span> <span class="tv-only">Was the wrong file playing, or did the meter move?</span><span class="monitor-only">Did the meter move?</span></p>
+        <button type="button" id="redo" class="secondary"></button>
+      </div>
+
       <div id="prep-nav" hidden><button type="button" id="prep-back" class="link">Back</button></div>
 
       <details id="eval" hidden>
@@ -367,10 +389,6 @@ Light sensor: Off</textarea></label>
       </details>
       <details id="trouble" hidden>
         <summary>Something wrong?</summary>
-        <div id="redo-row" class="trouble-row" hidden>
-          <p><span class="tv-only">Wrong pattern playing, or the meter moved?</span><span class="monitor-only">Did the meter move?</span></p>
-          <button type="button" id="redo" class="secondary"></button>
-        </div>
         <div id="skip-row" class="trouble-row" hidden>
           <p>Is a setting missing, or do you want to move on?</p>
           <div class="adjust-row">
@@ -446,6 +464,7 @@ Light sensor: Off</textarea></label>
 <script src="prep.js"></script>
 <script src="video.js"></script>
 <script src="beside.js"></script>
+<script src="compare.js"></script>
 <script src="hdr.js"></script>
 <script src="hdr-guide.js"></script>
 <script src="app.js"></script>

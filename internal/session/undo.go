@@ -28,6 +28,7 @@ type UndoPoint struct {
 	Limits      map[string]Limit    `json:"limits,omitempty"`
 	GainLevel   float64             `json:"gainLevel,omitempty"`
 	Stops       map[string]string   `json:"stops,omitempty"`
+	TouchUp     *TouchUp            `json:"touchUp,omitempty"`
 	Cycles      int                 `json:"cycles"`
 	Notes       int                 `json:"notes"`
 	Adjustments int                 `json:"adjustments"`
@@ -40,7 +41,7 @@ func (s *Session) MarkUndo(reading int) UndoPoint {
 		FinePoints: s.FinePoints, FineRound: s.FineRound, SweepFrom: s.SweepFrom, PrepFrom: s.PrepFrom, Noise: s.Noise,
 		Sensitivity: maps.Clone(s.Sensitivity), Response: maps.Clone(s.Response),
 		Learned: maps.Clone(s.Learned), Stops: maps.Clone(s.Stops),
-		Limits: maps.Clone(s.Limits), GainLevel: s.GainLevel,
+		Limits: maps.Clone(s.Limits), GainLevel: s.GainLevel, TouchUp: s.TouchUp,
 		Cycles: len(s.Cycles), Notes: len(s.Notes), Adjustments: len(s.Adjustments),
 	}
 }
@@ -75,6 +76,7 @@ func (s *Session) Discard(id int, u UndoPoint) error {
 	s.Sensitivity, s.Response = maps.Clone(u.Sensitivity), maps.Clone(u.Response)
 	s.Learned, s.Stops = maps.Clone(u.Learned), maps.Clone(u.Stops)
 	s.Limits, s.GainLevel = maps.Clone(u.Limits), u.GainLevel
+	s.TouchUp = u.TouchUp
 	s.fillMaps()
 	s.Cycles, s.Notes = s.Cycles[:u.Cycles], s.Notes[:u.Notes]
 	s.End = nil

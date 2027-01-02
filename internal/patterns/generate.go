@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -154,9 +155,9 @@ func RawFrame(w, h int, area float64, y, cb, cr int) []byte {
 	return buf
 }
 
-func x265Params(o Options) string {
+func x265Params(o Options, fps int) string {
 	common := []string{
-		"range=limited", "repeat-headers=1", "keyint=24", "min-keyint=24",
+		"range=limited", "repeat-headers=1", fmt.Sprintf("keyint=%d", fps), fmt.Sprintf("min-keyint=%d", fps),
 		"scenecut=0", "aq-mode=0", "qp=1", "log-level=error",
 	}
 	if o.Format == HDR10 {
@@ -253,6 +254,7 @@ func Generate(ctx context.Context, o Options, progress func(Progress)) ([]Patch,
 			return nil, err
 		}
 	}
+	removeOldNames(o)
 	if err := os.WriteFile(filepath.Join(o.OutDir, "SHA256SUMS.txt"), sums.Bytes(), 0o644); err != nil {
 		return nil, err
 	}
@@ -262,10 +264,27 @@ func Generate(ctx context.Context, o Options, progress func(Progress)) ([]Patch,
 	return plan, nil
 }
 
+var oldName = regexp.MustCompile(`^[0-9a-f]{64}  (\d\d - (SDR|HDR10) [^/\\]+\.mp4)$`)
+
+// removeOldNames takes away the files that an earlier version made in the same
+// folder under other names, or there would be two of each. Only files in the
+// list that version left are touched.
+func removeOldNames(o Options) {
+	b, err := os.ReadFile(filepath.Join(o.OutDir, "SHA256SUMS.txt"))
+	if err != nil {
+		return
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		if m := oldName.FindStringSubmatch(strings.TrimSpace(line)); m != nil && m[2] == o.Format.Label() {
+			_ = os.Remove(filepath.Join(o.OutDir, m[1]))
+		}
+	}
+}
+
 func encodePatch(ctx context.Context, ff, tmp string, o Options, p Patch, out string) error {
-	// Encode two seconds once, then repeat that segment without re-encoding.
+	// Encode a few seconds once, then repeat that segment without re-encoding.
 	// A flat field compresses to almost nothing, so the files stay small.
-	seg, err := encodedSegment(ctx, ff, tmp, o, p)
+	seg, err := encodedSegment(ctx, ff, tmp, o, p, fileRate, segment)
 	if err != nil {
 		return err
 	}
@@ -281,19 +300,19 @@ func outputArgs(title, out string) []string {
 		"-movflags", "+faststart", "-tag:v", "hvc1", out}
 }
 
-// encodedSegment returns the name of the file in tmp that has two seconds of a
-// pattern, made the first time it is needed.
-func encodedSegment(ctx context.Context, ff, tmp string, o Options, p Patch) (string, error) {
-	name := fmt.Sprintf("segment-%d-%d-%d.mp4", p.Code10, p.Cb10, p.Cr10)
+// encodedSegment returns the name of the file in tmp that has a few seconds of
+// a pattern, made the first time it is needed.
+func encodedSegment(ctx context.Context, ff, tmp string, o Options, p Patch, fps, seconds int) (string, error) {
+	name := fmt.Sprintf("segment-%d-%d-%d-%d-%d.mp4", fps, seconds, p.Code10, p.Cb10, p.Cr10)
 	path := filepath.Join(tmp, name)
 	if _, err := os.Stat(path); err == nil {
 		return name, nil
 	}
-	return name, encodeSegment(ctx, ff, tmp, o, p, path)
+	return name, encodeSegment(ctx, ff, tmp, o, p, fps, seconds, path)
 }
 
-// encodeSegment encodes two seconds of a pattern.
-func encodeSegment(ctx context.Context, ff, tmp string, o Options, p Patch, seg string) error {
+// encodeSegment encodes the start of a pattern.
+func encodeSegment(ctx context.Context, ff, tmp string, o Options, p Patch, fps, seconds int, seg string) error {
 	raw := filepath.Join(tmp, "frame.yuv")
 	if err := os.WriteFile(raw, RawFrame(o.Width, o.Height, o.Window, p.Code10, p.Cb10, p.Cr10), 0o644); err != nil {
 		return err
@@ -305,9 +324,9 @@ func encodeSegment(ctx context.Context, ff, tmp string, o Options, p Patch, seg 
 	args = append(args, colorTags(o.Format)...)
 	args = append(args,
 		"-f", "rawvideo", "-pix_fmt", "yuv420p10le", "-s", fmt.Sprintf("%dx%d", o.Width, o.Height),
-		"-r", "24", "-stream_loop", "-1", "-i", raw, "-t", strconv.Itoa(segment),
+		"-r", strconv.Itoa(fps), "-stream_loop", "-1", "-i", raw, "-t", strconv.Itoa(seconds),
 		"-c:v", "libx265", "-preset", "ultrafast", "-profile:v", "main10", "-pix_fmt", "yuv420p10le",
-		"-x265-params", x265Params(o))
+		"-x265-params", x265Params(o, fps))
 	args = append(args, colorTags(o.Format)...)
 	args = append(args, "-tag:v", "hvc1", "-an", seg)
 	return run(ctx, ff, args...)
@@ -384,8 +403,8 @@ func fileSHA256(path string) (string, error) {
 func readme(o Options, plan []Patch, videos []Video) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Easy Calibrate %s patterns\r\n\r\n", o.Format.Label())
-	fmt.Fprintf(&b, "%dx%d, 24 fps, HEVC Main 10, %s window on video black, about %d minutes each.\r\n",
-		o.Width, o.Height, windowLabel(o.Window), int(o.Duration.Minutes()+0.5))
+	fmt.Fprintf(&b, "%dx%d, %d fps, HEVC Main 10, %s window on video black, about %d minutes each.\r\n",
+		o.Width, o.Height, fileRate, windowLabel(o.Window), int(o.Duration.Minutes()+0.5))
 	if o.Format == HDR10 {
 		fmt.Fprintf(&b, "HDR10 static metadata: P3-D65 mastering primaries, MaxDML %d nits, MaxCLL %d, MaxFALL %d.\r\n",
 			o.MaxDML, o.MaxCLL, o.MaxFALL)
@@ -402,7 +421,7 @@ func readme(o Options, plan []Patch, videos []Video) string {
 		fmt.Fprintf(&b, "%s\r\n", p.File)
 	}
 	if len(videos) > 0 {
-		b.WriteString("\r\nThe files that start with 00 show many patterns one after another. Play them from\r\nthe start and don't pause them.\r\n")
+		b.WriteString("\r\nFiles 00 and 99 show many patterns one after another. Play them from the start and\r\ndon't pause them.\r\n")
 	}
 	b.WriteString("\r\nSHA256SUMS.txt lists a checksum for each file, to check the copy.\r\n")
 	return b.String()

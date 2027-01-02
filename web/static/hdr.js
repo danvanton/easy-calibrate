@@ -9,13 +9,44 @@
 const hdrOn = () => $('setup-form').hdrMode.value === 'on';
 const hdrChosen = () => device() === 'monitor' && (hdrOn() || laptopOnly || $('setup-form').sdrWay.value === 'profile');
 const hdrGuided = () => hdrOn() && !laptopOnly && $('setup-form').hdrGuided.value === 'yes';
+
+// ---------- The screens, and whether they are in SDR or HDR ----------
+
 // laptopOnly: the only screen here is a laptop's own. It has no controls, so
 // Setup doesn't ask about them.
 let laptopOnly = false;
+let screensAsked = 0;
+// lookForMonitors reads the screens from Windows. If they are all in the same
+// mode, that is the answer, and Setup only says so.
 async function lookForMonitors() {
-  const ds = state.local && state.hdr && state.hdr.supported ? await api('GET', '/api/hdr/displays').catch(() => []) : [];
+  const ask = ++screensAsked;
+  const can = state && state.local && state.hdr && state.hdr.supported;
+  const ds = can ? await api('GET', '/api/hdr/displays').catch(() => null) : [];
+  if (ask !== screensAsked || !ds) return; // they can't be read while HDR is being switched
   laptopOnly = ds.length > 0 && ds.every((d) => d.builtIn);
+  const seen = ds.length > 0 && ds.every((d) => d.hdr === ds[0].hdr);
+  $('mode-shared').hidden = laptopOnly;
+  $('mode-seen').hidden = !seen;
+  $('mode-ask').hidden = seen;
+  $('mode-screens').hidden = !ds.length;
+  $('mode-screens').textContent = ds.map((d) => `${d.name} is in ${d.hdr ? 'HDR' : 'SDR'}.`).join(' ');
+  if (!seen) { $('mode-seen').dataset.for = ''; return; }
+  const hdr = ds[0].hdr, many = ds.length > 1;
+  $('setup-form').hdrMode.value = hdr ? 'on' : 'off';
+  const key = `${hdr} ${many}`;
+  if ($('mode-seen').dataset.for === key) return; // it is read out when it changes
+  $('mode-seen').dataset.for = key;
+  const [now, other] = hdr ? ['HDR', 'SDR'] : ['SDR', 'HDR'];
+  $('mode-seen').replaceChildren(
+    el('h2', { text: many ? `Your screens are in ${now}` : `Your screen is in ${now}` }),
+    el('p', { class: 'lead', text: `So this calibration is for ${now}. ${hdr ? 'The app makes a Windows color profile, which also works in HDR games.' : 'HDR has its own. If you want to do both, start with this one.'}` }),
+    el('p', {}, `To calibrate ${other} instead, press `, el('b', { text: 'Windows key + Alt + B' }), '. This page follows by itself.'));
 }
+// While that page is up, it follows the switch in Windows.
+setInterval(() => {
+  if (setupPage === 'hdr' && !onTV() && !document.hidden && $('mode-ask').parentElement.offsetParent) lookForMonitors();
+}, 1500);
+
 const runSDR = () => !!(state.hdr && state.hdr.run && state.hdr.run.sdr);
 const hdrDemo = () => $('setup-form').meterKind.value === 'sim';
 
@@ -129,7 +160,7 @@ function renderHDRInstalled() {
   $('hdr-installed').hidden = !list.length;
   $('hdr-installed').replaceChildren(...list.map((i) => el('div', { class: 'card' },
     el('p', {}, el('b', { text: i.name }), ` has a color profile made by Easy Calibrate for ${i.sdr ? 'when HDR is off' : 'HDR'}.`),
-    row(button('Take it off', 'secondary', () => endHDR('off', 'undo', { demo: false, sdr: i.sdr, display: i.key })), resultsOf(i)),
+    row(button('Take it off', 'secondary', () => endHDR('off', 'undo', { demo: false, sdr: i.sdr, display: i.key })), ...compareButton({ display: i.key, name: i.name, sdr: i.sdr }), resultsOf(i)),
     el('p', { class: 'hint', text: (i.original ? `This puts “${i.original}” back, unless you have picked another one since.` : 'There was no profile before.') + ' To measure again the same way, leave it on: the app switches it off meanwhile.' + (i.sdr ? " Before you change the monitor's own controls step by step, take it off." : '') }))));
 }
 
@@ -167,7 +198,7 @@ function hdrEnding({ how, run, demo, sdr, old }) {
     return pictured(hdrRamps(run), "You're done",
       el('p', { text: `The correction is on, and stays on after a restart. Windows uses it for everything ${when}. You can take the meter off.` }),
       ...(sdr ? [] : [el('p', {}, 'If a game asks for a peak brightness, enter ', el('b', { text: `${fmt(run.newPeak, 0)} nits` }), '.')]),
-      hdrTiles(run),
+      hdrTiles(run), row(...compareButton(compareOf(run, demo))),
       el('p', { text: "Leave the monitor's settings as they are. The correction is only right for these" + (kept(run).length ? ':' : '.') }),
       ...keptList(run),
       el('p', { class: 'hint', text: 'To take the correction off later, open Easy Calibrate again. The button is on the first page.' }),
@@ -225,6 +256,7 @@ function hdrRamps(run, past) {
   if (run.afterResult) sets.push({ label: `${past ? 'After' : 'Now'}: average error ${fmt(run.afterScore.grayAvg)}`, grays: grays(run.afterResult) });
   return rampPicture(sets);
 }
+const compareOf = (run, demo) => ({ display: run.display.key, name: run.display.name, sdr: run.sdr, demo });
 const row = (...kids) => el('div', { class: 'adjust-row' }, ...kids);
 // closeHDR leaves without a correction. Before anything was done, that is only
 // a step back to Setup.
@@ -316,7 +348,7 @@ function hdrDone(run) {
   return [pictured(hdrRamps(run), run.afterScore.grayAvg < 3 ? 'Your grays are on target' : 'The correction is on', hdrTiles(run), ...notesOf(run),
     el('p', { text: 'The correction is on, and you can take the meter off. Windows uses it for everything ' + (run.sdr ? 'while HDR is off' : 'in HDR') + ', and after a restart too.' }),
     el('p', { class: 'hint', text: "Keep the monitor's settings as they are now" + (kept(run).length ? ', listed below.' : '.') + (run.sdr ? '' : ` Games that ask for a peak brightness: enter ${fmt(run.newPeak, 0)} nits.`) }),
-    row(button('Keep it', 'primary', () => endHDR('kept', 'close')), button('Take it off', 'secondary', () => endHDR('off', 'undo', { display: run.display.key }))),
+    row(button('Keep it', 'primary', () => endHDR('kept', 'close')), button('Take it off', 'secondary', () => endHDR('off', 'undo', { display: run.display.key })), ...compareButton(compareOf(run, state.hdr.demo))),
     ...keptList(run),
     el('p', { class: 'hint', text: 'You can also take it off later, from Setup' + (old && !old.startsWith('Easy Calibrate') ? `, or in Settings › System › Display › Color profile by choosing “${old}”.` : '.') }),
     el('details', {}, el('summary', { text: 'White looks tinted? Change it by eye' }),

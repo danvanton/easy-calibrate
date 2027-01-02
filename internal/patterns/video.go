@@ -3,6 +3,7 @@ package patterns
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -26,7 +27,13 @@ const (
 	videoTail = 4
 	darkGray  = 20.0 // percent: grays up to here are up for longer
 	replays   = 4    // the first patterns come again at the end, as they may be over before the app has found its place
-	segment   = 2    // seconds: patterns are made in pieces this long
+	// The first Hisense showed these videos at one frame for each that the
+	// screen shows, 60 per second, whatever the file said: with 24 per second,
+	// patterns were up for 6 seconds instead of 16. At 60 it is right either
+	// way. The files with one pattern can have any rate.
+	videoRate = 60
+	fileRate  = 24
+	segment   = 2 // seconds: patterns are made in pieces this long
 )
 
 // Slot is one pattern's time in a video, in seconds from its start.
@@ -39,6 +46,7 @@ type Slot struct {
 // Video is a file with a series of patterns.
 type Video struct {
 	File   string
+	Was    string // what earlier versions called it
 	Title  string
 	Format Format
 	Slots  []Slot
@@ -62,7 +70,7 @@ func CheckVideo(f Format, step float64, color bool, hold float64) Video {
 	if color {
 		plan = append(plan, Colors(f, len(grays)+1)...)
 	}
-	return newVideo(f, "all patterns", plan, hold)
+	return newVideo(f, 0, "all patterns", plan, hold)
 }
 
 // FinderLevels are the grays of the control finder, in percent.
@@ -81,7 +89,7 @@ func FinderVideo(f Format, hold float64) Video {
 	for i, l := range FinderLevels() {
 		grays = append(grays, NewPatch(f, i+2, l))
 	}
-	return newVideo(f, "control finder", append([]Patch{NewPatch(f, 1, 100)}, alternate(grays)...), hold)
+	return newVideo(f, 99, "control finder", append([]Patch{NewPatch(f, 1, 100)}, alternate(grays)...), hold)
 }
 
 // alternate puts dark and light grays in turn. Each change is then a big one,
@@ -98,10 +106,14 @@ func alternate(grays []Patch) []Patch {
 	return out
 }
 
-func newVideo(f Format, what string, plan []Patch, hold float64) Video {
+// newVideo makes a video. Its number comes first, so that the two can't be
+// mistaken for each other on a TV that cuts the names off.
+func newVideo(f Format, number int, what string, plan []Patch, hold float64) Video {
 	h := Hold(hold)
-	name := fmt.Sprintf("00 - %s %s (%d patterns, %d s each)", f.Label(), what, len(plan), h)
-	v := Video{File: name + ".mp4", Title: "Easy Calibrate " + name, Format: f, Length: videoLead}
+	size := fmt.Sprintf("(%d patterns, %d s each)", len(plan), h)
+	name := fmt.Sprintf("%02d %s %s %s", number, strings.ToUpper(what[:1])+what[1:], f.Label(), size)
+	v := Video{File: name + ".mp4", Title: name + ", Easy Calibrate", Format: f, Length: videoLead,
+		Was: fmt.Sprintf("00 - %s %s %s.mp4", f.Label(), what, size)}
 	for _, p := range append(plan[:len(plan):len(plan)], plan[:min(replays, len(plan))]...) {
 		d := h
 		if p.Color == "" && p.Level <= darkGray {
@@ -114,22 +126,40 @@ func newVideo(f Format, what string, plan []Patch, hold float64) Video {
 	return v
 }
 
+// Videos are all the videos that Setup can make for a format.
+func Videos(f Format) []Video {
+	var out []Video
+	for _, hold := range []float64{DefaultHold, SlowHold} {
+		for _, step := range []float64{10, 5} {
+			out = append(out, CheckVideo(f, step, true, hold), CheckVideo(f, step, false, hold))
+		}
+		out = append(out, FinderVideo(f, hold))
+	}
+	return out
+}
+
 // Patterns is how many different patterns the video has.
 func (v Video) Patterns() int { return len(v.Slots) - min(replays, len(v.Slots)) }
 
 // Minutes is its length, rounded up.
 func (v Video) Minutes() int { return int(v.Length+59) / 60 }
 
+// silence is ten seconds without sound (AAC). Players usually go by the sound
+// to keep time, and without any, some show pictures as fast as they can.
+//
+//go:embed silence.m4a
+var silence []byte
+
 // encodeVideo joins encoded segments without encoding them again.
 func encodeVideo(ctx context.Context, ff, tmp string, o Options, v Video, out string) error {
 	var list bytes.Buffer
 	add := func(p Patch, seconds float64) error {
-		name, err := encodedSegment(ctx, ff, tmp, o, p)
+		name, err := encodedSegment(ctx, ff, tmp, o, p, videoRate, 1)
 		if err != nil {
 			return err
 		}
-		// Names relative to the list: no quoting of paths to get wrong.
-		list.WriteString(strings.Repeat("file "+name+"\n", int(seconds)/segment))
+		// Pieces of one second. Names relative to the list: no quoting of paths to get wrong.
+		list.WriteString(strings.Repeat("file "+name+"\n", int(seconds)))
 		return nil
 	}
 	black := NewPatch(v.Format, 0, 0)
@@ -148,8 +178,13 @@ func encodeVideo(ctx context.Context, ff, tmp string, o Options, v Video, out st
 	if err := os.WriteFile(lst, list.Bytes(), 0o644); err != nil {
 		return err
 	}
+	quiet := filepath.Join(tmp, "silence.m4a")
+	if err := os.WriteFile(quiet, silence, 0o644); err != nil {
+		return err
+	}
 	return run(ctx, ff, append([]string{"-hide_banner", "-loglevel", "error", "-y",
-		"-f", "concat", "-i", lst, "-c", "copy"}, outputArgs(v.Title, out)...)...)
+		"-f", "concat", "-i", lst, "-stream_loop", "-1", "-i", quiet,
+		"-map", "0:v", "-map", "1:a", "-t", strconv.FormatFloat(v.Length, 'f', -1, 64), "-c", "copy"}, outputArgs(v.Title, out)...)...)
 }
 
 // verifyVideo checks that each pattern is up just after the app expects it to

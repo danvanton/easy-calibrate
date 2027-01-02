@@ -6,7 +6,7 @@ Tested with the demo only, in Chromium at phone and laptop size.
 
 ## Rules to keep
 
-- **One instruction and one main button at a time.** Everything else is behind "It says something else", "See the measurement" and "Something wrong?" (redo, skip, leave a setting as it is).
+- **One instruction and one main button at a time.** Everything else is behind "It says something else", "See the measurement" and "Something wrong?" (skip, leave a setting as it is). The one exception is redoing the last reading, which is always in view below the step: playing the wrong file is the easiest mistake to make, and in the first TV calibration the button was too hidden.
 - **The first line says what to do with what number:** "Lower Brightness to 47". Why comes after it, smaller.
 - **Setup asks one question per screen.** To add one, add a `.page` to `index.html` and a line to `PAGES` in `web/static/setup.js`, which says when it applies.
 - **The bar at the top has six stages:** Setup, First look, Brightness, Grays, Colors, Check. Correcting a monitor by color profile has four, or five with its own HDR settings first.
@@ -25,6 +25,7 @@ Tested with the demo only, in Chromium at phone and laptop size.
 | `pictures.js` | All drawings, and the stages bar |
 | `app.js` | The step card, the report |
 | `hdr.js`, `hdr-guide.js` | Correcting a monitor with a color profile, and setting it up in HDR before that |
+| `compare.js` | Before and after on the screen itself, for a monitor's color profile |
 | `results.js` | Past results: the list, and one calibration from before |
 | `graphs.js` | Graphs |
 | `style.css` | Colors and sizes, as variables at the top |

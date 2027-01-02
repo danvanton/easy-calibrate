@@ -105,11 +105,13 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/session/{id}/end", s.handleEndUnfinished)
 	mux.HandleFunc("POST /api/read", s.handleRead)
 	mux.HandleFunc("POST /api/redo", s.handleRedo)
+	mux.HandleFunc("POST /api/end", s.handleEnd)
 	mux.HandleFunc("POST /api/adjust", s.handleAdjust)
 	mux.HandleFunc("POST /api/skip", s.handleSkip)
 	mux.HandleFunc("POST /api/prep", s.handlePrep)
 	mux.HandleFunc("POST /api/fine", s.handleFine)
 	mux.HandleFunc("POST /api/finder", s.handleFinder)
+	mux.HandleFunc("POST /api/touchup", s.handleTouchUp)
 	mux.HandleFunc("POST /api/video/{action}", s.handleVideo)
 	mux.HandleFunc("POST /api/meter/test", s.handleMeterTest)
 	mux.HandleFunc("POST /api/meter/types", s.handleMeterTypes)
@@ -142,7 +144,7 @@ func securityHeaders(h http.Handler) http.Handler {
 			return
 		}
 		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'")
+		w.Header().Set("Content-Security-Policy", "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'")
 		w.Header().Set("Cache-Control", "no-store")
 		// Refuse cross-site POSTs (a web page in the user's browser poking the controller).
 		if r.Method == http.MethodPost {
@@ -311,6 +313,7 @@ func (s *Server) handleState(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		st := guide.Next(view)
+		st.ReadsNext = guide.ReadsNext(view, st)
 		resp.Session, resp.Step, resp.Redo, resp.Note = view, &st, guide.Redoable(view), guide.Words(view, guide.BrightNote(view))
 		view.Undo = nil // only needed here
 		resp.Graph = BuildGraph(view)
@@ -448,6 +451,7 @@ func (s *Server) handleNewSession(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusBadRequest, err)
 		return
 	}
+	ends := session.EndsOf(s.cfg.SessionDir, req.Setup)
 	s.mu.Lock()
 	s.stopVideoLocked()
 	old := s.m
@@ -473,6 +477,7 @@ func (s *Server) handleNewSession(w http.ResponseWriter, r *http.Request) {
 	}
 	s.endUnfinishedLocked()
 	s.sess = session.New(req.Setup, s.cfg.SessionDir)
+	s.sess.Ends = ends
 	s.syncSimLocked()
 	guide.Begin(s.sess)
 	s.advanceLocked()
@@ -782,6 +787,31 @@ func (s *Server) handleAdjust(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]bool{"ok": true})
 }
 
+// handleEnd notes that the TV's menu stops before the value the app asked for.
+func (s *Server) handleEnd(w http.ResponseWriter, r *http.Request) {
+	var req change
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sess == nil {
+		fail(w, http.StatusConflict, errors.New("no session"))
+		return
+	}
+	if s.videoRunning() {
+		fail(w, http.StatusConflict, errVideoRunning)
+		return
+	}
+	if err := guide.StopsAt(s.sess, req.Control, req.Value); err != nil {
+		fail(w, http.StatusConflict, err)
+		return
+	}
+	s.advanceLocked()
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
 // handleSkip leaves the current color or gray step as it is, or all that
 // remain (a TV may not offer every control in every picture mode).
 func (s *Server) handleSkip(w http.ResponseWriter, r *http.Request) {
@@ -895,6 +925,29 @@ func (s *Server) handleFinder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := guide.ChooseFinder(s.sess, req.Run); err != nil {
+		fail(w, http.StatusConflict, err)
+		return
+	}
+	s.advanceLocked()
+	writeJSON(w, map[string]bool{"ok": true})
+}
+
+// handleTouchUp answers whether to touch up the colors that got worse.
+func (s *Server) handleTouchUp(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Run bool `json:"run"`
+	}
+	if err := decode(r, &req); err != nil {
+		fail(w, http.StatusBadRequest, err)
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.sess == nil {
+		fail(w, http.StatusConflict, errors.New("no session"))
+		return
+	}
+	if err := guide.ChooseTouchUp(s.sess, req.Run); err != nil {
 		fail(w, http.StatusConflict, err)
 		return
 	}

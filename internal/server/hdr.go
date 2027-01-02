@@ -113,7 +113,7 @@ func (s *Server) handleHDRDisplays(w http.ResponseWriter, r *http.Request) {
 
 var errHDRLocal = errors.New("a monitor can only be calibrated from the computer it is connected to")
 
-// handleHDR takes the steps: begin, measure, apply, trim, stop, close, undo,
+// handleHDR takes the steps: begin, measure, apply, trim, compare, stop, close, undo,
 // and those of setting up the monitor first: guide, mode, use-mode, open, tune,
 // settle, next, back.
 func (s *Server) handleHDR(w http.ResponseWriter, r *http.Request) {
@@ -127,6 +127,7 @@ func (s *Server) handleHDR(w http.ResponseWriter, r *http.Request) {
 		Display string      `json:"display"`
 		Meter   meterReq    `json:"meter"`
 		Options hdr.Options `json:"options"`
+		Before  bool        `json:"before"` // compare: without the correction
 
 		// For setting up the monitor first.
 		Guide  bool               `json:"guide"` // offer it
@@ -174,6 +175,8 @@ func (s *Server) handleHDR(w http.ResponseWriter, r *http.Request) {
 		err = run.NextTask(req.At, req.Name)
 	case "back":
 		err = run.BackGuide()
+	case "compare":
+		err = run.Compare(req.Display, req.Before)
 	case "undo":
 		err = run.UndoNow(req.Display)
 	default:

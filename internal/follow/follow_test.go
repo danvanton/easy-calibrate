@@ -155,3 +155,62 @@ func TestFollowWrongVideo(t *testing.T) {
 		}
 	}
 }
+
+// Switched is a TV that plays the wrong video first, and then the right one.
+type switched struct {
+	*Sim
+	right patterns.Video
+	at    float64 // when the right one starts, set once the app names the wrong one
+}
+
+func (s *switched) Read(ctx context.Context) (colorsci.XYZ, string, error) {
+	if s.at > 0 && s.now >= s.at {
+		s.Video, s.Starts = s.right, s.at
+	}
+	return s.Sim.Read(ctx)
+}
+
+// The app says which video is playing by mistake, and goes on with the right
+// one. It never says so while the right one plays.
+func TestFollowNamesOtherVideo(t *testing.T) {
+	for _, f := range []patterns.Format{patterns.SDR, patterns.HDR10} {
+		check, finder := patterns.CheckVideo(f, 10, true, 0), patterns.FinderVideo(f, 0)
+		for _, c := range []struct{ want, played patterns.Video }{{check, finder}, {finder, check}, {check, check}, {finder, finder}} {
+			for _, speed := range []float64{1, spyder} {
+				t.Run(fmt.Sprint(f, " ", c.want.File[:2], " ", c.played.File[:2], " ", speed), func(t *testing.T) {
+					t.Parallel()
+					failed := 0
+					for seed := int64(0); seed < 12; seed++ {
+						rng := rand.New(rand.NewSource(seed))
+						src := &switched{Sim: &Sim{TV: setUp(f, rng), Video: c.played, Starts: 30 * rng.Float64(), Takes: slowMeter(speed, rng)}, right: c.want}
+						named, when := "", 0.0
+						res, err := Follow(context.Background(), src, c.want, func(st Status) {
+							if st.Playing != "" && named == "" {
+								named, when = st.Playing, src.now
+								src.at = src.now + 20
+							}
+						}, patterns.Videos(f)...)
+						if same := c.played.File == c.want.File; same && named != "" || !same && named != c.played.File {
+							t.Errorf("seed %d: named %q after %.0f s (%v)", seed, named, when, err)
+						}
+						if err != nil {
+							// A slow meter may fail now and then, as long as it says so.
+							if failed++; failed > 1 || speed != spyder {
+								t.Errorf("seed %d: %v, named after %.0f s, gave up after %.0f", seed, err, when, src.now)
+							}
+							continue
+						}
+						for _, g := range res.Got {
+							if want := truth(src.TV, g.Patch); math.Abs(g.XYZ.Y-want.Y) > 0.015*want.Y+0.001 {
+								t.Errorf("seed %d: %s read %.3f, is %.3f", seed, g.Patch.Name, g.XYZ.Y, want.Y)
+							}
+						}
+						if seed == 0 {
+							t.Logf("named %q after %.0f s", named, when)
+						}
+					}
+				})
+			}
+		}
+	}
+}

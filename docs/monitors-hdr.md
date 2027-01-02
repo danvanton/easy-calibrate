@@ -82,7 +82,9 @@ With test build 11 and the "Laptop OLED" setting, SDR went from a gray error of 
 
 Measured with test build 12 at 100 % brightness: gray error 5.4 to 3.4, color error 7.7 to 1.6, brightness of grays 22 to 5 % off, white 526 to 525 nits. The grays came out right up to about 60 % signal, but everything above stayed as green as before.
 
-**The peak in the profile changes the picture on this screen.** With the old profile's 1280 nits, it spread bright whites out and reached its full 525 nits at 78 % signal. With the correction's 401 (481 before the dimming) it got there before 70 %, so the curves, measured with the first, no longer fit. We don't know whether the panel, the graphics driver or Windows does this. Now the app first reads the brightest white and a full white screen, tells Windows those in a neutral profile, measures with that, and keeps the same values in the correction's profile. Games are then told the screen's own peak (about 525), a little above the brightest neutral white (about 480), which is the number the app shows. This fix has only been tried with a pretend screen so far.
+**The peak in the profile changes the picture on this screen.** With the old profile's 1280 nits, it spread bright whites out and reached its full 525 nits at 78 % signal. With the correction's 401 (481 before the dimming) it got there before 70 %, so the curves, measured with the first, no longer fit. We don't know whether the panel, the graphics driver or Windows does this. Now the app first reads the brightest white and a full white screen, tells Windows those in a neutral profile, measures with that, and keeps the same values in the correction's profile. Games are then told the screen's own peak (about 525), a little above the brightest neutral white (about 480), which is the number the app shows.
+
+With that, in test build 13, the same screen went from a gray error of 5.2 to 0.5, a color error of 12.8 to 1.4, and grays 32 to 0 % off in brightness. White went from 527 to 480 nits, and is neutral.
 
 Open questions:
 
@@ -97,6 +99,18 @@ Open questions:
 - Windows **silently ignores** a profile whose full-screen brightness (`lumi`) is above its peak. The calls succeed and it shows as the default.
 - So the app checks that Windows now reports the new profile's brightness values. They always differ a little from the old ones for this reason. If they don't show up in 3 seconds, it switches HDR off and on, which makes Windows read the profile again.
 - Programs started inside some other apps get a private copy of the registry. Windows then never sees the change. The check catches that as well.
+
+## Before and after
+
+**See before and after** is on the results page, the last page, the first page (for a correction in use) and under Past results. It switches the correction off and on in Windows, so the whole screen changes, other windows included. The page shows grays and colors to look at, or a picture of your own. The code is in `compare.go` and `web/static/compare.js`.
+
+- **Before** is the monitor without any correction, as it was measured: the app's neutral profile is used, as while measuring. It isn't a profile you had before, if that one corrected something too.
+- **The correction always comes back:** on closing it, on closing or reloading the page, on quitting, on starting anything else, and after 5 minutes. After a crash it comes back when the app is started again.
+- Each switch checks that Windows really uses the profile, as for a new correction. If Windows doesn't take it by itself, HDR goes off and on, which takes some seconds.
+- In HDR, a web page is only as bright as Windows makes SDR content. So the page doesn't show what the correction does to the brightest grays. An HDR video or game in another window does.
+- A TV or monitor corrected step by step has its changes in its own menu, which the app can't switch.
+
+Tested on the simulated monitor only, not on Windows yet.
 
 ## Past results
 

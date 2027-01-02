@@ -79,6 +79,8 @@ const (
 	StopNotGamma  = "notgamma"
 	StopFar       = "far"
 	StopPrep      = "prep"
+	StopDead      = "dead"
+	StopPeak      = "peak"
 )
 
 // StopMessage is the plain-words explanation of a stop reason.
@@ -100,6 +102,10 @@ func StopMessage(reason string) string {
 		return "Skipped."
 	case StopDark:
 		return "Left as it is: this gray is too dark for the meter to judge its color."
+	case StopDead:
+		return "Left as it is: this step's controls did nothing."
+	case StopPeak:
+		return "Left as it is: the TV is at its brightest here, where these controls do nothing."
 	case StopPrep:
 		return "Chosen in the guided setup."
 	case StopNotGamma:
@@ -136,12 +142,14 @@ type Step struct {
 	Changes    []Suggestion    `json:"changes,omitempty"`    // everything to change before the next reading
 	Eval       *session.Eval   `json:"eval,omitempty"`
 	Pass       bool            `json:"pass"`
-	Progress   string          `json:"progress,omitempty"` // "3 of 11"
-	Controls   []string        `json:"controls,omitempty"` // the controls that can be changed in this step
-	Where      *Where          `json:"where,omitempty"`    // menu directions, for TVs with a profile
-	Prep       *Prep           `json:"prep,omitempty"`     // guided setup only
-	Video      *Video          `json:"video,omitempty"`    // one file with all the patterns this step needs
-	MayVideo   bool            `json:"mayVideo,omitempty"` // this could be read from one video, but isn't
+	Progress   string          `json:"progress,omitempty"`  // "3 of 11"
+	Controls   []string        `json:"controls,omitempty"`  // the controls that can be changed in this step
+	Where      *Where          `json:"where,omitempty"`     // menu directions, for TVs with a profile
+	Prep       *Prep           `json:"prep,omitempty"`      // guided setup only
+	Video      *Video          `json:"video,omitempty"`     // one file with all the patterns this step needs
+	ReadsNext  bool            `json:"readsNext,omitempty"` // see ReadsNext; only set for the UI
+	AtEnd      bool            `json:"atEnd,omitempty"`     // the change is to where the control stops
+	MayVideo   bool            `json:"mayVideo,omitempty"`  // this could be read from one video, but isn't
 }
 
 // Gamut picks the RGB primaries for balance: Rec.2020 for HDR10, Rec.709 for SDR.
@@ -252,7 +260,11 @@ func beginMeasuring(s *session.Session) {
 // may change the session (phase, stops), so save it afterwards.
 func Next(s *session.Session) Step {
 	for i := 0; i < 20; i++ { // phases can finish without new input; loop until a step needs the user
-		st, advanced := next(s)
+		st, atEnd := endStep(s)
+		advanced := false
+		if !atEnd {
+			st, advanced = next(s)
+		}
 		if !advanced {
 			if len(st.Changes) > 0 {
 				st.Suggestion = &st.Changes[0]
@@ -282,6 +294,8 @@ func next(s *session.Session) (Step, bool) {
 		return finderStep(s)
 	}
 	switch s.Phase {
+	case PhaseTouchAsk:
+		return touchAskStep(s)
 	case "":
 		Begin(s)
 		return Step{}, true
@@ -344,7 +358,11 @@ func sweepStep(s *session.Session) (Step, bool) {
 		color string
 	}
 	done := map[key]bool{}
+	again := s.Phase == PhaseSweep && s.TouchUp != nil && s.TouchUp.From > s.SweepFrom // only the colors
 	for _, r := range s.Readings {
+		if again && r.ID <= s.TouchUp.From && r.Color != "" && r.Color != patterns.ColorWhite {
+			continue
+		}
 		if r.Phase == s.Phase && (r.Phase != PhaseSweep || r.ID > s.SweepFrom) {
 			done[key{r.Level, r.Color}] = true
 		}
@@ -355,6 +373,11 @@ func sweepStep(s *session.Session) (Step, bool) {
 		}
 		p := p
 		title := "Measure before adjusting"
+		if again {
+			n := len(patterns.ColorNames)
+			return Step{Kind: "read", Phase: s.Phase, Cycle: s.Cycle, Patch: &p, Title: "Measure the colors again",
+				Message: "Wait for the picture to settle, then press Read.", Progress: fmt.Sprintf("%d of %d", i+1-(len(plan)-n), n)}, false
+		}
 		if s.Phase == PhaseSweep {
 			title = "Measure everything again"
 		}
@@ -370,7 +393,7 @@ func sweepStep(s *session.Session) (Step, bool) {
 	}
 	if s.Phase == PhaseBefore {
 		toLevels(s)
-	} else {
+	} else if !offerTouchUp(s) {
 		s.Phase = PhaseDone
 	}
 	return Step{}, true
@@ -519,7 +542,7 @@ func loopStep(s *session.Session) (Step, bool) {
 	learn(s, phase, cycle)
 	ev := rs[len(rs)-1].Eval
 	changes, reason := advise(s, controls, rs, len(adjs), Goal(s))
-	if reason != "" {
+	if reason != "" && len(changes) == 0 { // putting a control back is checked first
 		s.Stops[stopKey(s)] = reason
 		return Step{}, true
 	}
