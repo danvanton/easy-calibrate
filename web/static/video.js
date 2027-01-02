@@ -25,9 +25,10 @@ function renderVideo(st) {
   $('video-error').hidden = on || !run || !run.error;
   if (run && run.error) {
     $('video-error').textContent = `That didn't work: ${run.error}.` +
-      (run.tooSlow ? ` Make the pattern files again in Setup, with ${st.kind === 'read' ? '“Slow meter” under the options, or play the files one by one' : '“Slow meter” under the options'}.` : '');
+      (run.tooSlow ? ` Make the pattern files again in Setup, with ${st.kind === 'read' ? '“Slow meter” under the options, or play the files one by one' : '“Slow meter” under the options'}.` : '') +
+      (run.badSpeed ? ` Files made with an earlier version can do that. Make the pattern files again in Setup and copy them to the USB stick${st.kind === 'read' ? ', or play the files one by one' : ''}.` : '');
   }
-  $('video-slow').hidden = on || !run || !run.error || state.session.setup.hold >= 30;
+  $('video-slow').hidden = on || !run || !run.error || run.badSpeed || state.session.setup.hold >= 30;
   if (!on) { $('video-left').textContent = ''; return; }
   $('video-bar').max = run.total;
   $('video-bar').value = run.done;

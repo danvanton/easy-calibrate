@@ -95,13 +95,14 @@ func TestGenerateVideos(t *testing.T) {
 		t.Error("the video isn't in the README")
 	}
 	if probe, err := exec.LookPath("ffprobe"); err == nil {
-		out, err := exec.Command(probe, "-v", "error", "-show_entries", "stream=color_transfer,codec_tag_string:format=duration",
+		out, err := exec.Command(probe, "-v", "error", "-show_entries", "stream=color_transfer,codec_tag_string,avg_frame_rate:format=duration",
 			"-of", "default=nw=1:nk=1", filepath.Join(dir, v.File)).CombinedOutput()
 		f := strings.Fields(string(out))
-		if err != nil || len(f) != 3 || f[0] != "hvc1" || f[1] != "smpte2084" {
+		// With a silent sound track: see silence.
+		if err != nil || len(f) != 6 || f[0] != "hvc1" || f[1] != "smpte2084" || f[2] != "60/1" || f[3] != "mp4a" {
 			t.Fatalf("%v %s", err, out)
 		}
-		if d, _ := strconv.ParseFloat(f[2], 64); d < v.Length-0.1 || d > v.Length+0.1 {
+		if d, _ := strconv.ParseFloat(f[5], 64); d < v.Length-0.1 || d > v.Length+0.1 {
 			t.Errorf("%v seconds, want %v", d, v.Length)
 		}
 	}

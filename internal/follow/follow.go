@@ -87,6 +87,53 @@ func (e TooSlow) Error() string {
 	return fmt.Sprintf("the meter takes about %.0f seconds per reading, and the patterns in this video change after %.0f", e.Seconds, e.Hold)
 }
 
+// WrongSpeed says that the TV plays the video faster or slower than it should.
+type WrongSpeed struct{ Rate float64 }
+
+func (e WrongSpeed) Error() string {
+	if e.Rate < 1 {
+		return "the TV plays this video much too slowly"
+	}
+	return "the TV plays this video much too fast, so its patterns are over too soon to read"
+}
+
+// rates are the speeds a video may be played at by mistake: one frame for
+// each that the screen shows, whatever the file says. The first Hisense played
+// a video with 24 frames per second at 60.
+var rates = []float64{2.5, 2, 0.5, 0.4}
+
+// wrongSpeed finds the speed at which the readings fit, if they fit much
+// better than at the right one; otherwise 0.
+func wrongSpeed(v patterns.Video, samples []sample, most float64) float64 {
+	if len(samples) < minSlots+2 {
+		return 0
+	}
+	found := 0.0
+	for _, r := range rates {
+		// In the video's own time, which also makes allowances shorter when it
+		// runs fast. It may have been playing for a while there, too.
+		own := slices.Clone(samples)
+		ahead := math.Max(0, 1.5*early*r-early)
+		for i := range own {
+			own[i].start, own[i].end = own[i].start*r+ahead, own[i].end*r+ahead
+		}
+		if f := locateAt(v, own, fit{}, r); f.ok && f.slots > minSlots && f.score > most {
+			most, found = f.score, r
+		}
+	}
+	return found
+}
+
+// atLeast is the score that anything else than the video playing as it should
+// has to beat.
+func atLeast(v patterns.Video, samples []sample) float64 {
+	most := 0.0
+	for at := -early; at <= samples[len(samples)-1].end; at += rough {
+		most = math.Max(most, 2*score(v, samples, at).score)
+	}
+	return most
+}
+
 // tooSlow checks that two readings of a pattern would fit in its time. With
 // less than that, most readings are across a change, and the app can't tell
 // well enough when the video started. Dark patterns stay up longer, so only
@@ -134,6 +181,7 @@ func Follow(ctx context.Context, src Source, v patterns.Video, report func(Statu
 	searched, lostAt := math.Inf(-1), 0.0
 	started := 0.0 // when the user was last told what to play
 	suspect := ""  // the other file that the newest search found
+	speed := 0.0   // and the wrong speed it found
 	var other *mixUp
 	last := v.Slots[len(v.Slots)-1].End
 	total := v.Patterns()
@@ -212,12 +260,16 @@ func Follow(ctx context.Context, src Source, v patterns.Video, report func(Statu
 			}
 		} else if end-searched >= often {
 			searched = end
-			if f = locate(v, samples, f); f.ok {
+			most := 0.0
+			if f = locate(v, samples, f); !f.ok {
+				most = atLeast(v, samples)
+			}
+			if f.ok {
 				if g := locate(v, samples, f); g.ok {
 					f = g
 				}
 				suspect = ""
-			} else if o := mixedUp(v, others, samples); o == nil || o.v.File != suspect {
+			} else if o := mixedUp(v, others, samples, most); o == nil || o.v.File != suspect {
 				suspect = "" // one search can be wrong, so it takes two
 				if o != nil {
 					suspect = o.v.File
@@ -225,6 +277,11 @@ func Follow(ctx context.Context, src Source, v patterns.Video, report func(Statu
 			} else {
 				other, lostAt = o, 0
 				report(Status{Total: total, Playing: o.v.File})
+			}
+			if was := speed; !f.ok && other == nil {
+				if speed = wrongSpeed(v, samples, most); speed > 0 && speed == was {
+					return Result{}, WrongSpeed{speed}
+				}
 			}
 			if !f.ok && lostAt > 0 && end-lostAt > giveUp {
 				return Result{}, errLost
@@ -255,13 +312,9 @@ type mixUp struct {
 // mixedUp finds the one among others that the TV seems to be playing. The
 // right one shares many patterns with them, so another has to fit much better,
 // and with more patterns than usual.
-func mixedUp(v patterns.Video, others []patterns.Video, samples []sample) *mixUp {
+func mixedUp(v patterns.Video, others []patterns.Video, samples []sample, most float64) *mixUp {
 	if len(samples) < minSlots+2 {
 		return nil
-	}
-	most := 0.0
-	for at := -early; at <= samples[len(samples)-1].end; at += rough {
-		most = math.Max(most, 2*score(v, samples, at).score)
 	}
 	var found *mixUp
 	for _, o := range others {
@@ -337,12 +390,17 @@ type try struct {
 // locate finds when the video started. Once that is known, it only looks
 // around the starting times that fitted before.
 func locate(v patterns.Video, samples []sample, was fit) fit {
+	return locateAt(v, samples, was, 1)
+}
+
+// locateAt is the same for samples in the time of a video at another speed.
+func locateAt(v patterns.Video, samples []sample, was fit, rate float64) fit {
 	if len(samples) < minSlots {
 		return fit{}
 	}
 	var tries []try
 	best := 0
-	from, to, by := -early, samples[len(samples)-1].end, rough
+	from, to, by := -early, samples[len(samples)-1].end, rough*max(1, rate)
 	if was.ok {
 		from, to, by = was.lo-nearby, was.hi+nearby, step
 	}

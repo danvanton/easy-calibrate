@@ -25,7 +25,8 @@ type videoRun struct {
 	Readings int     `json:"readings"`
 	Nits     float64 `json:"nits"`
 	Error    string  `json:"error,omitempty"`
-	TooSlow  bool    `json:"tooSlow,omitempty"` // the meter needs the slower video
+	BadSpeed bool    `json:"badSpeed,omitempty"` // the TV plays the video at another speed
+	TooSlow  bool    `json:"tooSlow,omitempty"`  // the meter needs the slower video
 	cancel   context.CancelFunc
 }
 
@@ -153,7 +154,8 @@ func (s *Server) followVideo(ctx context.Context, src follow.Source, v patterns.
 	}
 	if err != nil {
 		var slow follow.TooSlow
-		run.Error, run.TooSlow = err.Error(), errors.As(err, &slow)
+		var speed follow.WrongSpeed
+		run.Error, run.TooSlow, run.BadSpeed = err.Error(), errors.As(err, &slow), errors.As(err, &speed)
 		return
 	}
 	s.meterOK, s.video = "", nil
