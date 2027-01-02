@@ -171,7 +171,7 @@ function drawTiles() {
 // stagesOf names the parts of a calibration, and says which one a phase is in.
 function stagesOf(setup, phase) {
   const list = [['Setup', /^(setup|prep:)/], ['First look', /^(before|white)$/], ['Brightness', /^(contrast|gamma|brightness|peak)$/],
-    ['Grays', /^(noise|gain|offset|best|fine|map)/], ['Colors', /^color:/], ['Check', /^(sweep|done)$/]]
+    ['Grays', /^(noise|gain|offset|best|fine|map)/], ['Colors', /^colors?[:?]/], ['Check', /^(sweep|done)$/]]
     .filter(([n]) => !(n === 'Colors' && !setup.color) && !(n === 'Brightness' && !setup.brightness));
   return { names: list.map(([n]) => n), at: list.findIndex(([, re]) => re.test(phase)) };
 }

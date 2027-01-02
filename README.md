@@ -50,7 +50,7 @@ Other commands:
 1. Tell the app which TV and signal you are calibrating.
 2. Make the pattern files and copy them to a USB stick formatted as FAT32 or NTFS. Many TVs can't read exFAT.
 3. Go through the [guided setup](docs/guided-setup.md): picture mode, Backlight, Color Temperature and Gamma, one thing per screen. The app measures the choices and tells you which to keep. If the TV is set up already, turn this off and enter its settings yourself.
-4. Follow the steps: play the file it names, press Read, change the setting it suggests, read again. Contrast, Gamma (SDR only) and Brightness come first, then the white balance, then the colors.
+4. Follow the steps: play the file it names, press Read, change the setting it suggests, and press the one button that confirms the change and reads again. Contrast, Gamma (SDR only) and Brightness come first, then the white balance, then the colors.
 5. It stops when the error is under the target (delta E 2000 under 3 by default), or when more tweaking isn't worth it, then shows a before and after report.
 
 Measuring everything, before and after, takes [one video](docs/one-video.md) of 6 to 11 minutes that the app follows by itself, or a file per pattern if you prefer. Before 10- or 20-point fine-tuning, the app can also find out which gray each of those controls really changes.

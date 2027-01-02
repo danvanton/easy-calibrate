@@ -29,8 +29,12 @@ func Redoable(s *session.Session) []int {
 	if last.Phase != PhaseBefore && last.Phase != PhaseSweep {
 		return ids
 	}
+	from := u.SweepFrom
+	if u.TouchUp != nil {
+		from = max(from, u.TouchUp.From)
+	}
 	for i := len(s.Readings) - 2; i >= 0; i-- {
-		if r := s.Readings[i]; r.Phase == last.Phase && r.ID > u.SweepFrom {
+		if r := s.Readings[i]; r.Phase == last.Phase && r.ID > from {
 			ids = append(ids, r.ID)
 		}
 	}

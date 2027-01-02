@@ -23,6 +23,9 @@ func where(s *session.Session, st Step) *Where {
 	if st.Kind != "adjust" && st.Kind != "choose" && st.Kind != "enter" && st.Kind != "pick" && st.Kind != "prep" {
 		return nil
 	}
+	if st.Phase == PhaseTouchAsk {
+		return nil
+	}
 	tv := tvs.Find(s.Setup.TV)
 	if tv == nil {
 		return nil

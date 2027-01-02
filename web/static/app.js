@@ -499,7 +499,7 @@ function renderStep() {
   $('stage-row').hidden = st.kind === 'done' || !s.setup.monitor;
   $('stage-row').classList.toggle('after', st.kind !== 'read'); // the change comes first
   $('read').disabled = busy;
-  $('read').textContent = busy ? 'Reading…' : 'Read';
+  $('read').textContent = busy ? 'Reading…' : countdown ? `Reading in ${countdown}. Press to wait` : 'Read';
 
   const last = lastReading(s, st);
   const ev = st.eval || (last && last.eval);
@@ -513,6 +513,8 @@ function renderStep() {
   const [kind, item] = st.phase.split(':');
   const finding = st.phase.startsWith('map');
   $('find-row').hidden = st.phase !== 'map?';
+  $('touch-row').hidden = st.phase !== 'colors?';
+  $('touch-yes').textContent = st.title.replace('?', '');
   const whiteBalance = ['gain', 'offset', 'best'].includes(kind);
   const levels = ['brightness', 'contrast', 'gamma'].includes(kind);
   // Gamma: once something was tried, the TV may have no other choice left.
@@ -538,7 +540,7 @@ function renderStep() {
   $('end-other').className = state.canQuit ? 'secondary' : 'primary';
 
   // The fine-tuning question, asked after the basic grayscale and again with the report.
-  $('fine-row').hidden = (st.kind !== 'choose' && st.kind !== 'done') || finding || !!s.setup.monitor;
+  $('fine-row').hidden = (st.kind !== 'choose' && st.kind !== 'done') || finding || st.phase === 'colors?' || !!s.setup.monitor;
   $('fine-none').hidden = st.kind !== 'choose';
   $('fine-hint').textContent = (st.kind === 'done' ? 'Want to go further? Adjust each gray step with your TV\'s 10- or 20-point white balance, then measure everything again. ' : '') +
     (s.setup.step > 5 ? 'Your gray files are 10% apart, so 20-point fine-tuning would only cover every other step. To cover all 20, choose 5% gray steps in Setup and make the files again.' : '');
@@ -550,7 +552,7 @@ function renderStep() {
 
   const stops = Object.entries(state.stopText || {}).map(([k, v]) => {
     const [phase, round] = k.split('/');
-    if (phase.startsWith('color:')) return `${phase.slice(6)}: ${v}`;
+    if (phase.startsWith('color:')) return `${phase.slice(6)}${round > 1 ? ', touched up' : ''}: ${v}`;
     if (['brightness', 'contrast', 'gamma'].includes(phase)) return `${phase}: ${v}`;
     if (phase.startsWith('fine:')) return `${phase.slice(5)}% gray: ${v}`;
     if (s.setup.monitor) return `white balance: ${v}`;
@@ -611,10 +613,15 @@ function renderFix() {
   if (canStop()) $('adj-end').textContent = `The ${device()} stops before ${signed(one.to)}`;
   $('adj-stop').hidden = !stopsShort;
   $('adj-single').hidden = kind !== 'adjust' || changes.length > 1 || $('adj-fix').checked;
-  $('adj-save').textContent = kind === 'enter' ? `This is what the ${device()} shows`
+  // One press for the change and the reading, where the pattern stays the same.
+  const both = !!state.step.readsNext && !stopsShort && !$('adj-fix').checked;
+  const says = ownValues || !one ? `The ${device()} now shows these values` : `The ${device()} now says ${one.choice || signed(one.to)}`;
+  $('adj-read').hidden = !both;
+  $('adj-read').textContent = `${says.replace('now ', '')}, read it`;
+  $('adj-save').className = both ? 'link' : 'primary';
+  $('adj-save').textContent = both ? 'Only note the change' : kind === 'enter' ? `This is what the ${device()} shows`
     : stopsShort ? 'Save this limit' : $('adj-fix').checked ? "Fix the app's numbers"
-      : ownValues || !one ? `The ${device()} now shows these values`
-        : `The ${device()} now says ${one.choice || signed(one.to)}`;
+      : says;
 }
 // Only for a single change: the steps with several go back to values the
 // device had before, or are the finder's test.
@@ -824,13 +831,55 @@ async function find(run) {
   await refresh();
   window.scrollTo(0, 0);
 }
+async function touchUp(run) {
+  if (busy) return;
+  showError(null);
+  try {
+    await api('POST', '/api/touchup', { run });
+  } catch (e) { showError(e); }
+  await refresh();
+  window.scrollTo(0, 0);
+}
+$('touch-yes').addEventListener('click', () => touchUp(true));
+$('touch-no').addEventListener('click', () => touchUp(false));
 $('find-yes').addEventListener('click', () => find(true));
 $('find-no').addEventListener('click', () => find(false));
 $('fine-10').addEventListener('click', () => fine(10));
 $('fine-20').addEventListener('click', () => fine(20));
 $('fine-none').addEventListener('click', () => fine(0));
 
-$('read').addEventListener('click', async () => {
+// After a change the app reads by itself. The countdown leaves time for the
+// TV's menu to go away.
+const CLOSE_SECONDS = 3;
+let countdown = 0;
+let counting = 0; // the timer
+function stopCountdown() {
+  clearInterval(counting);
+  countdown = 0;
+}
+function readSoon() {
+  const key = readKey();
+  stopCountdown();
+  countdown = CLOSE_SECONDS;
+  counting = setInterval(() => {
+    if (readKey() !== key) { stopCountdown(); return; } // redone or moved on meanwhile
+    countdown--;
+    if (countdown > 0) { renderStep(); return; }
+    stopCountdown();
+    readNow();
+  }, 1000);
+  renderStep();
+}
+// readKey stands for the reading that is asked for, or is "" if none is.
+function readKey() {
+  const { step: st, session: s } = state;
+  return s && st && st.kind === 'read' && st.patch ? [s.id, (s.readings || []).length, st.phase, st.patch.file].join('|') : '';
+}
+$('read').addEventListener('click', () => {
+  if (countdown) { stopCountdown(); renderStep(); return; }
+  readNow();
+});
+async function readNow() {
   if (busy) return;
   busy = true;
   showError(null);
@@ -840,11 +889,13 @@ $('read').addEventListener('click', async () => {
   } catch (e) { showError(e); }
   busy = false;
   await refresh();
-});
+}
 
 let saving = false;
-$('adj-save').addEventListener('click', async () => {
-  if (saving) return;
+$('adj-save').addEventListener('click', () => saveChange(false));
+$('adj-read').addEventListener('click', () => saveChange(true));
+async function saveChange(thenRead) {
+  if (saving || busy) return;
   showError(null);
   if (stopsShort) {
     if ($('adj-stop-at').value.trim() === '') { showError(new Error('Enter where it stops.')); return; }
@@ -879,11 +930,14 @@ $('adj-save').addEventListener('click', async () => {
   }
   saving = true;
   try {
+    const last = (state.session.readings || []).at(-1);
     await api('POST', '/api/adjust', { changes, correction });
     await refresh();
+    const p = state.step && state.step.kind === 'read' && state.step.patch;
+    if (thenRead && p && last && p.level === last.level && (p.color || '') === (last.color || '')) readSoon();
   } catch (e) { showError(e); }
   saving = false;
-});
+}
 
 $('free-save').addEventListener('click', async () => {
   const control = $('free-control').value.trim();

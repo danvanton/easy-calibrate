@@ -137,3 +137,53 @@ func TestBrightNote(t *testing.T) {
 		}
 	}
 }
+
+// lookedAt is a guided setup where BT1886 measured 79 of 402 nits, as on a
+// Hisense 55U8H, and the question is how light the picture should be.
+func lookedAt() *session.Session {
+	s := session.New(session.Setup{TV: "Hisense 55U8H", Format: patterns.SDR, Guided: true}, "")
+	s.Note(session.Gamma, "BT1886")
+	s.Setup.PictureMode = "FILMMAKER MODE"
+	s.Setup.Preset = "Warm1"
+	for _, p := range prepPlan(s) {
+		if p == prepLook {
+			break
+		}
+		s.Stops[prepKey(p)] = prepDone
+	}
+	s.AddReading(session.Reading{Phase: prepBacklight, Cycle: 1, Level: 100, XYZ: colorsci.XYZ{X: 364.5, Y: 402.2, Z: 426.6}, Choice: "Warm1"})
+	s.AddReading(session.Reading{Phase: prepLook, Cycle: 1, Level: 50, XYZ: colorsci.XYZ{X: 74.1, Y: 78.65, Z: 86.59}, Choice: "BT1886"})
+	s.Phase = prepLook
+	return s
+}
+
+// The first user who picked another target never saw a place to change Gamma,
+// because the TV was within 15 % of it already, and the app didn't say so.
+func TestSaysToLeaveGamma(t *testing.T) {
+	answer := func(s *session.Session, action, value string) Step {
+		t.Helper()
+		if err := AnswerPrep(s, PrepAnswer{Phase: s.Phase, Action: action, Value: value}); err != nil {
+			t.Fatal(err)
+		}
+		return Next(s)
+	}
+	s := lookedAt()
+	st := answer(s, "2.2", "")
+	if st.Phase != prepGamma || st.Title != "Leave Gamma on BT1886" || !strings.Contains(st.Message, "10% too dark for gamma 2.2") || len(st.Prep.Actions) != 2 || !st.Prep.Actions[0].Primary || st.Prep.Actions[0].ID != "keep" {
+		t.Fatalf("%+v %+v", st, st.Prep)
+	}
+	if st := answer(s, "keep", ""); st.Phase != prepLevels {
+		t.Errorf("after leaving it: %+v", st)
+	}
+	s = lookedAt()
+	answer(s, "2.2", "")
+	if st := answer(s, "try", "2.2"); st.Phase != prepGamma || st.Title != "Measure 2.2" {
+		t.Errorf("trying another: %+v", st)
+	}
+	// Keeping the look asks for nothing, and neither does its own standard.
+	for _, a := range []string{"keep"} {
+		if st := answer(lookedAt(), a, ""); st.Phase != prepLevels {
+			t.Errorf("%s: %+v", a, st)
+		}
+	}
+}

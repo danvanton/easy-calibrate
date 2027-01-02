@@ -84,6 +84,7 @@ func ChooseFine(s *session.Session, points int) error {
 	s.FineRound++
 	s.Cycle = s.FineRound
 	s.End = nil
+	s.TouchUp = nil          // it may be worth another one then
 	s.SweepFrom = s.LastID() // the final sweep is measured again afterwards
 	offerFinder(s)
 	return nil
