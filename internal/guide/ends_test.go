@@ -36,13 +36,10 @@ func calibrateColors(t *testing.T, s *session.Session, tv *meter.SimTV) int {
 				to := max(-10, min(10, c.To))
 				if to != c.To {
 					said++
-					changed, err := StopsAt(s, c.Control, to)
-					if err != nil {
+					if err := StopsAt(s, c.Control, to); err != nil {
 						t.Fatal(err)
 					}
-					if !changed {
-						continue
-					}
+					break // the next step says what to do
 				}
 				tv.Adjust(c.Control, to-c.From)
 				if _, err := s.AddAdjustment(c.Control, to, to == c.To); err != nil {
@@ -92,15 +89,15 @@ func TestStopsAt(t *testing.T) {
 		t.Fatalf("%+v", st)
 	}
 	for _, v := range []float64{-5, -9, 1} {
-		if _, err := StopsAt(s, "Red Brightness", v); err == nil {
+		if err := StopsAt(s, "Red Brightness", v); err == nil {
 			t.Errorf("took %v as the end on the way from 0 to -5", v)
 		}
 	}
-	if _, err := StopsAt(s, "Green Brightness", -2); err == nil {
+	if err := StopsAt(s, "Green Brightness", -2); err == nil {
 		t.Error("took the end of a control that wasn't asked for")
 	}
-	if changed, err := StopsAt(s, "Red Brightness", 0); changed || err != nil {
-		t.Fatal(changed, err)
+	if err := StopsAt(s, "Red Brightness", 0); err != nil || s.ToEnd != nil {
+		t.Fatal(s.ToEnd, err)
 	}
 	if st := Next(s); len(st.Changes) > 0 && st.Changes[0].Control == "Red Brightness" {
 		t.Errorf("still asks for %+v", st.Changes[0])
@@ -150,5 +147,48 @@ func TestSeveralColorChanges(t *testing.T) {
 	t.Logf("%s %+v", st.Message, st.Changes)
 	if st.Kind == "adjust" && st.Phase == ColorPhase("Red") && (st.Changes[0].To < -10 || !strings.Contains(st.Message, "Several settings changed")) {
 		t.Errorf("%s %+v", st.Message, st.Changes)
+	}
+}
+
+// Saying where a control stops changes nothing. The app then asks to set it to
+// that, and reads only once the user has.
+func TestSetToEnd(t *testing.T) {
+	tv := func() *session.Session {
+		s := session.New(session.Setup{TV: "Some TV", Format: patterns.HDR10, Color: true}, "")
+		for _, c := range []string{"White", "Red"} {
+			s.Phase = ColorPhase(c)
+			p, _ := s.ColorPatch(c)
+			x := p.Rel.Scale(map[string]float64{"White": 92, "Red": 140}[c])
+			s.AddReading(session.Reading{Phase: s.Phase, Cycle: 1, Level: p.Level, Color: p.Color, XYZ: x, Eval: Evaluate(s, p, x)})
+		}
+		if err := StopsAt(s, "Red Brightness", -3); err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	s := tv()
+	st := Next(s)
+	if len(s.Adjustments) != 0 || s.Controls["Red Brightness"] != 0 {
+		t.Fatalf("a change was logged: %+v", s.Adjustments)
+	}
+	if st.Kind != "adjust" || !st.AtEnd || len(st.Changes) != 1 || st.Changes[0].To != -3 || st.Suggestion == nil || st.Patch.Color != "Red" {
+		t.Fatalf("%+v", st)
+	}
+	if err := StopsAt(s, "Red Brightness", -1); err == nil {
+		t.Error("took another end while setting this one")
+	}
+	if _, err := s.AddAdjustment("Red Brightness", -3, true); err != nil {
+		t.Fatal(err)
+	}
+	if st := Next(s); st.Kind != "read" || st.AtEnd {
+		t.Errorf("after setting it: %+v", st)
+	}
+	// Leaving red as it is ends it too.
+	s = tv()
+	if err := Skip(s, s.Phase, false); err != nil {
+		t.Fatal(err)
+	}
+	if st := Next(s); st.AtEnd || s.ToEnd != nil || st.Phase != ColorPhase("Green") {
+		t.Errorf("after skipping: %+v", st)
 	}
 }

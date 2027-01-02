@@ -802,26 +802,9 @@ func (s *Server) handleEnd(w http.ResponseWriter, r *http.Request) {
 		fail(w, http.StatusConflict, errVideoRunning)
 		return
 	}
-	if s.sess.Setup.MeterKind == "sim" {
-		if err := s.ensureMeterLocked(); err != nil {
-			fail(w, http.StatusInternalServerError, err)
-			return
-		}
-	}
-	changed, err := guide.StopsAt(s.sess, req.Control, req.Value)
-	if err != nil {
+	if err := guide.StopsAt(s.sess, req.Control, req.Value); err != nil {
 		fail(w, http.StatusConflict, err)
 		return
-	}
-	if changed {
-		a, err := s.sess.AddAdjustment(req.Control, req.Value, false)
-		if err != nil {
-			fail(w, http.StatusBadRequest, err)
-			return
-		}
-		if s.simTV != nil {
-			s.simTV.Adjust(a.Control, a.After-a.Before)
-		}
 	}
 	s.advanceLocked()
 	writeJSON(w, map[string]bool{"ok": true})

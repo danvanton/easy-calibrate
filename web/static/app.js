@@ -612,13 +612,13 @@ function renderFix() {
   $('adj-stop').hidden = !stopsShort;
   $('adj-single').hidden = kind !== 'adjust' || changes.length > 1 || $('adj-fix').checked;
   $('adj-save').textContent = kind === 'enter' ? `This is what the ${device()} shows`
-    : stopsShort ? "That's as far as it goes" : $('adj-fix').checked ? "Fix the app's numbers"
+    : stopsShort ? 'Save this limit' : $('adj-fix').checked ? "Fix the app's numbers"
       : ownValues || !one ? `The ${device()} now shows these values`
         : `The ${device()} now says ${one.choice || signed(one.to)}`;
 }
 // Only for a single change: the steps with several go back to values the
 // device had before, or are the finder's test.
-const canStop = () => state.step.kind === 'adjust' && (state.step.changes || []).length === 1 && !state.step.phase.startsWith('map:');
+const canStop = () => state.step.kind === 'adjust' && (state.step.changes || []).length === 1 && !state.step.atEnd && !state.step.phase.startsWith('map:');
 $('adj-end').addEventListener('click', () => {
   [ownValues, stopsShort] = [false, true];
   $('adj-fix').checked = false;
@@ -648,6 +648,7 @@ function headingOf(st, s) {
   if (st.kind === 'adjust') {
     const [c] = changes;
     if (st.phase.startsWith('map:')) return st.title;
+    if (st.atEnd) return `Now set ${c.control} to ${signed(c.to)}`;
     return changes.length > 1 ? `Change these ${changes.length} settings` : `${c.to > c.from ? 'Raise' : 'Lower'} ${c.control} to ${signed(c.to)}`;
   }
   if (st.kind === 'pick') return changes[0].choice ? `Set ${changes[0].control} to ${changes[0].choice}` : `Change ${changes[0].control}`;

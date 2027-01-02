@@ -3,7 +3,7 @@
   "models": ["U8H", "55U8H", "65U8H", "75U8H"],
   "open": "Press the settings button on the TV remote.",
   "finePoints": 20,
-  "ends": {"Color Brightness": {"down": -10}},
+  "ends": {"Color Brightness": {"down": -10}, "Color Hue": {"down": -10}},
   "screen": {
     "type": "qled",
     "why": "TechRadar's review says it has a quantum dot filter in front of a mini-LED backlight.",
@@ -49,7 +49,7 @@
     {"name": "Use on other inputs", "path": ["Settings", "Display & Sound", "Picture", "Apply Picture Settings"], "note": "Chooses whether the picture settings apply to every source or only the current one."}
   ],
   "sources": [
-    {"url": "https://github.com/danvanton/easy-calibrate/pull/24", "for": "The color tuner's Brightness stopping at -10, seen on a 55U8H while calibrating it with this app in HDR10 on January 1, 2027."},
+    {"url": "https://github.com/danvanton/easy-calibrate/pull/24", "for": "The color tuner's Brightness and Hue stopping at -10, seen on a 55U8H while calibrating it with this app on January 1, 2027."},
     {"url": "https://assets.hisense-usa.com/assets/ProductDownloads/449/aa9666a84e/U8H-User-manual-1.pdf", "for": "Every name in a path. The manual shows the settings button only as an icon and doesn't describe the menus inside White Balance."},
     {"url": "https://assets.hisense-usa.com/assets/ProductDownloads/450/aa9666a84e/U8H-User-manual-2.pdf", "for": "The same paths, in the second U8H manual."},
     {"url": "https://rtings.com/discussions/kRZhIUvJYIzO73_T/impossible-to-20-point-calibrate", "for": "A U8H owner using the 20-point white balance, and the 30% to 45% steps hardly reacting."},

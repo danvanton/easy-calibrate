@@ -30,8 +30,14 @@ func TestEndOfControl(t *testing.T) {
 		t.Fatal(w.Body)
 	}
 	st := state(t, h)
-	if len(st.Session.Ends) != 1 || st.Session.Controls[c.Control] != at || st.Step.Kind != "read" {
+	if len(st.Session.Ends) != 1 || st.Session.Controls[c.Control] != c.From || !st.Step.AtEnd || st.Step.Changes[0].To != at {
 		t.Errorf("ends %+v, %s at %v, step %+v", st.Session.Ends, c.Control, st.Session.Controls[c.Control], st.Step)
+	}
+	if w := post(t, h, "/api/adjust", map[string]any{"control": c.Control, "value": at}); w.Code != 200 {
+		t.Fatal(w.Body)
+	}
+	if st := state(t, h); st.Session.Controls[c.Control] != at || st.Step.Kind != "read" {
+		t.Errorf("after setting it: %+v", st.Step)
 	}
 	if w := post(t, h, "/api/session", start); w.Code != 200 {
 		t.Fatal(w.Body)
