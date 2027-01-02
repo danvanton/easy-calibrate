@@ -3,6 +3,7 @@ package patterns
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -26,7 +27,13 @@ const (
 	videoTail = 4
 	darkGray  = 20.0 // percent: grays up to here are up for longer
 	replays   = 4    // the first patterns come again at the end, as they may be over before the app has found its place
-	segment   = 2    // seconds: patterns are made in pieces this long
+	// The first Hisense showed these videos at one frame for each that the
+	// screen shows, 60 per second, whatever the file said: with 24 per second,
+	// patterns were up for 6 seconds instead of 16. At 60 it is right either
+	// way. The files with one pattern can have any rate.
+	videoRate = 60
+	fileRate  = 24
+	segment   = 2 // seconds: patterns are made in pieces this long
 )
 
 // Slot is one pattern's time in a video, in seconds from its start.
@@ -137,16 +144,22 @@ func (v Video) Patterns() int { return len(v.Slots) - min(replays, len(v.Slots))
 // Minutes is its length, rounded up.
 func (v Video) Minutes() int { return int(v.Length+59) / 60 }
 
+// silence is ten seconds without sound (AAC). Players usually go by the sound
+// to keep time, and without any, some show pictures as fast as they can.
+//
+//go:embed silence.m4a
+var silence []byte
+
 // encodeVideo joins encoded segments without encoding them again.
 func encodeVideo(ctx context.Context, ff, tmp string, o Options, v Video, out string) error {
 	var list bytes.Buffer
 	add := func(p Patch, seconds float64) error {
-		name, err := encodedSegment(ctx, ff, tmp, o, p)
+		name, err := encodedSegment(ctx, ff, tmp, o, p, videoRate, 1)
 		if err != nil {
 			return err
 		}
-		// Names relative to the list: no quoting of paths to get wrong.
-		list.WriteString(strings.Repeat("file "+name+"\n", int(seconds)/segment))
+		// Pieces of one second. Names relative to the list: no quoting of paths to get wrong.
+		list.WriteString(strings.Repeat("file "+name+"\n", int(seconds)))
 		return nil
 	}
 	black := NewPatch(v.Format, 0, 0)
@@ -165,8 +178,13 @@ func encodeVideo(ctx context.Context, ff, tmp string, o Options, v Video, out st
 	if err := os.WriteFile(lst, list.Bytes(), 0o644); err != nil {
 		return err
 	}
+	quiet := filepath.Join(tmp, "silence.m4a")
+	if err := os.WriteFile(quiet, silence, 0o644); err != nil {
+		return err
+	}
 	return run(ctx, ff, append([]string{"-hide_banner", "-loglevel", "error", "-y",
-		"-f", "concat", "-i", lst, "-c", "copy"}, outputArgs(v.Title, out)...)...)
+		"-f", "concat", "-i", lst, "-stream_loop", "-1", "-i", quiet,
+		"-map", "0:v", "-map", "1:a", "-t", strconv.FormatFloat(v.Length, 'f', -1, 64), "-c", "copy"}, outputArgs(v.Title, out)...)...)
 }
 
 // verifyVideo checks that each pattern is up just after the app expects it to
